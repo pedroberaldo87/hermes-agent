@@ -65,3 +65,16 @@ class TestSyncExternalMemoryForTurn:
         kwargs = agent._memory_manager.sync_all.call_args.kwargs
         assert kwargs["turn_author"] == {"id": "bot:alpha", "name": "Alpha", "is_bot": True}
         assert kwargs["session_id"] == "test_session_001"
+
+
+def test_a_background_process_notice_never_reaches_external_memory():
+    """A turn Hermes injected (a background process finished) is not the user talking: its completed turn sends
+    nothing to the memory providers and queues no recall. Entered through what the turn finalizer calls."""
+    agent = _bare_agent()
+    agent._sync_external_memory_for_turn(
+        original_user_message="[IMPORTANT: Background process proc_1 completed normally (exit code 0).",
+        final_response="Nothing to act on.",
+        interrupted=False,
+    )
+    agent._memory_manager.sync_all.assert_not_called()
+    agent._memory_manager.queue_prefetch_all.assert_not_called()
