@@ -107,7 +107,6 @@ export const StripTab = memo(
         ref={tabRef}
         role="tab"
         selected={selected}
-        style={{ cursor: pinned ? 'pointer' : 'grab' }}
         tabIndex={tabStop ? 0 : -1}
       >
         {icon || chrome.tabLead ? (
