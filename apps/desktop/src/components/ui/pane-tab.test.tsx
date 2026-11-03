@@ -95,6 +95,25 @@ describe('PaneTab close gestures', () => {
   })
 })
 
+describe('PaneTab cursor at rest', () => {
+  it.each([false, true])('keeps the arrow on the tab, close button and strip (titlebar=%s)', titlebar => {
+    render(
+      <PaneTabStrip titlebar={titlebar}>
+        <PaneTab onClose={vi.fn()} role="tab">
+          <PaneTabLabel>tab</PaneTabLabel>
+        </PaneTab>
+      </PaneTabStrip>
+    )
+
+    const surfaces = [
+      screen.getByRole('tab'),
+      screen.getByRole('button', { name: 'Close' }),
+      screen.getByRole('tablist').parentElement
+    ]
+    expect(surfaces.map(surface => surface?.classList.contains('cursor-default'))).toEqual([true, true, true])
+  })
+})
+
 describe('PaneTab hover close button', () => {
   it('clicking the ✕ closes without activating or dragging the tab', () => {
     const onClose = vi.fn()
