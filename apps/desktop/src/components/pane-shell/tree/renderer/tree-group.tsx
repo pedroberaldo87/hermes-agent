@@ -557,17 +557,19 @@ function orderPinnedFirst(shown: string[], pinFirstPaneId?: string): string[] {
     : shown
 }
 
-function tabCursorStyle(pinned: boolean): CSSProperties {
-  return { cursor: pinned ? 'pointer' : 'grab' }
+function tabCursorStyle(pinned: boolean): CSSProperties | undefined {
+  // Pinned tabs are press-to-activate only (beginOrTapTabDrag taps them), so
+  // they keep the hand. A draggable tab keeps the arrow: a grab hotspot sits
+  // off the arrow tip and presses land on the ✕. The grabbing hand is drag
+  // feedback from `html[data-drag-cursor]` (drag-session), set only once a
+  // drag engages.
+  return pinned ? { cursor: 'pointer' } : undefined
 }
 
-/** A strip sharing the window band is native drag chrome: its empty space must not show the pane-drag
- *  hand, while strips below the band keep grab. */
-function tabStripDragStyle(tabsInTitlebar: boolean, dragging: string | null): CSSProperties {
-  return {
-    cursor: tabsInTitlebar ? undefined : 'grab',
-    WebkitAppRegion: dragging ? 'no-drag' : undefined
-  } as CSSProperties
+/** The strip keeps the arrow everywhere, in the window band and below it: the pane-drag hand is drag
+ *  feedback only (`html[data-drag-cursor]`, set by drag-session once a drag engages). */
+function tabStripDragStyle(dragging: string | null): CSSProperties {
+  return { WebkitAppRegion: dragging ? 'no-drag' : undefined } as CSSProperties
 }
 
 function tabCloseableFlag(pinned: boolean, closeable: boolean): boolean {
@@ -1031,7 +1033,7 @@ export function TreeGroup({
                   }
                 }}
                 ref={stripRef}
-                style={tabStripDragStyle(tabsInTitlebar, dragging)}
+                style={tabStripDragStyle(dragging)}
                 titlebar={tabsInTitlebar}
                 trailing={
                   <>
