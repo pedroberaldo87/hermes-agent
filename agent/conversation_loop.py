@@ -357,10 +357,12 @@ def _apply_active_turn_redirect(agent: Any, messages: list[dict[str, Any]], text
     # Transcript shows the user's own words; the provider replays the scaffolded form.
     row = {"role": "user", "content": text, "api_content": correction}
     from agent.interrupt_control import stage_redirect_row
+    from agent.memory_turn_sync import capture_mid_turn_words
     from agent.voice_turn_route import flag_spoken_redirect
     staged_row = flag_spoken_redirect(agent, row)
     append_message(messages, staged_row)
     stage_redirect_row(agent, text, staged_row)
+    capture_mid_turn_words(agent, text)
 
     # Stateful scrubber for <memory-context> spans split across stream deltas (#5719).  sanitize_context()
     # alone can't survive chunk boundaries because the block regex needs both tags in one string.

@@ -23,6 +23,7 @@ from agent.interrupt_control import (
     interrupted_during_api_call_reason,
 )
 from agent.iteration_budget import take_back_iteration
+from agent.memory_turn_sync import append_steer_and_capture_words
 from agent.route_verdicts import route_visit
 from agent.compaction.turn.preflight_flow import _reanchor
 from agent.turn_truncation import boosted_output_cap
@@ -338,8 +339,7 @@ def _deliver_pending_steer_at_tool_tail(agent: Any, messages: Any) -> bool:
     if not steer_text:
         return False
     from agent.interrupt_control import notify_steer_drained
-    from agent.voice_turn_route import spoken_steer_row
-    messages.append(spoken_steer_row(agent, steer_text))
+    append_steer_and_capture_words(agent, messages, steer_text)
     logger.debug("Pre-API-call steer drain: appended user row after the tool-result tail")
     notify_steer_drained(agent, steer_text, "before_request")
     return True

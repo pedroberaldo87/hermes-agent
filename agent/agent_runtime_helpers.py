@@ -28,7 +28,7 @@ from agent.cache_bounds import publish_lru
 from agent.intent_ack_wording import ACTION_RE, FUTURE_RE, WORKSPACE_RE, waits_on_user
 from agent.agent_init_session import agent_interface
 from agent.message_metadata import merged_user_copy
-from agent.voice_turn_route import spoken_steer_row
+from agent.memory_turn_sync import append_steer_and_capture_words
 from agent.tool_dispatch_helpers import _trajectory_normalize_msg, make_tool_result_message
 from agent.route_verdicts import ROUTE_VERDICT_FIELDS, reset_route_verdicts, reset_route_verdicts_if_moved
 from agent.dsml_markup import strip_dsml_markup
@@ -3027,7 +3027,7 @@ def apply_pending_steer_to_tool_results(agent, messages: list, num_tool_msgs: in
         # Without a tool result, the next turn must still deliver the steer.
         _requeue_pending_steer(agent, steer_text)
         return
-    messages.append(spoken_steer_row(agent, steer_text))
+    append_steer_and_capture_words(agent, messages, steer_text)
     run_agent_logger.info("Delivered /steer to agent after tool batch (%d chars) as new user message", len(steer_text))
     # INFO+ lines reach `hermes debug share` uploads: the message text stays at DEBUG.
     run_agent_logger.debug("Delivered /steer text: %s", steer_text[:120])
