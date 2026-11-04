@@ -126,6 +126,14 @@ _FILE_VALUE_PATTERN = re.compile(
 )
 
 TRAILING_PUNCTUATION = ",.;!?"
+# What an expansion appends after the typed message; everything from the first one on is Hermes' context.
+CONTEXT_WARNINGS_HEADER, ATTACHED_CONTEXT_HEADER = "\n\n--- Context Warnings ---\n", "\n\n--- Attached Context ---\n\n"
+
+
+def strip_attached_context(message: str) -> str:
+    """The message as typed: an expanded turn's warnings and attached file/folder/url contents removed."""
+    cuts = [i for i in (message.find(CONTEXT_WARNINGS_HEADER), message.find(ATTACHED_CONTEXT_HEADER)) if i >= 0]
+    return message[:min(cuts)].strip() if cuts else message
 _OPENERS = {")": "(", "]": "[", "}": "{"}
 _NEEDS_QUOTING = re.compile(r"""[\s()\[\]{}<>"'`]""")
 _SENSITIVE_HERMES_DIRS = (Path("skills") / ".hub",)
@@ -338,9 +346,9 @@ async def preprocess_context_references_async(
     # sentence and forced the desktop to re-derive refs from the attached block.
     final = message
     if warnings:
-        final = f"{final}\n\n--- Context Warnings ---\n" + "\n".join(f"- {warning}" for warning in warnings)
+        final = f"{final}{CONTEXT_WARNINGS_HEADER}" + "\n".join(f"- {warning}" for warning in warnings)
     if blocks:
-        final = f"{final}\n\n--- Attached Context ---\n\n" + "\n\n".join(blocks)
+        final = f"{final}{ATTACHED_CONTEXT_HEADER}" + "\n\n".join(blocks)
     result.message = final.strip()
     result.expanded = bool(blocks or warnings)
     return result

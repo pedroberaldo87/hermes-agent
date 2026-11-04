@@ -293,6 +293,9 @@ def _deliver_pending_steer_at_tool_tail(agent: Any, messages: Any) -> bool:
         return False
     from agent.prompt_builder import steer_user_row
     messages.append(steer_user_row(steer_text))
+    from agent.memory_turn_sync import capture_mid_turn_words
+
+    capture_mid_turn_words(agent, steer_text)
     logger.debug("Pre-API-call steer drain: appended user row after the tool-result tail")
     return True
 
