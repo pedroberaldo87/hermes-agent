@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Tuple
 
 from agent.display import KawaiiSpinner
 from agent.interrupt_control import interrupt_issuer, interrupted_during_api_call_reason
+from agent.memory_turn_sync import append_steer_and_capture_words
 from agent.turn_context_compaction import _reanchor
 from agent.turn_truncation import boosted_output_cap
 
@@ -297,8 +298,7 @@ def _deliver_pending_steer_at_tool_tail(agent: Any, messages: Any) -> bool:
     steer_text = agent._drain_pending_steer()
     if not steer_text:
         return False
-    from agent.voice_turn_route import spoken_steer_row
-    messages.append(spoken_steer_row(agent, steer_text))
+    append_steer_and_capture_words(agent, messages, steer_text)
     logger.debug("Pre-API-call steer drain: appended user row after the tool-result tail")
     return True
 
