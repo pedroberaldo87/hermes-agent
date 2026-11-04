@@ -10,12 +10,20 @@ import contextvars
 import inspect
 import json
 import logging
+import os
 import re
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor, wait
+from contextlib import contextmanager, suppress
 from functools import partial
-from typing import Any, Callable, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Callable, Dict, Generator, List, Optional
+
+try:
+    import fcntl  # POSIX only; elsewhere the process lock alone serialises the words file.
+except ImportError:  # pragma: no cover — non-POSIX
+    fcntl = None  # type: ignore[assignment]
 
 from agent.redact import redact_for_egress
 
@@ -57,6 +65,96 @@ _PROBE_INTERVAL_S = 60.0
 # Hard cap on calls in flight per (home, provider), orphans included: failed probes pin one more thread
 # each, so admission (probes too) stops here and a backend that stays wedged pins a bounded number.
 _MAX_INFLIGHT_CALLS = 16
+# The user's words one conversation may carry before a completed turn sends them.
+_MAX_PENDING_USER_WORDS = 16
+# ... and one profile, across its conversations (one that never completes another turn must not pin memory).
+_MAX_PENDING_USER_WORDS_PER_HOME = 256
+# (session_id, text, token, author, author_info) by profile home: the user's words, captured when accepted, sent by
+# the next completed turn of the same conversation and person, or on their own once that conversation is left.
+# Held by the process, not by one MemoryManager, because a gateway replaces a conversation's agent (/stop, /model,
+# idle eviction, /new) between the turn that captured them and the turn that sends them.
+_PENDING_USER_WORDS: dict[str, list[tuple[str, str, Optional[str], Optional[str], Optional[dict]]]] = {}
+_PENDING_USER_WORDS_LOCK = threading.Lock()
+# ... and in this file of the profile's home, so a restart or a crash keeps them. Every change re-reads it under an
+# exclusive lock (a sibling ``.lock`` file) and rewrites it atomically, so words another process on the same profile
+# (gateway, CLI, TUI) captured are never dropped, and words it sent are never sent again.
+_PENDING_USER_WORDS_FILE = "memory_pending_words.json"
+# Profiles whose words file failed in this process (no permission, disk full): their words stay in process memory
+# only, as they did before the file, rather than mixing a stale file with what this process changed since.
+_PENDING_USER_WORDS_DISK_OFF: set[str] = set()
+
+
+def _words_file(home: str) -> Path:
+    return Path(home) / _PENDING_USER_WORDS_FILE
+
+
+@contextmanager
+def _words_file_lock(path: Path) -> Generator[None, None, None]:
+    """Exclusive cross-process lock on ``path``'s sibling ``.lock`` file (``flock``; POSIX only)."""
+    with open(path.with_name(path.name + ".lock"), "a", encoding="utf-8") as lock_fh:  # windows-footgun: ok (append mode, not a read)
+        if fcntl is not None:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                with suppress(OSError):
+                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+
+
+def _read_words_file(path: Path) -> Optional[list[tuple]]:
+    """The pending words saved in ``path``; None when there is no file yet. A malformed file is set aside as
+    ``<name>.corrupt`` (logged) and read as absent, so the next write replaces it with a sound one."""
+    try:
+        raw = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return None
+    try:
+        rows = json.loads(raw)
+        if not isinstance(rows, list):
+            raise ValueError("not a list")
+        entries: list[tuple] = []
+        for row in rows:
+            if not (isinstance(row, list) and len(row) == 5 and isinstance(row[0], str) and isinstance(row[1], str)):
+                raise ValueError("malformed entry")
+            entries.append((row[0], row[1], row[2], row[3], row[4] if isinstance(row[4], dict) else None))
+        return entries
+    except ValueError as exc:
+        logger.warning("External memory: pending words file %s is unreadable (%s); set aside as %s.corrupt",
+                       path, exc, path.name)
+        with suppress(OSError):
+            os.replace(path, path.with_name(path.name + ".corrupt"))
+        return None
+
+
+def _change_pending_words(home: str, change: Callable[[list[tuple]], list[tuple]]) -> list[tuple]:
+    """Replace ``home``'s pending words with ``change(words)`` and return the result. The words file is the source
+    (re-read under its lock, so other processes' changes count); ``_PENDING_USER_WORDS`` mirrors it and is what
+    the change runs on when there is no file yet or the file fails. A disk failure never reaches the turn: it is
+    logged and the profile's words stay in process memory for the rest of the process."""
+    from utils.files import atomic_json_write
+
+    with _PENDING_USER_WORDS_LOCK:
+        kept: Optional[list[tuple]] = None
+        if home not in _PENDING_USER_WORDS_DISK_OFF:
+            path = _words_file(home)
+            try:
+                with _words_file_lock(path):
+                    on_disk = _read_words_file(path)
+                    kept = change(list(_PENDING_USER_WORDS.get(home, [])) if on_disk is None else on_disk)
+                    if kept != (on_disk if on_disk is not None else []):
+                        atomic_json_write(path, [list(entry) for entry in kept], indent=None, mode=0o600, default=str)
+            except (OSError, ValueError, TypeError) as exc:
+                _PENDING_USER_WORDS_DISK_OFF.add(home)
+                logger.warning("External memory: pending words file in %s failed (%s); this process keeps the "
+                               "profile's pending words in memory only, so a restart drops them", home, exc)
+        if kept is None:
+            kept = change(list(_PENDING_USER_WORDS.get(home, [])))
+        if kept:
+            _PENDING_USER_WORDS[home] = kept
+        else:
+            _PENDING_USER_WORDS.pop(home, None)
+        return kept
 
 
 # -- Signature introspection (providers are duck-typed; call shapes vary) -----
@@ -516,10 +614,23 @@ class MemoryManager:
         """
         if self._transcript_writes_suppressed() or not self._cron_retention.admit_turn(assistant_content):
             return
+        job = self._sync_job(user_content, assistant_content, session_id=session_id, messages=messages,
+                             turn_author=turn_author)
+        if job is not None:
+            self._submit_background(job)
+
+    def _sync_job(self, user_content: str, assistant_content: str, *, session_id: str,
+                  messages: Optional[list[dict[str, Any]]] = None,
+                  turn_author: Optional[dict[str, Any]] = None) -> Optional[Callable[[], Any]]:
+        """``sync_all``'s write to every provider, redacted, as a callable; None when there is nothing to write.
+        A fork, a session nobody types or a finite turn writes nothing (``_transcript_writes_suppressed``), whether
+        the words ride a turn or a left conversation."""
+        if self._transcript_writes_suppressed():
+            return None
         providers = list(self._providers)
         clean_user_content = self._strip_skill_scaffolding(user_content) if providers else None
         if not clean_user_content or not self._owner_allows("sync_turn"):
-            return
+            return None
         clean_user_content, assistant_content, redacted_messages = _redact_for_provider(
             clean_user_content, assistant_content, messages)
         optional_kwargs = {"messages": redacted_messages, "turn_author": turn_author}
@@ -532,9 +643,122 @@ class MemoryManager:
             self._call_unless_stalled(
                 provider, lambda: provider.sync_turn(clean_user_content, assistant_content, **kwargs))
 
-        self._submit_background(
-            lambda: self._each_provider("sync_turn failed", _sync, level=logging.WARNING, providers=providers)
-        )
+        return lambda: self._each_provider("sync_turn failed", _sync, level=logging.WARNING, providers=providers)
+
+    def capture_user_words(self, text: str, *, session_id: str = "", token: Optional[str] = None,
+                           author: Optional[str] = None, author_info: Optional[dict[str, Any]] = None) -> None:
+        """Keep the user's words from the moment Hermes accepts them (a turn's message, a delivered /steer or
+        correction) until a completed turn of the same conversation sends them (``take_user_words``). A turn
+        that ends without a reply sends nothing, so its words wait for the next one (#15218 keeps the partial
+        reply out). The same text submitted again in a row (a retried turn) is kept once. ``author`` is who typed
+        it where a transport says (a gateway user id); in a group, one person's words never ride another's turn.
+        ``author_info`` is that author as the turn named them, kept for when the words are sent on their own.
+        Words a conversation still holds when it is left are sent on their own (``send_left_conversation_words``)."""
+        if not (text and text.strip()) or not self._providers or self._transcript_writes_suppressed():
+            return
+
+        def _capture(pending: list[tuple]) -> list[tuple]:
+            mine = [entry for entry in pending if entry[0] == session_id]
+            if mine and mine[-1][1].strip() == text.strip():
+                return pending
+            others = [entry for entry in pending if entry[0] != session_id]
+            kept = others + [*mine, (session_id, text, token, author, author_info)][-_MAX_PENDING_USER_WORDS:]
+            return kept[-_MAX_PENDING_USER_WORDS_PER_HOME:]
+
+        _change_pending_words(self._words_home(), _capture)
+
+    def take_user_words(self, session_id: str = "", *, author: Optional[str] = None) -> list[str]:
+        """Return and clear the words ``author`` (or nobody in particular) left in ``session_id``, oldest first."""
+        taken: list[str] = []
+
+        def _take(entry: tuple):
+            if entry[0] == session_id and entry[3] in (author, None):
+                taken.append(entry[1])
+                return None
+            return entry
+
+        self._update_user_words(_take)
+        return taken
+
+    def discard_user_words(self, token: Optional[str]) -> None:
+        """Forget the words captured under ``token`` (a prompt a ``pre_llm_call`` hook vetoed)."""
+        if token is not None:
+            self._update_user_words(lambda entry: None if entry[2] == token else entry)
+
+    def pending_user_word_sessions(self) -> set[str]:
+        """The conversations of this profile that hold captured words no completed turn has sent yet."""
+        return {entry[0] for entry in _change_pending_words(self._words_home(), lambda pending: pending)}
+
+    def send_left_conversation_words(self, session_id: str, *, inline: bool = False) -> int:
+        """Send the words a conversation the user left still holds, on their own: user rows with no reply, in the
+        left conversation's name, one write per run of the same author. The next turn belongs to another
+        conversation, so they cannot ride it. ``inline`` writes now (a provider still bound to the left
+        conversation, before it switches); otherwise on the worker, ahead of the turn that found them.
+        Returns how many words were sent."""
+        released: list[tuple] = []
+
+        def _release(entry: tuple):
+            if entry[0] == session_id:
+                released.append(entry)
+                return None
+            return entry
+
+        if session_id:
+            self._update_user_words(_release)
+        self._send_released_words(released, session_id=session_id, inline=inline)
+        return len(released)
+
+    def _send_released_words(self, released: list[tuple], *, session_id: str, inline: bool) -> None:
+        runs: list[tuple[Optional[str], Optional[dict[str, Any]], list[str]]] = []
+        for entry in released:
+            author, info = entry[3], (entry[4] if len(entry) > 4 else None)
+            if runs and runs[-1][0] == author:
+                runs[-1][2].append(entry[1])
+            else:
+                runs.append((author, info, [entry[1]]))
+        for _author, info, texts in runs:
+            job = self._sync_job("\n\n".join(t for t in texts if t.strip()), "", session_id=session_id,
+                                 turn_author=info)
+            if job is None:
+                continue
+            if inline:
+                job()
+            else:
+                self._submit_background(job)
+        if released:
+            logger.info("External memory: sent %d word(s) the left conversation %s still held",
+                        len(released), session_id)
+
+    def _rebind_user_words(self, new_session_id: str, *, parent_session_id: str, carry: bool, rewound: bool) -> None:
+        """A compression rotation carries the parent's words to the child; a new, resumed, branched or reset
+        conversation sends the earlier conversation's on their own, before the providers switch. Words already
+        captured under ``new_session_id`` stay (``commit_session_boundary_async`` runs this on the worker,
+        after the new conversation may have captured its own) unless ``/undo`` rewound that very conversation.
+        Other conversations' words stay."""
+        released: list[tuple] = []
+
+        def _rebind(entry: tuple):
+            sid = entry[0]
+            if sid == new_session_id:
+                return None if rewound else entry
+            if parent_session_id and sid == parent_session_id:
+                if carry and new_session_id:
+                    return (new_session_id, *entry[1:])
+                released.append(entry)
+                return None
+            return entry
+
+        self._update_user_words(_rebind)
+        self._send_released_words(released, session_id=parent_session_id, inline=True)
+
+    def _words_home(self) -> str:
+        """The profile whose conversations these words belong to (as the stuck-call gate keys it)."""
+        return (self._bound_scope or {}).get("home_key") or self._home_key
+
+    def _update_user_words(self, change: Callable[[tuple], Any]) -> None:
+        """Replace each of this profile's pending entries with ``change(entry)``; a non-tuple result drops it."""
+        _change_pending_words(self._words_home(),
+                              lambda pending: [new for new in map(change, pending) if isinstance(new, tuple)])
 
     def _submit_background(self, fn, *, kind: str = "write") -> None:
         """Queue ``fn`` on the serialized worker (created lazily; None once shutting down) and track its
@@ -740,6 +964,9 @@ class MemoryManager:
         """Notify providers that ``AIAgent.session_id`` rotated without teardown
         (``/resume``, ``/branch``, ``/reset``, ``/new``, compression). ``rewound=True``
         (``/undo``): same id, truncated transcript."""
+        # /resume and /branch name a parent too; only a compression rotation continues the same conversation.
+        self._rebind_user_words(new_session_id, parent_session_id=parent_session_id, rewound=rewound,
+                                carry=kwargs.get("reason") == "compression" and not (reset or rewound))
         if not new_session_id or not self._owner_allows("on_session_switch"):
             return
         if rewound:  # forward only when set so it never pollutes providers' **kwargs
