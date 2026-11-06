@@ -27,7 +27,7 @@ import {
   patchMainComposerAttachmentOccurrence,
   revokeDiscardedAttachmentPreviews
 } from '@/store/composer'
-import { queuePausedOnLostTurn, serverOwnsComposerQueue } from '@/store/composer-queue'
+import { logQueuedSubmitFailure, queuePausedOnLostTurn, serverOwnsComposerQueue } from '@/store/composer-queue'
 import { takeFreshSubmissionId } from '@/store/fresh-submission-ids'
 import { retainGatewayForAgent } from '@/store/gateway'
 import { $hudMode } from '@/store/hud'
@@ -84,7 +84,7 @@ import {
   type SubmissionDestination
 } from './submission-destination'
 import {
-  acquireSubmitInFlight,
+  acquireSubmitLock,
   agentOnlyTextParam,
   type GatewayRequest,
   isAdmittedSubmissionConflict,
@@ -92,9 +92,10 @@ import {
   isForwardedReceipt,
   isNoTurnReceipt,
   isProviderSetupError,
-  isSessionBusyError,
   isTargetSessionBusy,
+  logQueuedReceiptMismatch,
   MachineAwayError,
+  quietQueuedRefusal,
   refusalDroppedImages,
   releaseSubmitInFlight,
   reportUncertainDelivery,
@@ -267,8 +268,10 @@ function handleSubmitCatch(params: {
   unstageRefusedImages(params.err, params.usingComposerAttachments, params.scope, params.attachments)
 
   // A queued drain that raced a not-yet-settled turn gets a transient "session busy" (4009).
-  if (params.options?.fromQueue && isSessionBusyError(params.err)) {
-    params.options.onNotTaken?.()
+  // The refusal is logged with its code; the entry stays queued and the bounded auto-drain
+  // retries when idle.
+  if (quietQueuedRefusal(params.err, params.options?.fromQueue)) {
+    params.options?.onNotTaken?.()
 
     return false
   }
@@ -1129,7 +1132,7 @@ export function useSubmitPrompt(deps: SubmitPromptDeps) {
       // session switch; this per-session lock makes that safe.
       const submitLockKey = targetStoredSessionId || sessionId || startingActiveSessionId || '__pending_new__'
 
-      if (!acquireSubmitInFlight(submitLockKey)) {
+      if (!acquireSubmitLock(submitLockKey, options?.fromQueue)) {
         return false
       }
 
@@ -1281,8 +1284,14 @@ export function useSubmitPrompt(deps: SubmitPromptDeps) {
 
       const heldViewRouteMoved = () => heldCreatedView !== null && getRouteToken() !== startingRouteToken
 
-      const abortForSessionSwitch = (optimisticSessionId: null | string): false => {
+      const abortForSessionSwitch = (optimisticSessionId: null | string, failed = true): false => {
         settleCreatedView('abandon')
+
+        if (failed && options?.fromQueue) {
+          // Null drift: the stored session could not be resumed or rebound.
+          logQueuedSubmitFailure('aborted', { drift: sessionDriftReason(), stored: targetStoredSessionId })
+        }
+
         dropOptimistic(optimisticSessionId)
         releaseBusy()
 
@@ -1819,6 +1828,7 @@ export function useSubmitPrompt(deps: SubmitPromptDeps) {
                 (result?.session_id !== undefined && result.session_id !== receiptSessionId) ||
                 !['queued', 'started', 'terminal', 'unknown'].includes(result?.status ?? ''))
             ) {
+              logQueuedReceiptMismatch(options?.fromQueue, result)
               dropOptimistic(sessionId)
               releaseBusy()
 
@@ -1863,7 +1873,7 @@ export function useSubmitPrompt(deps: SubmitPromptDeps) {
 
             // RT-37: forwarded to the gateway owner's FIFO; its queued-row card stands for the send.
             if (isForwardedReceipt(legacyAccepted, result)) {
-              abortForSessionSwitch(sessionId)
+              abortForSessionSwitch(sessionId, false)
             }
 
             const rowId = result?.user_row_id
