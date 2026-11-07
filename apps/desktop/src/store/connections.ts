@@ -47,6 +47,7 @@ import {
   setSelectedStoredSessionId
 } from '@/store/session'
 import { currentUserSessionOpen, LAUNCH_USER_SESSION_OPEN } from '@/store/session-open-intent'
+import { pruneSessionOwnerHintsToConnections } from '@/store/session-queue-target'
 import { reloadOpenStarmapGraph, resetStarmapGraph } from '@/store/starmap'
 import { isPeerInstanceWindow, windowProfileOverride } from '@/store/windows'
 import { activateConnectionSkins } from '@/themes/backend-sync'
@@ -302,6 +303,15 @@ export async function refreshConnectionsRegistry(): Promise<DesktopConnectionsRe
   )
 
   setConnectionsRegistry(registry)
+  // Sources removed while the app was closed never fired the live removal event.
+  // Electron can return a synthetic local-only list on read failure, and hides
+  // quarantined ids from the renderer. Neither snapshot proves removal.
+  const connectionIds = (registry?.connections ?? []).map(connection => connection.id)
+  const quarantined = registry && 'quarantined' in registry ? registry.quarantined : undefined
+
+  if (connectionIds.some(id => id !== 'local') && !(Array.isArray(quarantined) && quarantined.length > 0)) {
+    pruneSessionOwnerHintsToConnections(connectionIds)
+  }
 
   return registry
 }
