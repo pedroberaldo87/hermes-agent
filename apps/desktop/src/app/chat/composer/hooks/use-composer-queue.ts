@@ -18,6 +18,7 @@ import {
   getQueuedPrompts,
   isSteerableEntry,
   logQueuedSubmitFailure,
+  logQueuedSubmitThrow,
   MAX_AUTO_DRAIN_ATTEMPTS,
   migrateQueuedPrompts,
   pinQueuedDrainBatch,
@@ -614,7 +615,11 @@ export function useComposerQueue({
               submission_id: sent.submissionId,
               ...queueDrainTarget(drainQueueSessionKey, drainRuntimeSessionId)
             })
-          )
+          ).catch((error: unknown) => {
+            logQueuedSubmitThrow('foreground', error)
+
+            throw error
+          })
 
           if (accepted !== true) {
             return false

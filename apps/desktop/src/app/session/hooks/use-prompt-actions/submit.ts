@@ -81,6 +81,7 @@ import {
   ownershipErrorSurface,
   quietQueuedRefusal,
   refusalDroppedImages,
+  refuseQueuedSend,
   releaseSubmitInFlight,
   reportUncertainDelivery,
   SessionRecoveryAborted,
@@ -648,7 +649,7 @@ export function useSubmitPrompt(deps: SubmitPromptDeps) {
       )
 
       if (blocked || (!visibleText && !attachments.length)) {
-        return false
+        return refuseQueuedSend(options?.fromQueue, 'not-sendable', { attachments: attachments.length })
       }
 
       // Typing barge-in: a new send silences any in-flight spoken reply.
