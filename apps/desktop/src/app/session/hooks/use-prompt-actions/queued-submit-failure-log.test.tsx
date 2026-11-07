@@ -209,3 +209,22 @@ it('preserves model-only text and spoken asides on the voice submit path', async
     expect.any(Number)
   )
 })
+
+it('logs a queued send refused before any request (nothing to send)', async () => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const hook = mount(refused)
+  let ok: boolean | undefined
+
+  await act(async () => {
+    ok = await hook.result.current.submit('   ', {
+      attachments: [],
+      fromQueue: true,
+      sessionId: RUNTIME,
+      storedSessionId: STORED,
+      submission_id: 'sub-empty'
+    })
+  })
+
+  expect(ok).toBe(false)
+  expect(queueLines(errors)).toEqual(['[queue-drain] not-sendable {"attachments":0}'])
+})
