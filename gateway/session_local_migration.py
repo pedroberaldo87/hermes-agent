@@ -64,6 +64,22 @@ def resolve_local_target(authority, actor, sid):
     return adopt_legacy_session(authority, actor, row)
 
 
+def resume_local_target(authority, actor, sid):
+    """``resolve_local_target`` for an open (session.resume): a pre-authority row another live writer
+    holds (the old Desktop path's open tab) cannot be adopted yet, so its owner reads it instead of
+    getting no conversation at all. The first open after the holder lets go adopts it in place
+    (restore_local_session promotes the read-only mount). Only a live lease (``WriterHeldRefusal``) or
+    an unreadable registry (``session_registry``) reads; a running turn or compression still refuses."""
+    try:
+        return resolve_local_target(authority, actor, sid)
+    except AuthorityRefusal as exc:
+        from gateway.session_history_mount import mount_busy_legacy
+        if not (isinstance(exc, WriterHeldRefusal) or exc.field == 'session_registry') \
+                or not mount_busy_legacy(authority, actor, sid):
+            raise
+        return SessionRef(authority.profile_id, sid)
+
+
 def _adoptable_cwd(row, value):
     """The row's saved workspace when this host can still launch there, else None.
 
