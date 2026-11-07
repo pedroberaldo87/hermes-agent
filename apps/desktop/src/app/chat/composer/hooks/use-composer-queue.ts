@@ -38,7 +38,8 @@ import {
 import { activeGateway } from '@/store/gateway'
 import { notify } from '@/store/notifications'
 import { isReplyPaused, useReplyPaused } from '@/store/paused-replies'
-import { $sessionsLoading } from '@/store/session'
+import { $selectedStoredSessionId, $sessions, $sessionsLoading } from '@/store/session'
+import { liveStoredSessionIdForQueueKey } from '@/store/session-queue-target'
 
 import { cloneAttachments, type QueueEditState } from '../composer-utils'
 import { replaceQueuedPrompt } from '../discard-lost-prompt'
@@ -83,9 +84,19 @@ export function freezeQueuedDraftText(
 }
 
 // A new chat's queue (its fresh draft key: no session yet) drains as the chat's first message, which
-// creates the session; a stored chat's queue drains into that chat.
+// creates the session; a stored chat's queue drains into that chat. The queue key is the lineage
+// root, but the send must target the live tip: the frozen root can name a dead owner connection.
 const queueDrainTarget = (queueKey: string, runtimeSessionId: null | string) =>
-  isFreshDraftScope(queueKey) ? {} : { sessionId: runtimeSessionId, storedSessionId: queueKey }
+  isFreshDraftScope(queueKey)
+    ? {}
+    : {
+        sessionId: runtimeSessionId,
+        storedSessionId: liveStoredSessionIdForQueueKey(
+          queueKey,
+          $sessions.get(),
+          $selectedStoredSessionId.get()
+        )
+      }
 
 interface UseComposerQueueArgs {
   activeQueueSessionKey: string | null
@@ -471,7 +482,11 @@ export function useComposerQueue({
           ...(frozen.displayText ? { displayText: frozen.displayText } : {}),
           fromQueue: true,
           sessionId: sessionId ?? null,
-          storedSessionId: activeQueueSessionKey,
+          storedSessionId: liveStoredSessionIdForQueueKey(
+            activeQueueSessionKey,
+            $sessions.get(),
+            $selectedStoredSessionId.get()
+          ),
           ...(submissionId ? { submission_id: submissionId } : {})
         })
       )
