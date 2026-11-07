@@ -97,6 +97,7 @@ import {
   MachineAwayError,
   quietQueuedRefusal,
   refusalDroppedImages,
+  refuseQueuedSend,
   releaseSubmitInFlight,
   reportUncertainDelivery,
   SessionRecoveryAborted,
@@ -902,7 +903,7 @@ export function useSubmitPrompt(deps: SubmitPromptDeps) {
       )
 
       if (submitHasNothingToSend(blocked, visibleText, attachments)) {
-        return false
+        return refuseQueuedSend(options?.fromQueue, 'not-sendable', { attachments: attachments.length })
       }
 
       // Awaited only when a chip is present, so every other send still leaves in the Enter task.

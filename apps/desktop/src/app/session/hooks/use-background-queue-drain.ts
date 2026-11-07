@@ -12,6 +12,7 @@ import {
   getQueuedPrompts,
   holdUnconfirmedQueuedPrompts,
   logQueuedSubmitFailure,
+  logQueuedSubmitThrow,
   MAX_AUTO_DRAIN_ATTEMPTS,
   noteQueuedPromptDrainFailure,
   pinQueuedDrainBatch,
@@ -271,7 +272,10 @@ export function useBackgroundQueueDrain({
             onFail()
           }
         })
-        .catch(onFail)
+        .catch((error: unknown) => {
+          logQueuedSubmitThrow('background', error)
+          onFail()
+        })
         .finally(() => {
           drainingSessionIdsRef.current.delete(sessionKey)
         })
