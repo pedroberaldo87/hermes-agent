@@ -18,7 +18,7 @@ import {
 import { $notifications, clearNotifications } from '@/store/notifications'
 import { endReplyPause, markReplyPaused } from '@/store/paused-replies'
 import { reconcilePendingSubmissions } from '@/store/pending-submissions'
-import { $connection, $sessions, setSessionsLoading } from '@/store/session'
+import { $connection, $sessions, setSelectedStoredSessionId, setSessions, setSessionsLoading } from '@/store/session'
 import type { SessionInfo } from '@/types/hermes'
 
 import type { QueueEditState } from '../composer-utils'
@@ -110,6 +110,8 @@ describe('useComposerQueue park integration', () => {
     // resetting only the atom leaves this test's rows in storage, and the next test's first enqueue
     // brings them back.
     window.localStorage.clear()
+    setSessions([])
+    setSelectedStoredSessionId(null)
     $queuedPromptsBySession.set({})
     $parkedQueueSessions.set({})
     resetFrozenQueuedTransportsForTests()
@@ -265,6 +267,32 @@ describe('useComposerQueue park integration', () => {
     expect(lone?.[0]).toBe('three')
     expect(lone?.[1]).toMatchObject({ attachments: [], fromQueue: true, submission_id: three.id })
     expect(lone?.[1]?.displayText).toBeUndefined()
+    expect(getQueuedPrompts(SESSION_KEY)).toHaveLength(0)
+  })
+
+  it('drains a root-keyed queue into the selected compression tip (manual send)', async () => {
+    // SESSION_KEY is the lineage root; the chat on screen is its live tip.
+    setSessions([
+      {
+        id: 'tip-queue-hook',
+        _lineage_root_id: SESSION_KEY,
+        _lineage_ids: [SESSION_KEY, 'tip-queue-hook']
+      } as SessionInfo
+    ])
+    setSelectedStoredSessionId('tip-queue-hook')
+    enqueueQueuedPrompt(SESSION_KEY, { attachments: [], text: 'pronto' })
+    parkQueuedPrompts(SESSION_KEY)
+
+    const { hook, onSubmit } = renderQueueHook()
+
+    await act(async () => {
+      await hook.result.current.drainNextQueued()
+    })
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      'pronto',
+      expect.objectContaining({ fromQueue: true, storedSessionId: 'tip-queue-hook' })
+    )
     expect(getQueuedPrompts(SESSION_KEY)).toHaveLength(0)
   })
 

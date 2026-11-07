@@ -34,6 +34,7 @@ import {
   idsShareLineage,
   sessionMatchesStoredId
 } from '@/store/session'
+import { liveStoredSessionIdForQueueKey } from '@/store/session-queue-target'
 import { $workingSessionIds } from '@/store/session-states'
 import type { SessionInfo } from '@/types/hermes'
 
@@ -225,7 +226,15 @@ export function useBackgroundQueueDrain({
           return true
         }
 
-        const runtimeSessionId = runtimeIdByStoredSessionIdRef.current.get(sessionKey) ?? null
+        // The queue key is the lineage root; send to the conversation's live
+        // tip. The frozen root's owner hint can name a removed connection and
+        // its resume then fails on every attempt (stuck queue, dead send).
+        const liveStoredSessionId = liveStoredSessionIdForQueueKey(sessionKey, $sessions.get())
+
+        const runtimeSessionId =
+          runtimeIdByStoredSessionIdRef.current.get(liveStoredSessionId) ??
+          runtimeIdByStoredSessionIdRef.current.get(sessionKey) ??
+          null
 
         pinQueuedDrainBatch(sessionKey, sent)
 
@@ -237,7 +246,7 @@ export function useBackgroundQueueDrain({
             fromQueue: true,
             submission_id: sent.submissionId,
             sessionId: runtimeSessionId,
-            storedSessionId: sessionKey
+            storedSessionId: liveStoredSessionId
           })
         )
 
