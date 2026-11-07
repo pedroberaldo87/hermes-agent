@@ -4441,6 +4441,10 @@ export const esOverrides = {
       'El gateway se reinició a mitad del turno y no puede terminarlo. Descártalo para que se ejecuten los turnos en cola que esperan detrás.',
     queueStuckTitle: 'Mensaje en cola no enviado',
     queueStuckBody: 'Un turno en cola no llegó a enviarse. Sigue en la cola; vuelve a intentarlo.',
+    queueStuckBodyWithReason: reason =>
+      `Un turno en cola no llegó a enviarse: ${reason}. Sigue en la cola; corrígelo o quítalo.`,
+    queueEmptyDroppedTitle: 'Mensaje en cola vacío eliminado',
+    queueEmptyDroppedBody: 'Un mensaje en cola no tenía texto ni adjuntos, así que nunca podría enviarse.',
     queueUnsavedTitle: 'Mensaje en cola no guardado',
     queueUnsavedBody:
       'Hermes no pudo guardar tu mensaje en cola en este dispositivo. Se enviará igualmente, pero mantén Hermes abierto hasta entonces o el mensaje se perderá.',

@@ -4450,6 +4450,11 @@ export const deOverrides = {
     queueStuckTitle: 'Eingereihte Nachricht nicht gesendet',
     queueStuckBody:
       'Ein eingereihter Turn konnte nicht gesendet werden. Er ist noch in der Warteschlange — versuchen Sie, ihn erneut zu senden.',
+    queueStuckBodyWithReason: reason =>
+      `Eine eingereihte Eingabe ließ sich wiederholt nicht senden: ${reason}. Sie bleibt in der Warteschlange — korrigiere oder entferne sie.`,
+    queueEmptyDroppedTitle: 'Leere eingereihte Nachricht entfernt',
+    queueEmptyDroppedBody:
+      'Eine eingereihte Nachricht hatte weder Text noch Anhang und hätte nie gesendet werden können.',
     queueUnsavedTitle: 'Eingereihte Nachricht nicht gespeichert',
     queueUnsavedBody:
       'Hermes konnte Ihre eingereihte Nachricht auf diesem Gerät nicht speichern. Sie wird trotzdem gesendet, aber lassen Sie Hermes bis dahin geöffnet, sonst geht die Nachricht verloren.',

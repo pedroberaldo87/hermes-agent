@@ -3036,6 +3036,10 @@ export const jaOverrides = {
     queueStuckTitle: 'キュー内のメッセージを送信できません',
     queueStuckBody:
       'キューに入れたターンの送信が繰り返し失敗しました。まだキューに残っています。もう一度送信してください。',
+    queueStuckBodyWithReason: reason =>
+      `キューのメッセージを送信できませんでした: ${reason}。キューに残っています — 修正するか削除してください。`,
+    queueEmptyDroppedTitle: '空のキューメッセージを削除しました',
+    queueEmptyDroppedBody: 'キューのメッセージにテキストも添付もなく、送信できませんでした。',
     queueUnsavedTitle: 'キュー内のメッセージを保存できません',
     queueUnsavedBody:
       'キューに入れたメッセージをこのデバイスに保存できませんでした。メッセージは送信されますが、送信されるまで Hermes を開いたままにしてください。閉じるとメッセージは失われます。',

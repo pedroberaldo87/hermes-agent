@@ -3398,6 +3398,9 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
     queueResumeTip: string
     queueStuckTitle: string
     queueStuckBody: string
+    queueStuckBodyWithReason: (reason: string) => string
+    queueEmptyDroppedTitle: string
+    queueEmptyDroppedBody: string
     queueUnsavedTitle: string
     queueUnsavedBody: string
     queueDroppedTitle: string
