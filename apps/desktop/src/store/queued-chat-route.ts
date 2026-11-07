@@ -9,6 +9,8 @@ import { $activeGatewayRoute, $gateway, gatewayRouteState } from '@/store/gatewa
 import { $primaryGatewayRoute } from '@/store/gateway-primary-route'
 import { gatewayState } from '@/store/gateway-registry-state'
 import { $gatewaySocketStates } from '@/store/gateway-socket-states'
+import { $sessions } from '@/store/session'
+import { liveStoredSessionIdForQueueKey } from '@/store/session-queue-target'
 import { knownOwnerForSession } from '@/store/session-states'
 import { isAuxiliaryWindow, isPeerInstanceWindow } from '@/store/windows'
 
@@ -42,7 +44,8 @@ function machineConnected(connectionId: null | string): boolean {
 }
 
 function queuedChatRoute(queueKey: null | string | undefined): QueuedChatRoute {
-  const owner = knownOwnerForSession(queueKey)
+  // The chat the queue drains into: a compressed chat's key is its frozen root, whose owner can be stale.
+  const owner = knownOwnerForSession(queueKey && liveStoredSessionIdForQueueKey(queueKey, $sessions.get()))
 
   // An unknown owner is not "offline": the send looks it up.
   if (!owner) {

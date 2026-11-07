@@ -49,6 +49,7 @@ const requestFreshSession = vi.fn()
 const exitProjectScope = vi.fn()
 const isLegacyNewChatProfile = vi.fn((_profile: string) => false)
 const pinLegacyNewChatProfile = vi.fn()
+const pruneSessionOwnerHintsToConnections = vi.fn()
 
 vi.mock('@/store/session', () => ({
   $connection,
@@ -57,6 +58,7 @@ vi.mock('@/store/session', () => ({
   setActiveSessionId: (id: null | string) => $activeSessionId.set(id),
   setSelectedStoredSessionId: vi.fn()
 }))
+vi.mock('@/store/session-queue-target', () => ({ pruneSessionOwnerHintsToConnections }))
 vi.mock('@/store/project-scope', () => ({ exitProjectScope }))
 vi.mock('@/store/gateway-switch', () => ({ supersedeGatewaySwitch: vi.fn() }))
 vi.mock('@/store/profile', () => ({
@@ -181,6 +183,27 @@ describe('connection registry cache', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('prunes owner hints for sources a fresh registry snapshot no longer lists', async () => {
+    pruneSessionOwnerHintsToConnections.mockClear()
+
+    await refreshConnectionsRegistry()
+
+    expect(pruneSessionOwnerHintsToConnections).toHaveBeenCalledWith(['local', 'homelab', 'work-vps'])
+  })
+
+  it.each([
+    { ...registry, connections: registry.connections.filter(connection => connection.id === 'local') },
+    { ...registry, quarantined: [{ label: 'Unlisted source', reason: 'entry-missing-url' }] }
+  ])('keeps owner hints when the Electron snapshot cannot prove removal (case %#)', async snapshot => {
+    pruneSessionOwnerHintsToConnections.mockClear()
+    list.mockResolvedValueOnce(snapshot)
+
+    await refreshConnectionsRegistry()
+
+    expect($connectionsRegistry.get()).toEqual(snapshot)
+    expect(pruneSessionOwnerHintsToConnections).not.toHaveBeenCalled()
   })
 
   it('restores the last-used source once when that launch mode is enabled', async () => {
