@@ -59,6 +59,10 @@ function stashStillHoldsSent(scope: string | null, text: string, attachments: Co
   )
 }
 
+/** The force a queue request carries: a paused reply is never interrupted (see submitDraft), so
+ *  the request degrades to a plain queue there. */
+const mayForce = (force: boolean, replyPaused: boolean) => force && !replyPaused
+
 interface UseComposerSubmitArgs {
   activeQueueSessionKey: string | null
   activeQueueSessionKeyRef: RefObject<string | null>
@@ -85,7 +89,8 @@ interface UseComposerSubmitArgs {
   onSessionCreated?: (scope: string) => void
   /** `submissionId`: the restored send this draft retries, so the owner deduplicates it. `prompt`:
    *  queued in place of the draft's text, with its attachments. */
-  queueCurrentDraft: (submissionId?: string, prompt?: string) => boolean | Promise<boolean>
+  /** `force`: admit the draft, then make it the next turn now (stops the running one). */
+  queueCurrentDraft: (submissionId?: string, prompt?: string, force?: boolean) => boolean | Promise<boolean>
   queueEdit: QueueEditState | null
   queuedPrompts: QueuedPromptEntry[]
   sessionId: string | null | undefined
@@ -779,7 +784,7 @@ export function useComposerSubmit({
       .catch(keep)
   }
 
-  const queueDraft = () => {
+  const queueDraft = (force = false) => {
     // A paused reply's chat queues like a busy one (see submitDraft).
     if (sessionLoading || (disabled && !replyPaused) || !(busy || replyPaused) || refusedDuringSetup(draftRef.current)) {
       return
@@ -796,7 +801,8 @@ export function useComposerSubmit({
     if (retry) {
       queueRetry(retry)
     } else {
-      queueCurrentDraft()
+      // A paused reply is never interrupted (see submitDraft): force degrades to a plain queue there.
+      void queueCurrentDraft(undefined, undefined, mayForce(force, replyPaused))
     }
 
     refocusAfterSend(editorHadFocus)

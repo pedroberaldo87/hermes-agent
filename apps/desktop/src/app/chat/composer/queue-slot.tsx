@@ -6,10 +6,16 @@ import { useStoresSelector } from '@/lib/use-session-slice'
 import { type QueuedPromptEntry, removeQueuedPrompt } from '@/store/composer-queue'
 import { notifyError } from '@/store/notifications'
 import { $activeSessionId, $selectedStoredSessionId } from '@/store/session'
-import { $sessionStates, $sessionTiles, storedSessionIdForRuntimeId } from '@/store/session-states'
+import {
+  $sessionStates,
+  $sessionTiles,
+  requestForOwnedSession,
+  storedSessionIdForRuntimeId
+} from '@/store/session-states'
 
 import type { QueueEditState } from './composer-utils'
 import { cancelQueuedPrompt, discardLostPrompt, resumeParkedQueue, steerQueuedPrompt } from './discard-lost-prompt'
+import { forceQueuedPrompt } from './force-queued-prompt'
 import { QueuePanel } from './queue-panel'
 
 export interface ComposerQueueSlotInputs {
@@ -62,6 +68,36 @@ export function useComposerQueueScopeKey(
   return useStoresSelector([$sessionTiles, $sessionStates, $activeSessionId, $selectedStoredSessionId], () =>
     composerQueueScopeKey(queueSessionKey, sessionId, freshDraftKey)
   )
+}
+
+/** Force on a row, routed through the owner of the queue's session: absent when the host has no
+ *  gateway to ask. */
+function forceNowHandler(
+  gateway: HermesGateway | null | undefined,
+  activeQueueSessionKey: string,
+  queuedPrompts: QueuedPromptEntry[],
+  sessionId: null | string | undefined,
+  t: Translations
+): ((id: string) => void) | undefined {
+  if (!gateway) {
+    return undefined
+  }
+
+  return id => {
+    const request = gateway.request.bind(gateway)
+
+    void forceQueuedPrompt({
+      call: (method, params) => requestForOwnedSession(activeQueueSessionKey, request, method, params),
+      entries: queuedPrompts,
+      id,
+      queueSessionKey: activeQueueSessionKey,
+      sessionId: sessionId ?? activeQueueSessionKey
+    }).then(outcome => {
+      if (outcome.status === 'failed') {
+        notifyError(outcome.error, t.composer.queueForce)
+      }
+    })
+  }
 }
 
 /**
@@ -128,6 +164,7 @@ export function renderComposerQueueSlot({
           : undefined
       }
       onEdit={beginQueuedEdit}
+      onForceNow={forceNowHandler(gateway, activeQueueSessionKey, queuedPrompts, sessionId, t)}
       onResume={() => {
         if (sessionLoading) {
           return
