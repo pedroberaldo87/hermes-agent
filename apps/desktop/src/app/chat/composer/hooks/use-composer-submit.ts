@@ -1046,7 +1046,23 @@ export function useComposerSubmit({
       .catch(keep)
   }
 
-  const queueDraft = () => {
+  // Force: the draft is the next thing the agent reads, by the same interrupting send an attachment takes.
+  // A slash command stays a plain queued one, and a compaction is never cut.
+  const forceDraft = () => {
+    const text = draftRef.current
+
+    if (compacting || isSlashCommandText(text.trim())) {
+      void queueCurrentDraft()
+    } else if (serverOwnsComposerQueue(sessionId ?? activeQueueSessionKey) && !backendTransition) {
+      if (text.trim() || attachments.length) {
+        sendDraftNow(text, true)
+      }
+    } else {
+      void queueCurrentDraft(undefined, undefined, 'interrupt')
+    }
+  }
+
+  const queueDraft = (force = false) => {
     // A paused reply's chat queues like a busy one (see submitDraft).
     if (sessionLoading || (disabled && !replyPaused) || !(busy || replyPaused) || refusedDuringSetup(draftRef.current)) {
       return
@@ -1065,6 +1081,9 @@ export function useComposerSubmit({
 
     if (retry) {
       queueRetry(retry)
+    } else if (force && !replyPaused) {
+      // A paused reply is never interrupted (see submitDraft): force queues there.
+      forceDraft()
     } else {
       queueCurrentDraft()
     }

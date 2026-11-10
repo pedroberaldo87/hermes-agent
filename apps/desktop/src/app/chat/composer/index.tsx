@@ -1374,9 +1374,9 @@ export const ChatBar = memo(function ChatBar({
       return
     }
 
-    // Cmd/Ctrl+Enter queues a follow-up while a turn runs. Plain Enter steers
-    // a text-only draft, so both live-turn actions stay reachable by keyboard.
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.shiftKey) {
+    // Cmd/Ctrl+Enter queues a follow-up while a turn runs (+Shift forces it now). Plain Enter steers
+    // a text-only draft, so the live-turn actions stay reachable by keyboard.
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault()
 
       if (busy && !sendsWhileBusy && !composerControlsDisabled) {
@@ -1389,7 +1389,7 @@ export const ChatBar = memo(function ChatBar({
           setComposerText(editorText)
         }
 
-        queueDraft()
+        queueDraft(event.shiftKey)
       }
 
       return
