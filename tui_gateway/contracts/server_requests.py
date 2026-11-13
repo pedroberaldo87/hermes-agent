@@ -41,13 +41,15 @@ class ClarifyQuestion(Params):
 
 
 class ClarifyRequestParams(ServerRequestParams):
-    """``answers`` rides only on a reconnect replay (locks the server already accepted; null = skipped)."""
+    """``answers`` rides only on a reconnect replay (locks the server already accepted; null = skipped).
+    ``context``: the clarify call's explanation, shown above the questions (markdown)."""
 
     questions: list[ClarifyQuestion]
     answers: dict[str, str | None] | None = None
     # A plugin command's ``ctx.ask_choice``: the ``ask_owner`` its ``slash.exec`` carried, so the viewer
     # that ran it answers it on the command's waiter, not in the turn's clarify (absent: the turn's own).
     owner: str | None = None
+    context: str | None = None
 
 
 class ClarifyResult(Result):
