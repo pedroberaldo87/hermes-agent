@@ -97,6 +97,7 @@ def test_native_moments_reach_typed_subscribers(tmp_path, monkeypatch, mode):
         assert not scratch.exists()
         reply = clarify_tool(
             [{"question": f"Deploy with {_SECRET}?", "choices": ["yes", f"no, rotate {_SECRET}"]}],
+            context="The release is built and waiting.",
             callback=lambda shown: {"answers": {"q0": "yes"}, "outcome": "answered"},
         )
         assert json.loads(reply)["responses"][0]["user_response"] == "yes"

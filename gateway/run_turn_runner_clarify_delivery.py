@@ -238,7 +238,7 @@ def clarify_card_still_wanted(runner, entry) -> bool:
     return not (entry.event.is_set() and entry.response == clarify_gateway.CANCELLED)
 
 
-def clarify_context_sink(runner) -> Optional[Callable[..., None]]:
+def clarify_context_sink(runner, *, viewers: bool = True) -> Optional[Callable[..., None]]:
     """The ``clarify_context_callback`` for a turn with interim messages off (#102413): prose the model
     wrote in the same message as a ``clarify`` call is what the user is asked to decide on, so it is
     sent before the card. The agent calls this on its own thread before the clarify tool runs, and it
@@ -252,7 +252,7 @@ def clarify_context_sink(runner) -> Optional[Callable[..., None]]:
     def send(text: str, *, already_streamed: bool = False) -> None:
         if not str(text or "").strip() or not ctx._run_still_current():
             return
-        if runner._approval_owner is not None:
+        if viewers and runner._approval_owner is not None:
             runner._publish_execution("message.interim", {"text": text, "already_streamed": bool(already_streamed)})
         # ``already_streamed`` also counts deltas only a watching viewer took; the chat itself saw them
         # when its own stream consumer did.
@@ -275,6 +275,24 @@ def clarify_context_sink(runner) -> Optional[Callable[..., None]]:
         except Exception:
             logger.warning("Clarify context could not be sent before the prompt", exc_info=True)
     return send
+
+
+def send_clarify_call_context(runner, context: str) -> None:
+    """The clarify call's ``context`` (its explanation) on a messaging platform: a normal message
+    through the adapter's own ``send`` (the formatter and splitting every reply gets, so markdown
+    renders and a long report is split, not cut), sent before the buttons. A separate message rather
+    than the card's text: the card path escapes its question as plain text and a card has one
+    message's length. Same budget and ordering barrier as ``clarify_context_sink``. Local viewers
+    (TUI/Desktop) render the tool call's own ``context``; nothing is sent for them. A failure here is
+    logged and the card still goes: the user must always get the question the turn waits on."""
+    if not context:
+        return
+    try:
+        send = clarify_context_sink(runner, viewers=False)
+        if send is not None:
+            send(context)
+    except Exception:
+        logger.warning("Clarify context could not be sent before the prompt", exc_info=True)
 
 
 async def await_clarify_context(runner) -> None:

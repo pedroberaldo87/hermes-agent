@@ -13,6 +13,7 @@
     "./billing-policy": "./src/billing-policy.ts",
     "./charge-settlement": "./src/charge-settlement.ts",
     "./circular-buffer": "./src/circular-buffer.ts",
+    "./clarify-context": "./src/clarify-context.ts",
     "./color": "./src/color.ts",
     "./format": "./src/format.ts",
     "./fuzzy": "./src/fuzzy.ts",

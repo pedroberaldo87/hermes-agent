@@ -35,6 +35,9 @@ class _ClarifyEntry:
     wait_window: Optional[tuple[float, Optional[float]]] = None
     timeout: Optional[float] = None  # the running wait's seconds (None: unlimited, or not waiting yet)
     renewed_at: Optional[float] = None  # monotonic time a card for it was last touched (``renew``)
+    # The clarify call's explanation (``context``), on the batch's first card only: pending-control
+    # projections (api_server / Desktop) show it above the question.
+    context: str = ""
 
 
 _lock = threading.RLock()
@@ -53,7 +56,7 @@ CANCELLED = "\x00cancelled"
 
 
 def register(clarify_id: str, session_key: str, question: str, choices: Optional[list[str]],
-             multi_select: bool = False, authority: Optional[dict] = None) -> _ClarifyEntry:
+             multi_select: bool = False, authority: Optional[dict] = None, context: str = "") -> _ClarifyEntry:
     """Register a pending clarify request; caller then blocks on ``wait_for_response``.
     Open-ended (no choices) entries start in text mode: the next message IS the response.
     *authority* says who may answer it; default: the current turn's actor, approvers and admins."""
@@ -61,7 +64,8 @@ def register(clarify_id: str, session_key: str, question: str, choices: Optional
         from approval.context import prompt_authority
         authority = prompt_authority()
     entry = _ClarifyEntry(clarify_id, session_key, question, list(choices) if choices else None,
-                          bool(multi_select) and bool(choices), awaiting_text=not bool(choices), authority=authority)
+                          bool(multi_select) and bool(choices), awaiting_text=not bool(choices), authority=authority,
+                          context=context or "")
     with _lock:
         _entries[clarify_id] = entry
         _session_index.setdefault(session_key, []).append(clarify_id)
