@@ -2,6 +2,7 @@ import type {
   AnyGatewayEvent,
   SessionInfo
 } from '@hermes/shared/gateway-types'
+import { questionWithoutContext } from '@hermes/shared/clarify-context'
 
 import { patchOverlayState } from './overlayStore.js'
 import { patchUiState } from './uiStore.js'
@@ -94,13 +95,13 @@ export function openCanonicalClarify(
       choices: q.choices && q.choices.length > 0 ? q.choices : null,
       multiSelect: q.multi_select === true,
       qid: q.qid,
-      question: q.question.trim()
+      question: questionWithoutContext(q.question, shared.context).trim()
     }))
 
   // The canonical gateway asks one card per question (question/choices/
   // multi_select); the Ink card renders the one questions[] shape, so a
   // single card becomes a one-question set answered via clarify.respond.
-  const single = (shared.question ?? '').trim()
+  const single = questionWithoutContext(shared.question ?? '', shared.context).trim()
 
   const questions = batch.length
     ? batch
@@ -120,7 +121,13 @@ export function openCanonicalClarify(
   }
 
   patchOverlayState({
-    clarify: { answers: shared.answers ?? {}, questions, requestId: shared.prompt_id, sharedControl }
+    clarify: {
+      answers: shared.answers ?? {},
+      context: shared.context?.trim() || undefined,
+      questions,
+      requestId: shared.prompt_id,
+      sharedControl
+    }
   })
   setStatus('waiting for input…')
   ringPromptBell()

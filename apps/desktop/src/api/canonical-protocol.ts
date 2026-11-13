@@ -45,7 +45,7 @@ export function canonicalPromptParams(kind: unknown, sessionId: string, prompt: 
   const choices = Array.isArray(prompt.choices) ? prompt.choices : []
 
   return kind === 'clarify'
-    ? { session_id: sessionId, answers: prompt.answers,
+    ? { session_id: sessionId, answers: prompt.answers, context: prompt.context,
         questions: Array.isArray(prompt.questions) ? prompt.questions : [{ qid: prompt.prompt_id, question: prompt.question, choices, multi_select: prompt.multi_select }] }
     : { session_id: sessionId, request_id: prompt.prompt_id, command: prompt.command, description: prompt.description, choices,
         allow_permanent: choices.includes('always'), edit: prompt.edit, why: prompt.why, effect: prompt.effect,

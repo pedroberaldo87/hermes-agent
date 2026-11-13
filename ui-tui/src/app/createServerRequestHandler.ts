@@ -1,3 +1,4 @@
+import { questionWithoutContext } from '@hermes/shared/clarify-context'
 import type { ServerRequest } from '@hermes/shared/json-rpc-channel'
 
 import { t } from '../i18n/runtime.js'
@@ -80,7 +81,7 @@ export function createServerRequestHandler(ctx: ServerRequestHandlerContext): (r
             choices: strList(q.choices),
             multiSelect: q.multi_select === true,
             qid: str(q.qid),
-            question: str(q.question).trim()
+            question: questionWithoutContext(str(q.question), str(p.context)).trim()
           }))
 
         if (!questions.length) {
@@ -98,7 +99,9 @@ export function createServerRequestHandler(ctx: ServerRequestHandlerContext): (r
               )
             : {}
 
-        patchOverlayState({ clarify: { answers, questions, requestId: request.id } })
+        const context = str(p.context).trim() || undefined
+
+        patchOverlayState({ clarify: { answers, context, questions, requestId: request.id } })
         open(request, t('session.status.waitingForInput'))
 
         return true

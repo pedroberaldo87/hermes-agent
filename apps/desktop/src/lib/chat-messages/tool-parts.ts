@@ -305,7 +305,9 @@ function toolArgs(payload: GatewayEventPayload | undefined, prevArgs?: unknown):
   return {
     ...prev,
     ...eventArgs,
-    ...(payload?.context ? { context: payload.context } : {}),
+    // `context` is the gateway's 80-char row preview, except on clarify, where it is a real argument
+    // (the explanation shown above the questions) that the preview must not replace.
+    ...(payload?.context && payload.name !== 'clarify' ? { context: payload.context } : {}),
     ...(payload?.preview ? { preview: payload.preview } : {}),
     ...labelArgs(payload?.labels),
     ...carryTodos(payload, prevArgs)

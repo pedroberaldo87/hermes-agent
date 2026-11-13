@@ -1,3 +1,4 @@
+import { questionWithoutContext } from '@hermes/shared/clarify-context'
 import { atom, computed } from 'nanostores'
 
 import { translateNow } from '@/i18n'
@@ -22,6 +23,8 @@ export interface ClarifyRequest {
   receivedAt?: number
   sessionId: string | null
   questions: ClarifyQuestion[]
+  /** The clarify call's explanation, shown above the questions (markdown). */
+  context?: string
   /** Answers already locked server-side (reconnect replay): qid → answer, null = skipped. */
   lockedAnswers?: Record<string, null | string>
 }
@@ -74,7 +77,9 @@ export function normalizeChoices(choices: unknown): string[] {
  * array when nothing usable remains — the caller treats that as "not a
  * batch" instead of rendering an unanswerable form.
  */
-export function normalizeQuestions(questions: unknown): ClarifyQuestion[] {
+/** `context` is the request's explanation: the copy the gateway put in front of the first question
+ *  for clients that do not render it is dropped, since this card shows it above the questions. */
+export function normalizeQuestions(questions: unknown, context?: string): ClarifyQuestion[] {
   if (!Array.isArray(questions)) {
     return []
   }
@@ -88,7 +93,7 @@ export function normalizeQuestions(questions: unknown): ClarifyQuestion[] {
 
     const row = entry as Record<string, unknown>
     const qid = typeof row.qid === 'string' ? row.qid.trim() : ''
-    const question = typeof row.question === 'string' ? row.question.trim() : ''
+    const question = typeof row.question === 'string' ? questionWithoutContext(row.question, context).trim() : ''
 
     if (!qid || !question) {
       continue

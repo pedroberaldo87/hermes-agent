@@ -33,7 +33,7 @@ class ModelPeer(BaseHTTPRequestHandler):
         if asking:
             message = {'role': 'assistant', 'content': None, 'tool_calls': [{
                 'index': 0, 'id': 'owned-clarify', 'type': 'function', 'function': {
-                    'name': 'clarify', 'arguments': json.dumps({'questions': [
+                    'name': 'clarify', 'arguments': json.dumps({'context': 'Context.', 'questions': [
                         {'question': 'Pick a color', 'choices': ['blue', 'green']},
                         {'question': 'Pick a size'}]})}}]}
         self.send_response(200)
@@ -57,6 +57,7 @@ async def probe(peer):
     from gateway.run_api import start_gateway_api, stop_gateway_api
     from gateway.session_authority import initialize_session_authority
     from hermes_cli import web_server
+    from tools.clarify_tool import question_without_context
 
     runner = GatewayRunner()
     authority = await initialize_session_authority(runner, profile_id=os.environ['HERMES_HOME'], instance_id='lock')
@@ -97,7 +98,9 @@ async def probe(peer):
         assert 'result' in submitted, submitted
         request = await server_request(b, 'clarify')
         rid, questions = request['id'], request['params']['questions']
+        questions = [{**q, 'question': question_without_context(q['question'], 'Context.')} for q in questions]
         assert [q['question'] for q in questions] == ['Pick a color', 'Pick a size'], questions
+        assert request['params'].get('context') == 'Context.', request['params']
         first = await rpc(b, 3, 'clarify.lock', request_id=rid, question_id=questions[0]['qid'], answer='green')
         assert first.get('result', {}).get('remaining') == [questions[1]['qid']], first
         last = await rpc(b, 4, 'clarify.lock', request_id=rid, question_id=questions[1]['qid'], answer='large')

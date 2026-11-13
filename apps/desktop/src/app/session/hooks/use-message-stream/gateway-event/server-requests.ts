@@ -323,7 +323,8 @@ const clarify: Handler = ctx => {
     return
   }
 
-  const questions = normalizeQuestions(p.questions)
+  const context = typeof p.context === 'string' && p.context.trim() ? p.context : undefined
+  const questions = normalizeQuestions(p.questions, context)
 
   // `answers` rides along only on a reconnect replay (locks the server
   // already accepted).
@@ -343,6 +344,7 @@ const clarify: Handler = ctx => {
   }
 
   parkClarify(ctx, {
+    ...(context ? { context } : {}),
     lockedAnswers,
     questions,
     receivedAt: Date.now() / 1000,

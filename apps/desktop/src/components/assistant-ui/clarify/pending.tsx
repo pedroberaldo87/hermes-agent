@@ -20,6 +20,7 @@ import { $gateway } from '@/store/gateway'
 import { reconnectAction } from '@/store/gateway-reconnect'
 import { notifyError } from '@/store/notifications'
 
+import { ClarifyContext } from './context'
 import { ClarifyConfirmBar } from './core/confirm-bar'
 import { type ClarifyStage, emptyStage, QuestionBlock } from './core/question-block'
 import { CLARIFY_ICON_CLASS, ClarifyShell } from './core/shell'
@@ -46,6 +47,11 @@ function answerFromStage(question: ClarifyQuestion, stage: Stage[string] = empty
   }
 
   return stage.other && draft ? draft : null
+}
+
+/** The explanation to show above the questions: the live request's, else the tool args'. */
+function contextText(request: ClarifyRequest | null, fromArgs?: ClarifyArgs) {
+  return request?.context || fromArgs?.context
 }
 
 /** The composer's answer that leaves nothing open completes the request with what this card staged. */
@@ -337,6 +343,7 @@ export function ClarifyToolPending({
           {copy.loadingQuestion}
         </span>
       )}
+      <ClarifyContext text={contextText(request, fromArgs)} />
       <ClarifyShell className="grid gap-3">
         <div className="flex items-start gap-2">
           <span className="flex-1 text-[0.6875rem] leading-4 text-(--ui-text-tertiary)">

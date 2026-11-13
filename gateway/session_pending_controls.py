@@ -88,6 +88,11 @@ class PendingControls:
                       "question": _redact_approval_command(entry.question),
                       "choices": [_redact_approval_command(c) for c in entry.choices or []],
                       "multi_select": entry.multi_select}
+            if getattr(entry, "context", ""):
+                from tools.clarify_tool import question_with_context
+                prompt["context"] = _redact_approval_command(entry.context)
+                # A viewer that ignores ``context`` (Hermes Mobile) still shows it inside the card.
+                prompt["question"] = question_with_context(prompt["question"], prompt["context"])
             if timeout_s is not None:
                 prompt["timeout_s"] = timeout_s
             prompt.update(_stamps(created_at, deadline_at))

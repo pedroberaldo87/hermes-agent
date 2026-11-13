@@ -1397,9 +1397,13 @@ class GatewayAgent:
         answer = ""
         if self.clarify_callback is not None:
             qid = payload.get("prompt_id") or "q0"
-            reply = self.clarify_callback([{"qid": qid, "question": payload.get("question") or "",
-                                            "choices": list(payload.get("choices") or []),
-                                            "multi_select": bool(payload.get("multi_select"))}])
+            from tools.clarify_tool import ClarifyQuestions, question_without_context
+            context = str(payload.get("context") or "")
+            question = question_without_context(payload.get("question") or "", context)
+            reply = self.clarify_callback(ClarifyQuestions([{"qid": qid, "question": question,
+                                                             "choices": list(payload.get("choices") or []),
+                                                             "multi_select": bool(payload.get("multi_select"))}],
+                                                           context=context))
             if isinstance(reply, dict):
                 value = (reply.get("answers") or {}).get(qid)
                 answer = ", ".join(map(str, value)) if isinstance(value, (list, tuple)) else (value or "")
@@ -1756,12 +1760,15 @@ def _moa_handler(kind):
 def clarify_reply(callback, params) -> dict:
     """Main's batch clarify panel (``callback(questions)``, ``HermesCLI._clarify_callback``) answering a
     ``clarify`` server request's whole question set: its ``ClarifyResult``."""
-    questions = [{"qid": q.get("qid"), "question": q.get("question") or "",
+    from tools.clarify_tool import ClarifyQuestions, question_without_context
+    context = str(params.get("context") or "")
+    # The panel prints ``context`` itself: drop the copy the owner put inside the first question.
+    questions = [{"qid": q.get("qid"), "question": question_without_context(q.get("question") or "", context),
                   "choices": list(q.get("choices") or []), "multi_select": bool(q.get("multi_select"))}
                  for q in params.get("questions") or [] if isinstance(q, dict) and q.get("qid")]
     if callback is None or not questions:
         return {"outcome": "cancelled"}
-    reply = callback(questions)
+    reply = callback(ClarifyQuestions(questions, context=context))
     if not isinstance(reply, dict):
         return {"outcome": "cancelled"}
     answers = {qid: (value if isinstance(value, str) or value is None else json.dumps(value))
