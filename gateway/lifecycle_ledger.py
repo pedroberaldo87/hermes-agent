@@ -15,12 +15,13 @@ import json
 import logging
 import math
 import os
+import sys
 import time
 from contextlib import closing
 from functools import lru_cache
 from datetime import datetime, timezone, UTC
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +43,107 @@ def get_lifecycle_sentinel_path(home: Optional[Path] = None) -> Path:
     return _home_path(home, "state", "gateway.lifecycle.json")
 
 
+def get_restart_requests_path(home: Optional[Path] = None) -> Path:
+    """Return ``<HERMES_HOME>/state/gateway.restart-requests.jsonl``."""
+    return _home_path(home, "state", "gateway.restart-requests.jsonl")
+
+
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _tty_name() -> Optional[str]:
+    """Controlling terminal of the requester, when it has one (None for launchd/cron)."""
+    try:
+        return os.ttyname(sys.stdin.fileno())
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def write_restart_request(target_pid: int, *, home: Optional[Path] = None) -> None:
+    """Stamp WHO asked for a signal-driven restart, BEFORE the signal is sent.
+
+    The kernel does not say who sent SIGUSR1, so the requester is recorded next to the ledger
+    and the target copies it into its own exit receipt (:func:`latest_restart_request`).
+    Best-effort: a forensic stamp must never block a restart.
+    """
+    try:
+        record = {
+            "ts": time.time(),
+            "requested_at": _now_iso(),
+            "target_pid": int(target_pid),
+            "pid": os.getpid(),
+            "ppid": os.getppid(),
+            "uid": os.getuid() if hasattr(os, "getuid") else None,
+            "tty": _tty_name(),
+            "cwd": os.getcwd(),
+            "argv": list(sys.argv)[:32],
+        }
+        path = get_restart_requests_path(home)
+        from hermes_constants import mkdir_under_hermes_home
+
+        mkdir_under_hermes_home(path.parent)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, default=str) + "\n")
+    except Exception:
+        logger.debug("Failed to write restart request receipt", exc_info=True)
+
+
+_RESTART_REQUEST_TTL_S = 900.0
+
+
+def latest_restart_request(target_pid: Any, *, home: Optional[Path] = None,
+                           ttl_s: float = _RESTART_REQUEST_TTL_S) -> Optional[dict[str, Any]]:
+    """Newest requester receipt for ``target_pid`` inside the TTL, else ``None``. Never raises."""
+    try:
+        path = get_restart_requests_path(home)
+        if not path.exists():
+            return None
+        cutoff = time.time() - float(ttl_s)
+        try:
+            wanted = int(target_pid)
+        except (TypeError, ValueError):
+            return None
+        match: Optional[dict[str, Any]] = None
+        with path.open("r", encoding="utf-8-sig", errors="replace") as fh:
+            for line in fh:
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(record, dict) or record.get("target_pid") != wanted:
+                    continue
+                try:
+                    if float(record.get("ts") or 0.0) < cutoff:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+                match = record
+        return match
+    except Exception:
+        logger.debug("Failed to read restart request receipts", exc_info=True)
+        return None
+
+
+# WHY this life is about to exit, set by whoever asked (a restart funnel cannot tell a
+# signal-driven restart from a stop). Consumed by mark_exited(), which cannot see the runner.
+_EXIT_INTENT: dict[str, Any] = {}
+
+
+def set_exit_intent(reason: str, **fields: Any) -> None:
+    """Record the exit reason (and who asked) for the ledger receipt ``mark_exited`` writes."""
+    _EXIT_INTENT.clear()
+    _EXIT_INTENT.update({"exit_reason": str(reason)})
+    _EXIT_INTENT.update({k: v for k, v in fields.items() if v is not None})
+
+
+def clear_exit_intent() -> None:
+    """Drop a recorded intent (a restart request that failed and will not exit)."""
+    _EXIT_INTENT.clear()
+
+
+def get_exit_intent() -> dict[str, Any]:
+    return dict(_EXIT_INTENT)
 
 
 def _proc_fields(path: str, wanted: dict[str, str]) -> dict[str, int]:
@@ -234,6 +334,24 @@ def _append_exit_diag(record: dict[str, Any], home: Optional[Path]) -> None:
             fh.write(json.dumps(record, default=str) + "\n")
     except OSError:
         logger.debug("Failed to append unclean-exit record", exc_info=True)
+
+
+def get_exit_receipts_path(home: Optional[Path] = None) -> Path:
+    """Return ``<HERMES_HOME>/state/gateway.exit-receipts.jsonl`` — one line per exit path."""
+    return _home_path(home, "state", "gateway.exit-receipts.jsonl")
+
+
+def _append_exit_receipt(record: dict[str, Any], home: Optional[Path]) -> None:
+    """Append the exit receipt as its own JSON line; never touches the unclean-exit diag log."""
+    try:
+        path = get_exit_receipts_path(home)
+        from hermes_constants import mkdir_under_hermes_home
+
+        mkdir_under_hermes_home(path.parent)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, default=str) + "\n")
+    except OSError:
+        logger.debug("Failed to append exit receipt", exc_info=True)
 
 
 def _pid_is_sentinel_owner(pid: Any, start_time: Any, create_time: Any) -> bool:
@@ -542,11 +660,42 @@ def mark_exited(exit_code: Optional[int] = None, reason: str = "graceful_shutdow
 
     Only rewrites a sentinel provably owned by this process: during ``--replace``
     the replacement claims it before the old process finishes teardown and must not
-    be clobbered.  ``pid=None`` / malformed sentinels have unknown ownership → left alone.
+    be clobbered.  ``pid=None`` / malformed sentinels have unknown ownership → the
+    sentinel is left alone (the receipt is still written).
+
+    Every call also appends a ``gateway.exit_receipt`` line to ``state/gateway.exit-receipts.jsonl``:
+    the sentinel is single-life state and the next boot rewrites it, so only an append-only
+    record proves afterwards which exit path ran, why, and who asked for it.  The receipt never
+    goes into ``gateway-exit-diag.log``: that log is the unclean-exit evidence a clean boot must
+    leave empty.  The receipt is
+    therefore written before — and independently of — the sentinel ownership guard: in a
+    signal restart the replacement claims the sentinel while the old process is still tearing
+    down, and the old life is exactly the one whose exit the receipt must record.
     """
     try:
         sentinel = _read_json(get_lifecycle_sentinel_path(home))
-        if sentinel is not None and sentinel.get("pid") != os.getpid():
+        owned = sentinel is None or sentinel.get("pid") == os.getpid()
+        intent = get_exit_intent()
+        reason = str(intent.get("exit_reason") or reason)
+        receipt: dict[str, Any] = {"ts": _now_iso(), "tag": "gateway.exit_receipt", "pid": os.getpid(),
+                                   "exit_code": exit_code, "exit_reason": reason}
+        # Identity keys come from the sentinel only when it is ours: a sentinel already
+        # claimed by the replacement describes the new life, not this exit.
+        if owned and sentinel is not None:
+            for key in ("start_time", "create_time"):
+                if sentinel.get(key) is not None:
+                    receipt[key] = sentinel[key]
+            if isinstance(sentinel.get("start_time"), (int, float)):
+                receipt["uptime_s"] = round(time.time() - float(sentinel["start_time"]), 1)
+        if host_memory_pressure:
+            receipt["host_memory_pressure"] = host_memory_pressure
+        receipt.update({k: v for k, v in intent.items() if k != "exit_reason" and v is not None})
+        if "requested_by" not in receipt and reason != "graceful_shutdown":
+            requester = latest_restart_request(os.getpid(), home=home)
+            if requester is not None:
+                receipt["requested_by"] = requester
+        _append_exit_receipt(receipt, home)
+        if not owned:
             return
         exited: dict[str, Any] = {"phase": "exited", "pid": os.getpid(), "exit_code": exit_code, "exit_reason": reason,
                                   "exited_at": _now_iso()}
@@ -558,6 +707,7 @@ def mark_exited(exit_code: Optional[int] = None, reason: str = "graceful_shutdow
             if sentinel is not None and sentinel.get(key) is not None:
                 exited[key] = sentinel[key]
         _write_sentinel(exited, home)
+        clear_exit_intent()
     except Exception:
         logger.debug("Failed to mark lifecycle sentinel exited", exc_info=True)
 
