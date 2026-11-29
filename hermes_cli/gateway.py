@@ -271,24 +271,9 @@ def _request_gateway_self_restart(pid: int) -> bool:
     return True
 
 
-def _graceful_restart_via_sigusr1(pid: int, drain_timeout: float, *, on_progress=None) -> bool:
-    """SIGUSR1 (drain-aware restart) a gateway PID and wait for exit; False if unsent or it outlived the timeout.
-
-    gateway/run.py maps SIGUSR1 to ``request_restart(via_service=True)``: refuse new turns, drain,
-    ``stop()``, exit; the supervisor relaunches. ``drain_timeout`` must cover after-turn wait + the full stop
-    envelope — pass ``resolve_restart_exit_wait_budget(...)``. ``on_progress`` (zero-arg) runs on every poll so
-    a long wait can report what the gateway is still holding for (``update_cmd_drain_report``).
-    """
-    if not hasattr(signal, "SIGUSR1") or pid <= 0:
-        return False
-    try:
-        os.kill(pid, signal.SIGUSR1)  # windows-footgun: ok — POSIX signal, guarded by hasattr(signal, 'SIGUSR1') above
-    except ProcessLookupError:
-        return True
-    except (PermissionError, OSError):
-        return False
-
-    return _wait_for_pid_exit(pid, max(drain_timeout, 1.0), on_progress=on_progress)
+# SIGUSR1 drain-and-wait lives with the rest of the supervised-restart handoff (gateway_supervised_restart): the
+# restart-request receipt it stamps belongs to that handoff too. Re-exported here for existing callers.
+from hermes_cli.gateway_supervised_restart import graceful_restart_via_sigusr1 as _graceful_restart_via_sigusr1
 
 
 def _wait_for_pid_exit(pid: int, timeout: float, *, on_progress=None) -> bool:
