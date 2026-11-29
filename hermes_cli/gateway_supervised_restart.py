@@ -16,10 +16,36 @@ import sys
 from pathlib import Path
 
 from agent.deadline import poll_until
+from gateway.lifecycle_ledger import write_restart_request
 
 # A custom KeepAlive supervisor keeps its own respawn interval (launchd's is ~once per 10s,
 # per LAUNCHD_SUPERVISION_VERIFY_TIMEOUT); 15s matches _wait_for_launchd_service_pid's budget.
 SUPERVISED_REPLACEMENT_VERIFY_TIMEOUT = 15.0
+
+
+def graceful_restart_via_sigusr1(pid: int, drain_timeout: float, *, on_progress=None) -> bool:
+    """SIGUSR1 (drain-aware restart) a gateway PID and wait for exit; False if unsent or it outlived the timeout.
+
+    gateway/run.py maps SIGUSR1 to ``request_restart(via_service=True)``: refuse new turns, drain,
+    ``stop()``, exit; the supervisor relaunches. ``drain_timeout`` must cover after-turn wait + the full stop
+    envelope — pass ``resolve_restart_exit_wait_budget(...)``. ``on_progress`` (zero-arg) runs on every poll so
+    a long wait can report what the gateway is still holding for (``update_cmd_drain_report``).
+
+    The requester is stamped before the signal leaves: the kernel never reports a sender of SIGUSR1, and the
+    gateway copies the stamp into its lifecycle-ledger exit receipt. Both halves of that handoff live here.
+    """
+    if not hasattr(signal, "SIGUSR1") or pid <= 0:
+        return False
+    write_restart_request(pid)
+    try:
+        os.kill(pid, signal.SIGUSR1)  # windows-footgun: ok — POSIX signal, guarded by hasattr(signal, 'SIGUSR1') above
+    except ProcessLookupError:
+        return True
+    except (PermissionError, OSError):
+        return False
+    from hermes_cli.gateway import _wait_for_pid_exit
+
+    return _wait_for_pid_exit(pid, max(drain_timeout, 1.0), on_progress=on_progress)
 
 
 def gateway_declares_external_supervisor(pid: int, home: Path | None = None) -> bool:
@@ -159,6 +185,7 @@ def request_restart_once_idle(home: Path) -> bool:
     if (detect_service_manager() == "s6" or probe_gateway_loop_liveness(pid, home=home) == GATEWAY_LOOP_WEDGED
             or not _relaunch_is_armed(pid, home)):
         return False
+    write_restart_request(pid, home=home)  # who asked, stamped in the home of the gateway that will exit
     try:
         os.kill(pid, signal.SIGUSR1)  # windows-footgun: ok — POSIX signal, guarded by hasattr(signal, 'SIGUSR1') above
     except OSError:
