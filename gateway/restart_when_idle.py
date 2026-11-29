@@ -238,6 +238,16 @@ def request_restart(runner, *, detached: bool, via_service: bool) -> bool:
     runner._restart_detached = detached
     runner._restart_via_service = via_service
     runner._restart_task_started = True
+    # WHY this life will exit, for the lifecycle ledger's exit receipt: the shutdown funnel
+    # (run._exit_after_graceful_shutdown) cannot tell a restart from a stop, and the kernel
+    # never says who sent SIGUSR1 — the requester's own stamp is picked up here.
+    from gateway.lifecycle_ledger import latest_restart_request, set_exit_intent
+
+    set_exit_intent(
+        "service_restart" if via_service else ("detached_restart" if detached else "restart"),
+        requested_via="detached_helper" if detached else ("service" if via_service else "in_process"),
+        requested_by=latest_restart_request(os.getpid()),
+    )
     if getattr(runner, "_restart_force_event", None) is None:
         runner._restart_force_event = asyncio.Event()
 
@@ -265,6 +275,10 @@ def request_restart(runner, *, detached: bool, via_service: bool) -> bool:
                                "restart fails, a later detached /restart stops the gateway without relaunching it")
             runner._draining = False
             runner._restart_task_started = runner._restart_requested = False
+            # The restart died before exiting: the recorded exit reason must not outlive it.
+            from gateway.lifecycle_ledger import clear_exit_intent
+
+            clear_exit_intent()
             # Drop the failed restart's plan too: a later plain stop would otherwise exit 75 and be relaunched.
             runner._restart_detached = runner._restart_via_service = False
             chat_restart = getattr(runner, "_restart_command_source", None) is not None
