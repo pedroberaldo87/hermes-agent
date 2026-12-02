@@ -2,10 +2,12 @@ import { atom, computed } from 'nanostores'
 
 import { $registryVersion } from '@/contrib/registry'
 import {
+  $offeredKeybindActions,
   declareKeybindAvailability,
   defaultBindings,
   keybindAction,
   keybindActionCatalog,
+  type KeybindActionMeta,
   type KeybindBindings
 } from '@/lib/keybinds/actions'
 import { followBrowserWindowKind } from '@/lib/keybinds/app-window'
@@ -142,16 +144,37 @@ export function bindingsFor(id: string, bindings: KeybindBindings = $bindings.ge
   return bindings[id] ?? storedOverrides[id] ?? [...(keybindAction(id)?.defaults ?? [])]
 }
 
+// F2 shipped as Rename's default after users could bind F2 themselves. While an
+// action this window offers holds F2 through the user's own binding, Rename's
+// DEFAULT F2 stays out of the index, so that binding keeps the key. Read here,
+// never stored: removing that binding, or the action, gives F2 back.
+function renameDefaultYieldsF2(bindings: KeybindBindings, offered: readonly KeybindActionMeta[]): boolean {
+  return (
+    !explicitIds.has('session.rename') &&
+    offered.some(
+      action =>
+        action.id !== 'session.rename' &&
+        explicitIds.has(action.id) &&
+        bindingsFor(action.id, bindings).some(combo => canonicalizeCombo(combo) === 'f2')
+    )
+  )
+}
+
 // Reverse lookup combo → action ids for dispatch, in KEYBIND_ACTIONS order.
 // The first action runs; a `passthrough` action that declines hands the chord
 // to the next one. Keys go through `canonicalizeCombo` so a `ctrl+…` binding
 // resolves everywhere. Recomputes on registry mutations so contributed
 // actions dispatch live.
-export const $comboIndex = computed([$bindings, $registryVersion], bindings => {
+export const $comboIndex = computed([$bindings, $registryVersion, $offeredKeybindActions], (bindings, _, offered) => {
   const index = new Map<string, string[]>()
+  const renameYields = renameDefaultYieldsF2(bindings, offered)
 
   for (const action of keybindActionCatalog()) {
     for (const combo of bindingsFor(action.id, bindings)) {
+      if (renameYields && action.id === 'session.rename' && canonicalizeCombo(combo) === 'f2') {
+        continue
+      }
+
       const key = canonicalizeCombo(combo)
       const ids = index.get(key)
 

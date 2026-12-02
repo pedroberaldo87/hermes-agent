@@ -161,6 +161,7 @@ export const esRedesign: RedesignOverlay = {
       'session.focusSearch': 'Buscar chats',
       'session.togglePin': 'Fijar / desfijar chat actual',
       'session.archive': 'Archivar el chat actual',
+      'session.rename': 'Renombrar el chat actual',
       'view.toggleSidebar': 'Alternar barra lateral de chats',
       'view.cycleSidebarGrouping': 'Cambiar la agrupación de chats'
     }

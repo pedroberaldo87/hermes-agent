@@ -123,6 +123,7 @@ import { watchPreviewTiles } from '../chat/preview-tile'
 import { watchRouteTiles } from '../chat/route-tile'
 import { startSessionDrag } from '../chat/session-drag'
 import {
+  SessionRenameHost,
   SessionTileCloseConfirm,
   stackSessionTilesIntoMain,
   startTileBackendIdentityGuard,
@@ -885,6 +886,8 @@ export function ContribController() {
         <HudShell />
         <PluginPreviewConsentDialog />
         <AppPromptOverlays />
+        {/* No SessionRenameHost: its centered dialog does not fit the small HUD window, so the
+            HUD does not offer F2 rename and the key passes through untouched. */}
       </ContribWiring>
     )
   }
@@ -932,6 +935,8 @@ export function ContribController() {
 
           {/* "Close running tab?" — the busy/input-blocked tile close gate. */}
           <SessionTileCloseConfirm />
+          {/* Rename for the session in use — the F2 / session.rename shortcut. */}
+          <SessionRenameHost />
 
           {/* The REAL statusbar (model pill, command center, agents, …) with
               statusBar.left/right contributions merged in. Unmounted — not

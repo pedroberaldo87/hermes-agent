@@ -769,7 +769,8 @@ export const jaRedesign: RedesignOverlay = {
   },
   keybinds: {
     actions: {
-      'agents.new': '新しいエージェント（エージェントページ）'
+      'agents.new': '新しいエージェント（エージェントページ）',
+      'session.rename': '現在のチャット名を変更'
     }
   },
   firstRun: {

@@ -30,7 +30,14 @@ import {
   TAB_SLOT_COUNT
 } from '@/lib/keybinds/actions'
 import { handleApprovalKey, releaseApprovalKey } from '@/lib/keybinds/approval-keys'
-import { actionAllowedInInput, comboFromEvent, IS_MAC, isEditableTarget, isFocusWithin } from '@/lib/keybinds/combo'
+import {
+  actionAllowedInInput,
+  comboFromEvent,
+  IS_MAC,
+  isEditableTarget,
+  isFocusWithin,
+  OVERLAY_SURFACE
+} from '@/lib/keybinds/combo'
 import { composerFocusKeysAllowed, isComposerFocusSoftCombo, typeToFocusChar } from '@/lib/keybinds/composer-focus-keys'
 import { markKeybindHandled } from '@/lib/keybinds/handled-keys'
 import { registerBuiltinActionRunner } from '@/lib/keybinds/plugin-actions'
@@ -79,7 +86,8 @@ import {
   setCurrentReasoningEffort,
   setModelPickerOpen
 } from '@/store/session'
-import { $focusedStoredSessionId } from '@/store/session-focus'
+import { $focusedSessionIsTile, $focusedStoredSessionId } from '@/store/session-focus'
+import { renameFocusedSession } from '@/store/session-rename'
 import { reopenLastClosedTile } from '@/store/session-states'
 import {
   $switcherOpen,
@@ -108,6 +116,7 @@ import {
 } from '../chat/composer/focus'
 import { handleComposerFocusChord } from '../chat/composer/focus-chord'
 import { handleWindowPaste } from '../chat/composer/paste-to-focus'
+import { RICH_INPUT_SLOT } from '../chat/composer/rich-editor'
 import { handleSubagentPopoverScrollKey } from '../chat/sidebar/portal/portal-subagent-popover'
 import { openSession } from '../open-session'
 import {
@@ -149,6 +158,30 @@ function handlePreComboKey(event: KeyboardEvent): boolean {
   }
 
   return handleSubagentPopoverScrollKey(event)
+}
+
+// Focus where the session in use is not what the user is on: a dialog, menu or
+// overlay, a page (also one in a tile: Settings or Capabilities beside a chat),
+// and the file tree, which keeps its own F2 for files.
+const RENAME_STAYS_OUT = `${OVERLAY_SURFACE},[data-overlay-surface],[data-page-surface],[data-route-tile],[data-project-tree]`
+
+/** The focused surface keeps the chord: the dispatcher stops without claiming it.
+ *  `session.rename` (F2) also leaves it where it has no session in use to act on
+ *  (`RENAME_STAYS_OUT`, or a full page in the main pane with no chat tile focused),
+ *  and takes it from the EMPTY composer: a chat usually opens with it focused, and
+ *  without text (`data-empty`, rich-editor.ts) it has nothing for the key to do. */
+function focusKeepsChord(actionId: string, combo: string, target: EventTarget | null): boolean {
+  const rename = actionId === 'session.rename'
+
+  if (rename && (isFocusWithin(RENAME_STAYS_OUT) || ($workspaceIsPage.get() && !$focusedSessionIsTile.get()))) {
+    return true
+  }
+
+  if (!isEditableTarget(target) || actionAllowedInInput(actionId, combo)) {
+    return false
+  }
+
+  return !(rename && target instanceof HTMLElement && target.matches(`[data-slot="${RICH_INPUT_SLOT}"][data-empty]`))
 }
 
 export interface KeybindRuntimeDeps {
@@ -387,6 +420,7 @@ export function useKeybinds(deps: KeybindRuntimeDeps): void {
     'session.focusSearch': requestSessionSearchFocus,
     'session.togglePin': deps.toggleSelectedPin,
     'session.archive': deps.archiveSelectedSession,
+    'session.rename': renameFocusedSession,
     'conversation.scrollPageUp': () => requestThreadPageScroll(-1, $focusedStoredSessionId.get()),
     'conversation.scrollPageDown': () => requestThreadPageScroll(1, $focusedStoredSessionId.get()),
     // openWorktreeDialog resolves the target. There is no test for a repo
@@ -649,7 +683,7 @@ export function useKeybinds(deps: KeybindRuntimeDeps): void {
       // Actions bound to the chord, in registration order. The first runs; a
       // `passthrough` action that declines hands the chord to the next.
       for (const actionId of actionIds) {
-        if (isEditableTarget(event.target) && !actionAllowedInInput(actionId, combo)) {
+        if (focusKeepsChord(actionId, combo, event.target)) {
           return
         }
 

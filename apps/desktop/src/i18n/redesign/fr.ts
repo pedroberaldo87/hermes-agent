@@ -182,6 +182,7 @@ export const frRedesign: RedesignOverlay = {
       'session.focusSearch': 'Rechercher des discussions',
       'session.togglePin': 'Épingler / désépingler la discussion actuelle',
       'session.archive': 'Archiver la discussion actuelle',
+      'session.rename': 'Renommer la discussion actuelle',
       'view.toggleSidebar': 'Basculer la barre latérale des discussions',
       'view.cycleSidebarGrouping': 'Changer le regroupement des discussions'
     }

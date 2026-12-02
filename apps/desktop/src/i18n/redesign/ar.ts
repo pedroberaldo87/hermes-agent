@@ -132,6 +132,7 @@ export const arRedesign: RedesignOverlay = {
       'session.slot.9': 'الانتقال إلى المحادثة الأخيرة 9',
       'session.focusSearch': 'البحث في المحادثات',
       'session.togglePin': 'تثبيت / إلغاء تثبيت المحادثة الحالية',
+      'session.rename': 'إعادة تسمية المحادثة الحالية',
       'view.toggleSidebar': 'تبديل الشريط الجانبي للمحادثات'
     }
   },

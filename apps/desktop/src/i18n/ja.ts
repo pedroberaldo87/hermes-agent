@@ -35,7 +35,12 @@ import { simplifiedAgentsCopy } from './simplified-agents'
 export const jaOverrides = {
   simplifiedAgents: simplifiedAgentsCopy['ja'],
   keybinds: {
-    actions: { 'agents.new': '新しいプロファイル（プロファイルページ）', 'nav.back': '戻る', 'nav.forward': '進む' }
+    actions: {
+      'agents.new': '新しいプロファイル（プロファイルページ）',
+      'nav.back': '戻る',
+      'nav.forward': '進む',
+      'session.rename': '現在のセッション名を変更'
+    }
   },
   gatewayGroupOpen: {
     opening: 'グループチャットを開いています…',
