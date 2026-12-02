@@ -63,11 +63,12 @@ export const jaOverrides = {
   simplifiedAgents: simplifiedAgentsCopy['ja'],
   keybinds: {
     actions: {
+      'composer.voice': '音声会話を開始 / 停止',
+      'composer.dictate': '音声入力を開始 / 停止',
       'agents.new': '新しいプロファイル（プロファイルページ）',
       'nav.back': '戻る',
       'nav.forward': '進む',
-      'composer.voice': '音声会話を開始 / 停止',
-      'composer.dictate': '音声入力を開始 / 停止'
+      'session.rename': '現在のセッション名を変更'
     }
   },
   gatewayGroupOpen: {

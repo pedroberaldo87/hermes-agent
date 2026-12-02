@@ -656,6 +656,7 @@ export const en: Translations = {
       'session.togglePin': 'Pin / unpin current session',
       'session.archive': 'Archive current session',
       'session.undoArchive': 'Undo archive',
+      'session.rename': 'Rename current session',
       'conversation.scrollPageUp': 'Scroll conversation up one page',
       'conversation.scrollPageDown': 'Scroll conversation down one page',
       'workspace.newWorktree': 'New worktree',

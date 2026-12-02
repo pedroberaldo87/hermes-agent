@@ -693,6 +693,7 @@ export const esOverrides = {
       'session.togglePin': 'Fijar / desfijar sesión actual',
       'session.archive': 'Archivar la sesión actual',
       'session.undoArchive': 'Deshacer archivado',
+      'session.rename': 'Renombrar la sesión actual',
       'workspace.newWorktree': 'Nuevo worktree',
       'workspace.openFolder': 'Abrir carpeta como proyecto',
       'composer.focus': 'Enfocar compositor',
