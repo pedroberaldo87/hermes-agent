@@ -1236,6 +1236,58 @@ html[data-hermes-desktop-host='browser']:root[data-shell='portal'] [data-slot='g
   min-inline-size: 5rem;
   max-inline-size: 11rem;
 }
+
+/* A chat's tab names its session as far as the strip allows (local divergence from the fixed
+   10rem above and the primitive's 12rem cap): a title ellipsized well short of a wide strip, and
+   folding the sidebar bought no letters. A tab grows to its title up to its share of the strip
+   (one to five tabs share by count, the "+" and the list gap kept clear; more tabs share as five
+   and scroll), never below 12rem, so a crowded strip keeps today's width and scrolls. */
+:root[data-shell='portal']
+  [data-tree-group]:not(
+    :is(
+      [data-zone-pane='portal-overview'],
+      [data-zone-pane^='preview-tile'],
+      [data-zone-pane='files'],
+      [data-zone-pane='review'],
+      [data-zone-pane='terminal'],
+      [data-zone-pane='chat-items']
+    )
+  )
+  > [data-panel-header]
+  [data-zone-tabstrip] {
+  /* Each share also pays the list's 0.25rem gap; 2rem holds the "+" and subpixel slack. A later
+     rule (more tabs, a longer :has) wins on specificity. */
+  & [role='tab'] {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+    max-width: max(12rem, calc(100% - 2.25rem));
+  }
+
+  /* The title keeps clear of the hover ✕ and sits centred in its pill: the portal zeroes the tab
+     content's inline padding, so the ✕ landed on the title's last letters. A closeable chat tab's
+     space after the title is exactly the ✕'s lane (the ✕ centred in it) and the space before the
+     title matches it, at rest too, so hovering moves nothing. The tab's and label's 0.5rem insets
+     (1rem a side) are part of that space. */
+  & [role='tab'][data-closeable] > .pane-tab-content {
+    padding-inline: calc(var(--pane-tab-close-width) - 1rem);
+  }
+
+  & [role='tablist']:has([role='tab'] ~ [role='tab']) [role='tab'] {
+    max-width: max(12rem, calc((100% - 2rem) / 2 - 0.25rem));
+  }
+
+  & [role='tablist']:has([role='tab'] ~ [role='tab'] ~ [role='tab']) [role='tab'] {
+    max-width: max(12rem, calc((100% - 2rem) / 3 - 0.25rem));
+  }
+
+  & [role='tablist']:has([role='tab'] ~ [role='tab'] ~ [role='tab'] ~ [role='tab']) [role='tab'] {
+    max-width: max(12rem, calc((100% - 2rem) / 4 - 0.25rem));
+  }
+
+  & [role='tablist']:has([role='tab'] ~ [role='tab'] ~ [role='tab'] ~ [role='tab'] ~ [role='tab']) [role='tab'] {
+    max-width: max(12rem, calc((100% - 2rem) / 5 - 0.25rem));
+  }
+}
 :root[data-shell='portal'] [data-zone-tabstrip] [role='tab'][data-closeable]:focus-visible [data-slot='pane-tab-close'] {
   opacity: 1;
   pointer-events: auto;
@@ -1510,7 +1562,8 @@ html[data-hermes-desktop-host='browser']:root[data-shell='portal'] [data-slot='g
 :root[data-shell='portal'] .portal-session-tab-title {
   display: block;
   min-width: 0;
-  max-inline-size: 18rem;
+  /* No cap of its own: the cluster already spans the stage, so the title takes what the band has. */
+  max-inline-size: none;
   block-size: var(--portal-row-chrome);
   overflow: hidden;
   padding: 0 0.625rem;
