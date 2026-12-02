@@ -57,6 +57,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  newChat.mockClear()
   noteActiveTreeGroup(null)
   $layoutTree.set(null)
   $workspaceAgents.set({})
@@ -68,11 +69,15 @@ afterEach(() => {
   $hermesQuestions.set([])
 })
 
+// Local divergence: New chat opens in the default agent, through the window's generic door. Ask Hermes still
+// goes to the agent on screen, and its row names it.
+const newChat = vi.fn()
+
 function show(path: string) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={[path]}>
-        <SimplifiedNewSession sessions={chats} />
+        <SimplifiedNewSession onFallback={newChat} sessions={chats} />
         <SettingsPageSearchResults entries={[]} query="where is it" />
       </MemoryRouter>
     </QueryClientProvider>
@@ -90,7 +95,7 @@ function ask() {
 it.each([
   { chat: 'remote-chat', host: LOCAL },
   { chat: 'scout-chat', host: REMOTE }
-])('goes to the machine of the group chat in front, where New chat goes, not to $chat', ({ chat, host }) => {
+])('goes to the machine of the group chat in front, not to $chat', ({ chat, host }) => {
   $selectedStoredSessionId.set(chat)
   publishWorkspaceAgent(GROUP_PANE, host)
   const main = { ...group(['workspace', GROUP_PANE]), active: GROUP_PANE }
@@ -100,7 +105,8 @@ it.each([
   expect(ask()).toEqual(host)
 
   act(() => void requestSimplifiedNewSession())
-  expect(profile.newSessionInAgent).toHaveBeenCalledExactlyOnceWith(host)
+  expect(newChat).toHaveBeenCalledOnce()
+  expect(profile.newSessionInAgent).not.toHaveBeenCalled()
 })
 
 it.each([
@@ -114,17 +120,18 @@ it.each([
   expect(ask()).toEqual(owner)
 })
 
-it('goes where New chat goes from Settings', () => {
+it('goes to the agent it names from Settings', () => {
   $selectedStoredSessionId.set('remote-chat')
   show('/settings')
   expect(row().textContent).toContain('Omar · Studio')
-  const owner = ask()
+  expect(ask()).toEqual(REMOTE)
 
   act(() => void requestSimplifiedNewSession())
-  expect(profile.newSessionInAgent).toHaveBeenCalledExactlyOnceWith(owner)
+  expect(newChat).toHaveBeenCalledOnce()
+  expect(profile.newSessionInAgent).not.toHaveBeenCalled()
 })
 
-it('goes where New chat goes from Settings opened over a group chat', () => {
+it('goes to the agent it names from Settings opened over a group chat', () => {
   $selectedStoredSessionId.set('remote-chat')
   publishWorkspaceAgent(GROUP_PANE, LOCAL)
   $routeOverlayOpen.set(true)
@@ -132,10 +139,13 @@ it('goes where New chat goes from Settings opened over a group chat', () => {
   $layoutTree.set(split('row', [group(['sessions']), main]))
   act(() => noteActiveTreeGroup(main.id))
   show('/settings')
-  const owner = ask()
+  // Settings covers the group chat, so the chat behind it answers, as the row says.
+  expect(row().textContent).toContain('Omar · Studio')
+  expect(ask()).toEqual(REMOTE)
 
   act(() => void requestSimplifiedNewSession())
-  expect(profile.newSessionInAgent).toHaveBeenCalledExactlyOnceWith(owner)
+  expect(newChat).toHaveBeenCalledOnce()
+  expect(profile.newSessionInAgent).not.toHaveBeenCalled()
 })
 
 it('goes to the agent whose page is open, not to the chat behind it', () => {

@@ -93,6 +93,15 @@ export function prepareGenericNewSession(): void {
   applyNewSessionTarget(defaultNewSessionTarget() ?? (inProjectScope() ? null : rootProfileTarget()))
 }
 
+/** The agent the generic doors (sidebar row, ⌘N) open in, for a control that names it before the
+ *  click: the default-profile preference, else the root `default` profile on the active source.
+ *  Null in a project scope (the project keeps its own owner) or without a source identity. */
+export function genericNewSessionOwner(): { connectionId: null | string; profile: string } | null {
+  const target = defaultNewSessionTarget() ?? (inProjectScope() ? null : rootProfileTarget())
+
+  return target ? { connectionId: target.route?.connectionId ?? null, profile: target.profile } : null
+}
+
 export function prepareDefaultNewSession(): void {
   invalidateNewChatIntent()
   applyNewSessionTarget(defaultNewSessionTarget())

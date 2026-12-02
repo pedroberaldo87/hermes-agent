@@ -17,6 +17,7 @@
 import { renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { $desktopBoot } from '@/store/boot'
 import { $defaultProfileRoute, beginProfilePick, clearProfilePick } from '@/store/default-profile'
 import {
   $activeGatewayProfile,
@@ -75,6 +76,18 @@ describe('generic New session doors drop a bot pinned by an earlier chat', () =>
     expect($newChatRoute.get()).toEqual({ connectionId: 'local', profile: 'default' })
     expect($newChatProfile.get()).toBe('default')
     expect(resolveNewChatOwnerRoute()?.profile).toBe('default')
+  })
+
+  it('takes main while Hermes is still starting, never a tab', () => {
+    const boot = $desktopBoot.get()
+    $desktopBoot.set({ ...boot, error: null, running: true })
+    const { doors, openNewSessionTile, startFreshSessionDraft } = mountDoors()
+
+    doors.startNewSession()
+    $desktopBoot.set(boot)
+
+    expect(startFreshSessionDraft).toHaveBeenCalledOnce()
+    expect(openNewSessionTile).not.toHaveBeenCalled()
   })
 
   it('the sidebar row does the same before it routes the click', () => {
