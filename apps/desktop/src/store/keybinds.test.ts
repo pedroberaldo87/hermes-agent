@@ -100,6 +100,61 @@ describe('keybinds store persist vs late-registered contributed actions', () => 
     expect(conflictsFor('profile.switch.2', 'mod+2')).toContain('session.new')
   })
 
+  // F2 shipped as Rename's default after users could bind F2 themselves.
+  describe("Rename's default F2 next to a user's own F2", () => {
+    const chord = async (combo: string) => (await import('@/lib/keybinds/combo')).canonicalizeCombo(combo)
+
+    it('clean install: F2 renames', async () => {
+      const { $comboIndex } = await import('./keybinds')
+
+      expect($comboIndex.get().get('f2')?.[0]).toBe('session.rename')
+    })
+
+    it('upgrade with F2 on New worktree: F2 stays New worktree, nothing is written', async () => {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ 'workspace.newWorktree': ['f2'] }))
+
+      const { $comboIndex, bindingsFor } = await import('./keybinds')
+
+      expect($comboIndex.get().get('f2')).toEqual(['workspace.newWorktree'])
+      expect([...$comboIndex.get().values()].flat()).not.toContain('session.rename')
+      // Read time only: Rename keeps its default; nothing is stored for it.
+      expect(bindingsFor('session.rename')).toEqual(['f2'])
+      expect(storedDiff()).toEqual({ 'workspace.newWorktree': ['f2'] })
+    })
+
+    it('removing that binding gives F2 back to Rename, live', async () => {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ 'workspace.newWorktree': ['f2'] }))
+
+      const { $comboIndex, resetBinding } = await import('./keybinds')
+      $comboIndex.listen(() => undefined)
+      resetBinding('workspace.newWorktree')
+
+      expect($comboIndex.get().get('f2')).toEqual(['session.rename'])
+      expect($comboIndex.get().get(await chord('mod+shift+b'))).toContain('workspace.newWorktree')
+    })
+
+    it('an orphan plugin override holding F2 and mod+shift+b suppresses nothing', async () => {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ 'removed.plugin': ['f2', 'mod+shift+b'] }))
+
+      const { $comboIndex } = await import('./keybinds')
+
+      expect($comboIndex.get().get('f2')).toEqual(['session.rename'])
+      expect($comboIndex.get().get(await chord('mod+shift+b'))).toContain('workspace.newWorktree')
+    })
+
+    it('Reset of Rename and Reset All write what they write without the rule', async () => {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ 'workspace.newWorktree': ['f2'] }))
+
+      const { resetAllBindings, resetBinding } = await import('./keybinds')
+
+      resetBinding('session.rename')
+      expect(storedDiff()).toEqual({ 'workspace.newWorktree': ['f2'] })
+
+      resetAllBindings()
+      expect(storedDiff()).toEqual({})
+    })
+  })
+
   it('treats Backspace and Delete during capture as a cleared binding', async () => {
     const keybinds = await import('./keybinds')
 

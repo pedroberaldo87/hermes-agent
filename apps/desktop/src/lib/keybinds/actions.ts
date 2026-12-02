@@ -241,6 +241,10 @@ export const KEYBIND_ACTIONS: readonly KeybindActionMeta[] = [
   // from an editable target, so the input keeps its own text undo. Ships bound
   // (unlike `session.archive`) because undo is the safety net, not the action.
   { id: 'session.undoArchive', category: 'session', defaults: ['mod+z'], editableTargetPolicy: 'never' },
+  // F2 — the file tree's rename key here (right-sidebar/file-actions.tsx) —
+  // renames the session in use. A bare key, so the default editable policy
+  // keeps it out of text fields (use-keybinds lets the EMPTY composer through).
+  { id: 'session.rename', category: 'session', defaults: ['f2'] },
   // ⌘⇧B — "b" for branch: spin up a new git worktree from the active repo.
   { id: 'workspace.newWorktree', category: 'session', defaults: ['mod+shift+b'] },
   // ⌘O — the editor-standard "open folder" chord (VS Code ⌘O, Zed's

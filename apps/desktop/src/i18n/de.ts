@@ -690,6 +690,7 @@ export const deOverrides = {
       'session.togglePin': 'Aktuelle Session anheften / lösen',
       'session.archive': 'Aktuelle Session archivieren',
       'session.undoArchive': 'Archivierung rückgängig machen',
+      'session.rename': 'Aktuelle Session umbenennen',
       'workspace.newWorktree': 'Neues Worktree',
       'workspace.openFolder': 'Ordner als Projekt öffnen',
       'composer.focus': 'Composer fokussieren',

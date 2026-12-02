@@ -939,7 +939,8 @@ export const zhHantRedesign: RedesignOverlay = {
   },
   keybinds: {
     actions: {
-      'agents.new': '新增智慧體（智慧體頁面）'
+      'agents.new': '新增智慧體（智慧體頁面）',
+      'session.rename': '重新命名目前對話'
     }
   },
   firstRun: {

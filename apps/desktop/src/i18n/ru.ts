@@ -352,6 +352,7 @@ export const ruOverrides = {
       'session.togglePin': 'Закрепить / открепить текущий сеанс',
       'session.archive': 'В архив текущий сеанс',
       'session.undoArchive': 'Отменить архивацию',
+      'session.rename': 'Переименовать текущий сеанс',
       'conversation.scrollPageUp': 'Прокрутить диалог на страницу вверх',
       'conversation.scrollPageDown': 'Прокрутить диалог на страницу вниз',
       'workspace.newWorktree': 'Новый worktree',

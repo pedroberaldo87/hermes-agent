@@ -43,11 +43,12 @@ export const zhHantOverrides = {
   simplifiedAgents: simplifiedAgentsCopy['zh-hant'],
   keybinds: {
     actions: {
+      'composer.voice': '開始 / 停止語音對話',
+      'composer.dictate': '開始 / 停止語音聽寫',
       'agents.new': '新增設定檔（設定檔頁面）',
       'nav.back': '上一頁',
       'nav.forward': '下一頁',
-      'composer.voice': '開始 / 停止語音對話',
-      'composer.dictate': '開始 / 停止語音聽寫'
+      'session.rename': '重新命名目前工作階段'
     }
   },
   gatewayGroupOpen: {
