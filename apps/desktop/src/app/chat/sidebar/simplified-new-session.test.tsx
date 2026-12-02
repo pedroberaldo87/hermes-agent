@@ -14,6 +14,7 @@ import { $shellChoice } from '@/store/shell-variant'
 import { requestSimplifiedNewSession } from '@/store/simplified-new-session'
 import { makeSessionInfo } from '@/test/session-info'
 
+import { $newSessionBesideAction } from '../new-session-beside'
 import { type NewSessionPlacement, startNewSessionDrag } from '../new-session-drag'
 
 import { SimplifiedNewSession } from './simplified-new-session'
@@ -54,12 +55,17 @@ function openPicker() {
   fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' })
 }
 
-it('starts directly with the sole agent, without a picker', () => {
+// Local divergence (Pedro): the button and ⌘N are the generic "New session" door of the classic
+// sidebar — the host's `onFallback`, wired to the window's doors (default agent, new tab beside the
+// focused tab) — never the agent of the chat on screen. The picker still opens any agent on purpose.
+it('opens the generic door with the sole agent, without a picker', () => {
   profile.$profiles.set([{ name: 'research', is_default: false }] as typeof profile.$profiles.value)
-  render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
+  const fallback = vi.fn()
+  render(<SimplifiedNewSession onFallback={fallback} sessions={[]} />)
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(screen.queryByRole('listbox')).toBeNull()
-  expect(profile.newSessionInAgent).toHaveBeenCalledWith({ connectionId: 'alpha', profile: 'research' })
+  expect(fallback).toHaveBeenCalledOnce()
+  expect(profile.newSessionInAgent).not.toHaveBeenCalled()
 })
 
 it('cancels without creating anything, and a pick opens a chat with exactly that gateway’s agent', () => {
@@ -95,12 +101,14 @@ it('starts blank with this gateway’s default agent and makes no automatic rout
 
 it('claims the shortcut only while the toggle is on and the picker is mounted', () => {
   expect(requestSimplifiedNewSession()).toBe(false)
-  const view = render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
+  const fallback = vi.fn()
+  const view = render(<SimplifiedNewSession onFallback={fallback} sessions={[]} />)
   act(() => {
     expect(requestSimplifiedNewSession()).toBe(true)
   })
   expect(screen.queryByRole('listbox')).toBeNull()
-  expect(profile.newSessionInAgent).toHaveBeenCalledWith({ connectionId: 'alpha', profile: 'research' })
+  expect(fallback).toHaveBeenCalledOnce()
+  expect(profile.newSessionInAgent).not.toHaveBeenCalled()
   act(() => $shellChoice.set(false))
   expect(requestSimplifiedNewSession()).toBe(false)
   view.unmount()
@@ -114,8 +122,8 @@ it('opens a new chat in a split with the button’s agent from the right-click m
   fireEvent.contextMenu(screen.getByRole('button', { name: 'New session' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Open in split' }))
   expect(onSplit).toHaveBeenCalledExactlyOnceWith('right', {
-    profile: 'research',
-    route: { connectionId: 'alpha', profile: 'research' }
+    profile: 'default',
+    route: { connectionId: 'alpha', profile: 'default' }
   })
   expect(profile.newSessionInAgent).not.toHaveBeenCalled()
 })
@@ -130,8 +138,8 @@ it('drags the row onto a chat zone to create the new chat where it drops', () =>
   expect(onSplit).toHaveBeenCalledExactlyOnceWith('bottom', {
     anchor: 'workspace',
     before: null,
-    profile: 'research',
-    route: { connectionId: 'alpha', profile: 'research' }
+    profile: 'default',
+    route: { connectionId: 'alpha', profile: 'default' }
   })
 })
 
@@ -212,37 +220,51 @@ it("credits a chat with no machine to the serving owner's agent, not the viewed 
 it('supports older gateways without a registry connection identity', () => {
   $apiRequestScope.set({ connectionId: null, profile: 'research' })
   profile.$profiles.set([{ name: 'research', is_default: false }] as typeof profile.$profiles.value)
+  const fallback = vi.fn()
   render(
     <SimplifiedNewSession
-      onFallback={vi.fn()}
+      onFallback={fallback}
       sessions={[makeSessionInfo({ id: 'orphan', profile: 'deleted-agent' })]}
     />
   )
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
-  expect(profile.newSessionInProfile).toHaveBeenCalledWith('research')
+  expect(fallback).toHaveBeenCalledOnce()
+  expect(profile.newSessionInProfile).not.toHaveBeenCalled()
   expect(profile.newSessionInAgent).not.toHaveBeenCalled()
   expect(screen.queryByRole('listbox')).toBeNull()
 })
 
-it('starts in the current agent with multiple agents without opening the picker', () => {
-  render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
+it('opens the generic door, not the current agent, with multiple agents and no picker', () => {
+  const fallback = vi.fn()
+  render(<SimplifiedNewSession onFallback={fallback} sessions={[]} />)
+  // The chip names the agent the door opens: the root default, not the ambient `research`.
+  expect(screen.getByRole('combobox').getAttribute('aria-label')).toMatch(/: Hermes ·/)
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(screen.queryByRole('listbox')).toBeNull()
-  expect(profile.newSessionInAgent).toHaveBeenCalledWith({ connectionId: 'alpha', profile: 'research' })
+  expect(fallback).toHaveBeenCalledOnce()
+  expect(profile.newSessionInAgent).not.toHaveBeenCalled()
 })
 
-it('opens a chat with the picked agent at once and leaves the button on its own agent', () => {
+it('names the saved default agent on the button', () => {
+  $defaultProfileRoute.set({ connectionId: 'alpha', profile: 'research' })
   render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
+  expect(screen.getByRole('combobox').getAttribute('aria-label')).toMatch(/: research ·/)
+})
+
+it('opens a chat with the picked agent at once and leaves the button on the generic door', () => {
+  const fallback = vi.fn()
+  render(<SimplifiedNewSession onFallback={fallback} sessions={[]} />)
   openPicker()
-  fireEvent.click(screen.getByRole('option', { name: /^Hermes ·/ }))
-  expect(profile.newSessionInAgent).toHaveBeenCalledExactlyOnceWith({ connectionId: 'alpha', profile: 'default' })
+  fireEvent.click(screen.getByRole('option', { name: /^research ·/ }))
+  expect(profile.newSessionInAgent).toHaveBeenCalledExactlyOnceWith({ connectionId: 'alpha', profile: 'research' })
   expect(screen.queryByRole('listbox')).toBeNull()
-  // The pick did not re-target the button or the shortcut: both still use the viewed chat's agent.
-  expect(screen.getByRole('combobox').getAttribute('aria-label')).toContain('research')
+  // The pick did not re-target the button or the shortcut: both still open the generic door.
+  expect(screen.getByRole('combobox').getAttribute('aria-label')).toMatch(/: Hermes ·/)
   act(() => {
     requestSimplifiedNewSession()
   })
-  expect(profile.newSessionInAgent).toHaveBeenLastCalledWith({ connectionId: 'alpha', profile: 'research' })
+  expect(fallback).toHaveBeenCalledOnce()
+  expect(profile.newSessionInAgent).toHaveBeenCalledOnce()
 })
 
 it('opens a chat when the picked agent is the one the button already targets', () => {
@@ -252,17 +274,19 @@ it('opens a chat when the picked agent is the one the button already targets', (
   expect(profile.newSessionInAgent).toHaveBeenCalledExactlyOnceWith({ connectionId: 'alpha', profile: 'research' })
 })
 
-it('starts in the viewed session’s agent without moving the ambient profile', () => {
-  $selectedStoredSessionId.set('viewed-default')
+it('opens the generic door from a viewed bot session without moving the ambient profile', () => {
+  $selectedStoredSessionId.set('viewed-research')
+  const fallback = vi.fn()
   render(
     <SimplifiedNewSession
-      onFallback={vi.fn()}
-      sessions={[makeSessionInfo({ id: 'viewed-default', connection_id: 'alpha', profile: 'default' })]}
+      onFallback={fallback}
+      sessions={[makeSessionInfo({ id: 'viewed-research', connection_id: 'alpha', profile: 'research' })]}
     />
   )
-  expect(screen.getByRole('combobox').getAttribute('aria-label')).toContain('Hermes')
+  expect(screen.getByRole('combobox').getAttribute('aria-label')).toMatch(/: Hermes ·/)
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
-  expect(profile.newSessionInAgent).toHaveBeenCalledWith({ connectionId: 'alpha', profile: 'default' })
+  expect(fallback).toHaveBeenCalledOnce()
+  expect(profile.newSessionInAgent).not.toHaveBeenCalled()
   expect(profile.$activeGatewayProfile.get()).toBe('research')
 })
 
@@ -289,8 +313,11 @@ it('uses a hidden chat’s exact tile owner and preserves its remote profile map
     ]
   } as NonNullable<typeof $fleetRoster.value>)
   render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
-  expect(screen.getByRole('combobox').getAttribute('aria-label')).toContain('research · Beta')
-  fireEvent.click(screen.getByRole('button', { name: 'New session' }))
+  // The hidden chat's agent leads the picker; the button stays on the generic door.
+  openPicker()
+  expect(screen.getAllByRole('option')[0].textContent).toContain('research')
+  expect(screen.getAllByRole('option')[0].textContent).toContain('Beta')
+  fireEvent.click(screen.getAllByRole('option')[0])
   expect(profile.newSessionInAgent).toHaveBeenCalledWith({
     connectionId: 'beta',
     profile: 'research',
@@ -308,18 +335,51 @@ it('does not count a shortcut-created session as a dismissed picker', () => {
   act(() => {
     requestSimplifiedNewSession()
   })
-  expect(record).toHaveBeenCalledWith('ia.new_session.specific')
+  expect(record).toHaveBeenCalledWith('ia.new_session.default')
   expect(record).not.toHaveBeenCalledWith('ia.new_session.dismissed')
 })
 
-it('targets the agent pinned for the draft on screen, not the ambient profile', () => {
-  profile.$newChatRoute.set({ connectionId: 'alpha', profile: 'default' })
-  render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
+it('keeps the button on the generic door while a bot draft is pinned on screen', () => {
+  profile.$newChatRoute.set({ connectionId: 'alpha', profile: 'research' })
+  const fallback = vi.fn()
+  render(<SimplifiedNewSession onFallback={fallback} sessions={[]} />)
 
-  expect(screen.getByRole('combobox').getAttribute('aria-label')).toContain('Hermes')
+  expect(screen.getByRole('combobox').getAttribute('aria-label')).toMatch(/: Hermes ·/)
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
-  expect(profile.newSessionInAgent).toHaveBeenCalledWith({ connectionId: 'alpha', profile: 'default' })
+  expect(fallback).toHaveBeenCalledOnce()
+  expect(profile.newSessionInAgent).not.toHaveBeenCalled()
   profile.$newChatRoute.set(null)
+})
+
+// Every "New session" door opens beside the focused tab; a picked agent goes through the same door.
+it('opens a picked agent as a new tab beside the focused tab when the window door takes it', () => {
+  const beside = vi.fn(() => true)
+  $newSessionBesideAction.set(beside)
+
+  try {
+    render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
+    openPicker()
+    fireEvent.click(screen.getByRole('option', { name: /^research ·/ }))
+    expect(beside).toHaveBeenCalledExactlyOnceWith({ route: { connectionId: 'alpha', profile: 'research' } })
+    expect(profile.newSessionInAgent).not.toHaveBeenCalled()
+  } finally {
+    $newSessionBesideAction.set(null)
+  }
+})
+
+it('resets main in place for a picked agent when the window door declines', () => {
+  const beside = vi.fn(() => false)
+  $newSessionBesideAction.set(beside)
+
+  try {
+    render(<SimplifiedNewSession onFallback={vi.fn()} sessions={[]} />)
+    openPicker()
+    fireEvent.click(screen.getByRole('option', { name: /^research ·/ }))
+    expect(beside).toHaveBeenCalledOnce()
+    expect(profile.newSessionInAgent).toHaveBeenCalledExactlyOnceWith({ connectionId: 'alpha', profile: 'research' })
+  } finally {
+    $newSessionBesideAction.set(null)
+  }
 })
 
 it('starts blank with the saved default agent on this machine and keeps remote defaults separate', () => {

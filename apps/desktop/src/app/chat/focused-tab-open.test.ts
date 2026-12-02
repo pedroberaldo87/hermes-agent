@@ -14,6 +14,8 @@ import type { TileDock } from '@/store/session-states'
 import { openSession } from '../open-session'
 import { $workspaceIsPage } from '../routes'
 
+import { startNewSessionBesideFocusedTab } from './focused-tab-open'
+
 // A plain click on a session (sidebar row, switcher, picker) belongs to the tab
 // the user is in. Routing it into main instead replaced whichever tab happened
 // to hold main — a tab the user neither picked nor could identify, and one that
@@ -219,5 +221,77 @@ describe('a plain session click opens in the focused tab', () => {
     openSession('target', navigate, 'tab')
 
     expect(mainGroup().panes).toEqual(['workspace', tilePane('chat-a'), tilePane('target')])
+  })
+})
+
+describe('"New session" with a named owner opens a new tab beside the focused tab', () => {
+  // Stands in for useSessionActions().openNewSessionTile: the backend create is
+  // async, then the tile opens at the requested slot and takes focus.
+  const createTile = (id: string) =>
+    vi.fn(async (_dir: TileDock, options: { anchor: string; before: null | string }) => {
+      await Promise.resolve()
+      states.openSessionTile(id, 'center', options.anchor, options.before, SESSIONS)
+      states.patchSessionTile(id, { runtimeId: `rt-${id}` })
+      states.$sessionStates.set({ ...states.$sessionStates.get(), [`rt-${id}`]: state(0) })
+      states.focusOpenSession(id, SESSIONS)
+    })
+
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+
+  beforeEach(() => {
+    reset()
+    tree.declareDefaultTree(model.group(['workspace'], { active: 'workspace', id: 'main' }))
+    session.$selectedStoredSessionId.set('main-chat')
+  })
+
+  afterEach(reset)
+
+  // The redesigned sidebar's agent picker and per-agent "+" name their agent; the tab rule is the
+  // same, and the named owner reaches the tile instead of the default the tile would resolve.
+  const ROUTE = { connectionId: 'beta', profile: 'research' }
+
+  it('passes a named owner to the new tab beside the focused tab', async () => {
+    openTile('chat-a', 3)
+    const open = createTile('target')
+
+    expect(startNewSessionBesideFocusedTab(open, { route: ROUTE })).toBe(true)
+    await settle()
+
+    expect(open).toHaveBeenCalledWith('center', {
+      route: ROUTE,
+      anchor: tilePane('chat-a'),
+      before: null,
+      listed: false
+    })
+    expect(mainGroup().panes).toEqual(['workspace', tilePane('chat-a'), tilePane('target')])
+  })
+
+  it('passes a named owner to the new tab beside a focused main that holds a chat', async () => {
+    const open = createTile('target')
+
+    expect(startNewSessionBesideFocusedTab(open, { profile: 'research' })).toBe(true)
+    await settle()
+
+    expect(open).toHaveBeenCalledWith('center', {
+      profile: 'research',
+      anchor: 'workspace',
+      before: null,
+      listed: false
+    })
+  })
+
+  it('opens a named agent beside an untouched draft instead of keeping a draft of another owner', async () => {
+    openTile('draft-a', 0)
+    const open = createTile('target')
+
+    expect(startNewSessionBesideFocusedTab(open, { route: ROUTE })).toBe(true)
+    await settle()
+
+    expect(open).toHaveBeenCalledWith('center', {
+      route: ROUTE,
+      anchor: tilePane('draft-a'),
+      before: null,
+      listed: false
+    })
   })
 })

@@ -18,6 +18,7 @@ import { recordAction } from '@/store/desktop-metrics'
 import { recordIaAction } from '@/store/ia-metrics'
 import { $bindings, bindingsFor } from '@/store/keybinds'
 import { $activeGatewayProfile, $newChatRoute, $profiles } from '@/store/profile'
+import { $projectScope } from '@/store/project-scope'
 import { knownSessionOwner } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
 import { $sessionTiles } from '@/store/session-states'
@@ -29,12 +30,13 @@ import { tileOwnerRoute } from '../session-tile-owner'
 
 import { useNewSessionCopy } from './simplified-new-session-copy'
 import {
+  genericNewSessionAgent,
   newSessionSplitTarget,
   rankNewSessionAgents,
   startSimplifiedAgentSession
 } from './simplified-new-session-model'
 import { CONTEXT_SPLIT_KIT, SplitSubmenu } from './split-submenu'
-import { agentKey, useSimplifiedAgents } from './use-simplified-agents'
+import { useSimplifiedAgents } from './use-simplified-agents'
 
 /** Figma's three-letter agent chip ("DEF", "OPS"): identity without a saturated avatar. */
 function AgentTag({ label }: { label: string }) {
@@ -161,9 +163,11 @@ export function SimplifiedNewSession({
 
   const defaultProfile = savedLocalDefault ?? profiles.find(item => item.is_default)?.name ?? 'default'
 
-  // The button's own target: the agent of the chat being viewed (so, after a pick, the agent just
-  // used), else the most recently used one.
-  const selected = agents.find(agent => agentKey(agent) === viewedAgent) ?? ranked[0]
+  // The button and ⌘N are the generic "New session" door, as in the classic sidebar: a plain session
+  // in the default agent, opened beside the focused tab (`onFallback`, wired to the window's doors).
+  // The chip names that agent; the picker below still opens any agent on purpose.
+  useStore($projectScope)
+  const selected = genericNewSessionAgent(agents, owner)
 
   const targetLabel = selected ? `${selected.label} · ${selected.gateway}` : c.newSessionIn
 
@@ -185,23 +189,18 @@ export function SimplifiedNewSession({
     setOpen(next)
   }
 
-  /** The row's command. Answers whether it opened a chat, so the keyboard shortcut falls back to the
-   *  shell's own fresh draft when this row has nothing to start (see the claim below). */
+  /** The row's command: the window's generic New-session door. Answers whether it opened a chat, so
+   *  the keyboard shortcut falls back to the shell's own fresh draft when this row has no door of its
+   *  own (a picker-only mount; see the claim below). */
   function request(): boolean {
     picked.current = true
     changeOpen(false)
-
-    if (selected) {
-      recordIaAction('ia.new_session.specific')
-      startSimplifiedAgentSession(selected)
-
-      return true
-    }
 
     if (!onFallback) {
       return false
     }
 
+    recordIaAction('ia.new_session.default')
     onFallback()
 
     return true
