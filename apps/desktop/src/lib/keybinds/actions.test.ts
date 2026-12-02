@@ -10,7 +10,7 @@ import {
   keybindAction,
   keybindActionAllowedInEditableTarget
 } from './actions'
-import { canonicalizeCombo } from './combo'
+import { actionAllowedInInput, canonicalizeCombo } from './combo'
 
 // Relationship checks between the action table and its consumers, not the
 // specific chord or wording any one action ships with.
@@ -35,6 +35,18 @@ describe('KEYBIND_ACTIONS', () => {
     expect(defaultBindings()['session.archive']).toEqual([])
     expect(en.keybinds.actions['session.archive']).toBe('Archive current session')
     expect(KEYBIND_ACTIONS.filter(candidate => candidate.id === 'session.archive')).toHaveLength(1)
+  })
+
+  // F2 renames the session in use. A bare key with the default editable policy:
+  // it never fires from a text field (use-keybinds lets only the empty composer through).
+  it('registers rename on F2 in the session group, kept out of text fields', () => {
+    const action = keybindAction('session.rename')
+
+    expect(action).toMatchObject({ category: 'session', defaults: ['f2'] })
+    expect(action?.editableTargetPolicy).toBeUndefined()
+    expect(defaultBindings()['session.rename']).toEqual(['f2'])
+    expect(en.keybinds.actions['session.rename']).toBe('Rename current session')
+    expect(actionAllowedInInput('session.rename', 'f2')).toBe(false)
   })
 
   it('binds dictation to ⌃⇧D / Ctrl+Shift+D and keeps it editable on modified combos', () => {

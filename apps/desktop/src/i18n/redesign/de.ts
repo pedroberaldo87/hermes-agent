@@ -172,6 +172,7 @@ export const deRedesign: RedesignOverlay = {
       'session.focusSearch': 'Chats durchsuchen',
       'session.togglePin': 'Aktuellen Chat anheften / lösen',
       'session.archive': 'Aktuellen Chat archivieren',
+      'session.rename': 'Aktuellen Chat umbenennen',
       'view.toggleSidebar': 'Chat-Sidebar umschalten',
       'view.cycleSidebarGrouping': 'Chat-Gruppierung wechseln'
     }

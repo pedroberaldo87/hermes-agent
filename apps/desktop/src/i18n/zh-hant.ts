@@ -41,7 +41,14 @@ export const zhHantOverrides = {
     labels: '標籤'
   },
   simplifiedAgents: simplifiedAgentsCopy['zh-hant'],
-  keybinds: { actions: { 'agents.new': '新增設定檔（設定檔頁面）', 'nav.back': '上一頁', 'nav.forward': '下一頁' } },
+  keybinds: {
+    actions: {
+      'agents.new': '新增設定檔（設定檔頁面）',
+      'nav.back': '上一頁',
+      'nav.forward': '下一頁',
+      'session.rename': '重新命名目前工作階段'
+    }
+  },
   gatewayGroupOpen: {
     opening: '正在開啟群組聊天…',
     lookupFailed: "無法在閘道上查找此群組，請重試。",

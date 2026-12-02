@@ -17,7 +17,7 @@
 import { useStore } from '@nanostores/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { atom, computed } from 'nanostores'
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 
 import { useGatewayRequest } from '@/app/gateway/hooks/use-gateway-request'
@@ -33,11 +33,7 @@ import { BotChatTabLead, botChatTabMenuItems, useCanonicalBotChatSession } from 
 import { findGroupOfPane } from '@/components/pane-shell/tree/model'
 import type { TabActionsMenu, TabActionsMenuProps } from '@/components/pane-shell/tree/renderer/track-model'
 import { $layoutTree, closeTreePane, moveTreePane, setTreeGroupTabStrip } from '@/components/pane-shell/tree/store'
-import {
-  $workspaceOwnerLabels,
-  workspaceOwnerTitle,
-  workspaceSessionRenameable
-} from '@/components/pane-shell/workspace-scope'
+import { $workspaceOwnerLabels, workspaceOwnerTitle } from '@/components/pane-shell/workspace-scope'
 import { type MenuKit } from '@/components/ui/actions-menu'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -66,9 +62,14 @@ import {
 } from '@/store/session'
 import { sessionNeedsInput } from '@/store/session-card-wait'
 import { isSessionRemovalPending } from '@/store/session-removal'
+import {
+  $sessionRenameHostMounted,
+  $sessionRenameRequest,
+  closeSessionRename,
+  sessionRenameable
+} from '@/store/session-rename'
 import { requestForSessionProfile } from '@/store/session-request-router'
 import {
-  $botChatScopes,
   $sessionStates,
   $sessionTileDelegateRevision,
   $sessionTiles,
@@ -91,7 +92,7 @@ import { SessionStatusDot } from './session-status-dot'
 import { useSessionTileActions } from './session-tile-actions'
 import { tileOwnerRoute } from './session-tile-owner'
 import { reasoningEffortPending, type SessionView, SessionViewProvider } from './session-view'
-import { SessionActionsMenu, SessionContextMenu } from './sidebar/session-actions-menu'
+import { RenameSessionDialog, SessionActionsMenu, SessionContextMenu } from './sidebar/session-actions-menu'
 import { lastVisibleMessageIsUser } from './thread-loading'
 
 import { ChatView } from '.'
@@ -804,16 +805,6 @@ export function tileAwaitsTitle(stored: SessionInfo | undefined): boolean {
   return !stored.title?.trim() && !stored.preview?.trim()
 }
 
-/** The tile's workspace scope — the same fields `workspaceOwnerTitle` reads,
- *  so the rename gate agrees with the caption's notion of a bot tab. */
-function tileWorkspaceScope(storedSessionId: string): Parameters<typeof workspaceSessionRenameable>[0] {
-  const tile = $sessionTiles.get().find(candidate => candidate.storedSessionId === storedSessionId)
-
-  return tile
-    ? { workspaceMode: tile.workspaceMode, workspaceTabTitle: tile.workspaceTabTitle }
-    : ($botChatScopes.get()[storedSessionId] ?? {})
-}
-
 /** The tab's CAPTION: a bot chat's owner name over the canonical stored title
  *  (#99152). The menu keeps `tileTitle` — rename/delete show the real row. */
 export function tileCaption(storedSessionId: string): string {
@@ -858,6 +849,45 @@ export function requestCloseSessionTile(storedSessionId: string): void {
   } else {
     closeSessionTile(storedSessionId)
   }
+}
+
+/** Mounted once, in the main window's shell (not the HUD: see controller.tsx): the Rename
+ *  dialog the `session.rename` shortcut (F2) opens for the session in use, named and
+ *  profiled as its tab menu does it, saved through the owner taken at the keypress. */
+export function SessionRenameHost() {
+  const request = useStore($sessionRenameRequest)
+  // The last request stays mounted through its close, so the dialog can hand focus
+  // back; a new request mounts a new dialog (`key`), so an earlier save still in
+  // flight closes only its own.
+  const [shown, setShown] = useState(request)
+
+  if (request && request !== shown) {
+    setShown(request)
+  }
+
+  // The window offers the shortcut only while it can show this dialog.
+  useEffect(() => {
+    $sessionRenameHostMounted.set(true)
+
+    return () => $sessionRenameHostMounted.set(false)
+  }, [])
+
+  if (!shown) {
+    return null
+  }
+
+  return (
+    <RenameSessionDialog
+      currentTitle={shown.title}
+      key={shown.id}
+      onOpenChange={open => !open && closeSessionRename(shown)}
+      open={request === shown}
+      ownerRoute={shown.ownerRoute}
+      profile={shown.profile}
+      returnFocus={shown.returnFocus}
+      sessionId={shown.storedSessionId}
+    />
+  )
 }
 
 /** Mounted once at the shell root: the "Close running tab?" confirmation. */
@@ -936,7 +966,7 @@ function useTileMenuRow(storedSessionId: string): {
     const pinId = stored ? sessionPinId(stored) : storedSessionId
     const title = tileTitle(storedSessionId)
     const profile = stored?.profile
-    const renameable = workspaceSessionRenameable(tileWorkspaceScope(storedSessionId))
+    const renameable = sessionRenameable(storedSessionId)
     const key = `${pinId}\u0000${title}\u0000${profile ?? ''}\u0000${renameable}`
 
     if (cache.current?.key !== key) {

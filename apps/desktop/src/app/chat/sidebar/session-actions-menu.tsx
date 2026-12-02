@@ -1007,15 +1007,19 @@ interface RenameSessionDialogProps {
   currentTitle: string
   profile?: string
   ownerRoute?: SessionOwnerRoute
+  /** Where the keyboard was when the rename key (F2) opened this. Closing returns
+   *  focus there while it is still in the page; no Radix trigger would. */
+  returnFocus?: HTMLElement | null
 }
 
-function RenameSessionDialog({
+export function RenameSessionDialog({
   open,
   onOpenChange,
   sessionId,
   currentTitle,
   profile,
-  ownerRoute
+  ownerRoute,
+  returnFocus
 }: RenameSessionDialogProps) {
   const { t } = useI18n()
   const r = t.sidebar.row
@@ -1072,7 +1076,15 @@ function RenameSessionDialog({
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="max-w-md">
+      <DialogContent
+        className="max-w-md"
+        onCloseAutoFocus={event => {
+          if (returnFocus?.isConnected) {
+            event.preventDefault()
+            returnFocus.focus({ preventScroll: true })
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{r.renameTitle}</DialogTitle>
         </DialogHeader>
