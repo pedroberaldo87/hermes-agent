@@ -35,8 +35,7 @@ import { $layoutTree, closeTreePane, moveTreePane, setTreeGroupTabStrip } from '
 import {
   $workspaceOwnerChats,
   $workspaceOwnerLabels,
-  workspaceOwnerTitle,
-  workspaceSessionRenameable
+  workspaceOwnerTitle
 } from '@/components/pane-shell/workspace-scope'
 import { type MenuKit } from '@/components/ui/actions-menu'
 import { Button } from '@/components/ui/button'
@@ -74,10 +73,15 @@ import {
 import { sessionNeedsInput } from '@/store/session-card-wait'
 import { unpinSessionDurable } from '@/store/session-pin-sync'
 import { isSessionRemovalPending } from '@/store/session-removal'
+import {
+  $sessionRenameHostMounted,
+  $sessionRenameRequest,
+  closeSessionRename,
+  sessionRenameable
+} from '@/store/session-rename'
 import { requestForSessionProfile, type SessionOwnerRoute } from '@/store/session-request-router'
 import { sessionRowForOwner, sessionRowMatchesOwner } from '@/store/session-row-owner'
 import {
-  $botChatScopes,
   $sessionStates,
   $sessionTileDelegateRevision,
   $sessionTiles,
@@ -107,7 +111,7 @@ import { useSessionTileActions } from './session-tile-actions'
 import { tileOwnerRoute } from './session-tile-owner'
 import { chatCwd, reasoningEffortPending, type SessionView, SessionViewProvider } from './session-view'
 import { PortalChatTabMark, PortalChatTabStatus } from './sidebar/portal/portal-live-mark'
-import { SessionActionsMenu, SessionContextMenu } from './sidebar/session-actions-menu'
+import { RenameSessionDialog, SessionActionsMenu, SessionContextMenu } from './sidebar/session-actions-menu'
 import { runOnTabChat } from './tab-chat-actions'
 import { lastVisibleMessageIsUser } from './thread-loading'
 
@@ -1164,16 +1168,6 @@ export function tileAwaitsTitle(stored: SessionInfo | undefined): boolean {
   return !stored.title?.trim() && !stored.preview?.trim()
 }
 
-/** The tile's workspace scope — the same fields `workspaceOwnerTitle` reads,
- *  so the rename gate agrees with the caption's notion of a bot tab. */
-function tileWorkspaceScope(storedSessionId: string): Parameters<typeof workspaceSessionRenameable>[0] {
-  const tile = $sessionTiles.get().find(candidate => candidate.storedSessionId === storedSessionId)
-
-  return tile
-    ? { workspaceMode: tile.workspaceMode, workspaceTabTitle: tile.workspaceTabTitle }
-    : ($botChatScopes.get()[storedSessionId] ?? {})
-}
-
 /** The tab's CAPTION: a bot chat's owner name over the canonical stored title
  *  (#99152). The menu keeps `tileTitle` — rename/delete show the real row. */
 export function tileCaption(storedSessionId: string): string {
@@ -1219,6 +1213,45 @@ export function requestCloseSessionTile(storedSessionId: string): void {
   } else {
     closeSessionTile(storedSessionId)
   }
+}
+
+/** Mounted once, in the main window's shell (not the HUD: see controller.tsx): the Rename
+ *  dialog the `session.rename` shortcut (F2) opens for the session in use, named and
+ *  profiled as its tab menu does it, saved through the owner taken at the keypress. */
+export function SessionRenameHost() {
+  const request = useStore($sessionRenameRequest)
+  // The last request stays mounted through its close, so the dialog can hand focus
+  // back; a new request mounts a new dialog (`key`), so an earlier save still in
+  // flight closes only its own.
+  const [shown, setShown] = useState(request)
+
+  if (request && request !== shown) {
+    setShown(request)
+  }
+
+  // The window offers the shortcut only while it can show this dialog.
+  useEffect(() => {
+    $sessionRenameHostMounted.set(true)
+
+    return () => $sessionRenameHostMounted.set(false)
+  }, [])
+
+  if (!shown) {
+    return null
+  }
+
+  return (
+    <RenameSessionDialog
+      currentTitle={shown.title}
+      key={shown.id}
+      onOpenChange={open => !open && closeSessionRename(shown)}
+      open={request === shown}
+      ownerRoute={shown.ownerRoute}
+      profile={shown.profile}
+      returnFocus={shown.returnFocus}
+      sessionId={shown.storedSessionId}
+    />
+  )
 }
 
 /** Mounted once at the shell root: the "Close running tab?" confirmation. */
@@ -1303,7 +1336,7 @@ function useTileMenuRow(
     const title = tileTitle(storedSessionId, stored)
     const profile = stored?.profile ?? (ownerRoute?.targetProfile || ownerRoute?.profile || agent)
     const archived = stored?.archived === true
-    const renameable = workspaceSessionRenameable(tileWorkspaceScope(storedSessionId))
+    const renameable = sessionRenameable(storedSessionId)
     // The menu's Pin/Unpin label follows the row's backend flag too (a server-flag-only pin the
     // local set never adopted), so a flip has to move the memo key or the open menu keeps the
     // stale verb.

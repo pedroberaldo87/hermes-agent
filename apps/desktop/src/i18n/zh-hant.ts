@@ -64,7 +64,8 @@ export const zhHantOverrides = {
       'nav.forward': '下一頁',
       'view.editPreview': '編輯預覽中的檔案',
       'composer.voice': '開始 / 停止語音對話',
-      'composer.dictate': '開始 / 停止語音聽寫'
+      'composer.dictate': '開始 / 停止語音聽寫',
+      'session.rename': '重新命名目前工作階段'
     }
   },
   gatewayGroupOpen: {
