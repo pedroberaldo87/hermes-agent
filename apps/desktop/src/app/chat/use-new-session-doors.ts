@@ -7,6 +7,7 @@ import { $newSessionTabAction } from '@/components/pane-shell/tree/store'
 import { setWorkspaceScope } from '@/components/pane-shell/workspace-scope'
 
 import { startNewSessionBesideFocusedTab } from './focused-tab-open'
+import { $newSessionBesideAction } from './new-session-beside'
 import { openNewSessionTab as openNewSessionTabAction } from './new-session-tab'
 
 type SessionActions = ReturnType<typeof useSessionActions>
@@ -23,6 +24,8 @@ type SessionActions = ReturnType<typeof useSessionActions>
  *   default-profile preference, else the root `default` profile (`prepareGenericNewSession`);
  *   only "+"/⌘T aim at the selected bot.
  *   Every other sidebar row navigates as before.
+ * - `$newSessionBesideAction`: the same beside-the-focused-tab rule for doors outside this hook
+ *   that name their own owner (the redesigned sidebar's agent picker and per-agent "+").
  */
 export function useNewSessionDoors(
   openNewSessionTile: SessionActions['openNewSessionTile'],
@@ -36,6 +39,12 @@ export function useNewSessionDoors(
 
     return () => $newSessionTabAction.set(null)
   }, [openNewSessionTab])
+
+  useEffect(() => {
+    $newSessionBesideAction.set(owner => startNewSessionBesideFocusedTab(openNewSessionTile, owner))
+
+    return () => $newSessionBesideAction.set(null)
+  }, [openNewSessionTile])
 
   const startNewSession = useCallback(() => {
     prepareGenericNewSession()

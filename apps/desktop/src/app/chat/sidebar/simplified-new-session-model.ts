@@ -1,12 +1,16 @@
 import { mainChatOccupied } from '@/app/open-session'
+import { genericNewSessionOwner } from '@/app/session/new-session-route'
 import { setWorkspaceScope } from '@/components/pane-shell/workspace-scope'
 import type { SessionInfo } from '@/hermes'
 import { supportsBrowserDraftUrl } from '@/lib/browser-session-url'
+import { agentSidebarKey } from '@/store/agent-sidebar-preferences'
 import { $showsAdvancedChrome } from '@/store/interface-mode'
 import { clearPendingPortalProjectNewChat } from '@/store/portal-projects'
 import { type AgentProfileRoute, newSessionInAgent, newSessionInProfile } from '@/store/profile'
 import { $activeSessionId, $selectedStoredSessionId } from '@/store/session'
 import { noteUserSessionOpen } from '@/store/session-open-intent'
+
+import { openNewSessionBesideFocusedTab } from '../new-session-beside'
 
 import { agentKey, sessionAgentKey, type SimplifiedAgent } from './use-simplified-agents'
 
@@ -29,6 +33,24 @@ export function sidebarNewChatOpensNewTab(event: { ctrlKey?: boolean; metaKey?: 
   return Boolean(event.metaKey || event.ctrlKey) || (!supportsBrowserDraftUrl() && newChatOpensNewTab(event))
 }
 
+/** The listed agent the generic "New session" door (button, ⌘N) opens in, so the button can name it:
+ *  the default-profile preference, else the root `default` on the active source. A legacy
+ *  (route-less) default is the serving machine's own agent. */
+export function genericNewSessionAgent(agents: SimplifiedAgent[], owner: null | string): SimplifiedAgent | undefined {
+  const generic = genericNewSessionOwner()
+
+  if (!generic) {
+    return undefined
+  }
+
+  const key = agentSidebarKey({ connectionId: generic.connectionId ?? owner, profile: generic.profile })
+
+  return agents.find(agent => agentKey(agent) === key)
+}
+
+/** A chat with exactly this agent. It opens as a new tab right after the focused tab, like every
+ *  "New session" door, so the conversation on screen is never swapped out; only main as a blank
+ *  new session (or no tab strip) is reset in place, as before. */
 export function startSimplifiedAgentSession(
   agent: Pick<SimplifiedAgent, 'connectionId' | 'profile' | 'targetProfile'>,
   options?: { preservePendingProject?: boolean }
@@ -41,12 +63,16 @@ export function startSimplifiedAgentSession(
   noteUserSessionOpen()
 
   if (agent.connectionId) {
-    newSessionInAgent({
+    const route = {
       connectionId: agent.connectionId,
       profile: agent.profile,
       ...(agent.targetProfile ? { targetProfile: agent.targetProfile } : {})
-    })
-  } else {
+    }
+
+    if (!openNewSessionBesideFocusedTab({ route })) {
+      newSessionInAgent(route)
+    }
+  } else if (!openNewSessionBesideFocusedTab({ profile: agent.profile })) {
     newSessionInProfile(agent.profile)
   }
 }
