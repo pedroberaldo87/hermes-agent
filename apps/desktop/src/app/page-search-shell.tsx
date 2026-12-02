@@ -92,6 +92,14 @@ export function usePageStickySecondary(): boolean {
   return useContext(PageStickyControlsContext)?.secondaryEnabled ?? false
 }
 
+/** Whether this page has the redesign's sticky bar with ONE row. Its controls share that row with
+ *  the page tabs and the scope selector, so a caller can keep extra actions out of it. A bar with
+ *  the second (tab-tools) row of HADESK-336 already gives those actions a row of their own. */
+export function useInPageStickyBar(): boolean {
+  const slot = useContext(PageStickyControlsContext)
+  return slot !== null && !slot.secondaryEnabled
+}
+
 // Tabs are data, not nodes: the shell owns their presentation so every page
 // gets the same behavior — a centered TextTab row on wide viewports that
 // collapses into a dropdown when the header can't fit both search and tabs.
