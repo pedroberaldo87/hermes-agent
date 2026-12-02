@@ -1357,6 +1357,66 @@ describe('PluginsTab catalog UX', () => {
     expect(screen.getByRole('button', { name: TRANSLATIONS.en.settings.plugins.installModal.installFromGit })).toBeTruthy()
   })
 
+  // In the redesign the catalog's search header portals into the page's one-row sticky bar, next to
+  // the tabs, the filters and the scope selector: the plugin actions there wrapped into a column on
+  // a mid-size window (#162973). They get their own row; the classic page keeps them in its header.
+  it.each([
+    ['redesign', true, false],
+    ['classic', false, true]
+  ])('places the plugin actions outside the sticky search header only in the %s', async (_shell, redesigned, inHeader) => {
+    $shellChoice.set(redesigned)
+    $agentPluginsProfile.set('workbot')
+    // The Capabilities page's shell: its tabs are what give the redesign its sticky bar.
+    await act(async () => {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <PageSearchShell
+            activeTab="plugins"
+            pageTitle="Capabilities"
+            searchHidden
+            tabs={[
+              { id: 'skills', label: 'Skills' },
+              { id: 'plugins', label: 'Plugins' }
+            ]}
+          >
+            <PluginsTab onQueryChange={() => undefined} profile="workbot" query="" />
+          </PageSearchShell>
+        </QueryClientProvider>
+      )
+    })
+
+    // A landing-view toggle puts the tab on its Installed list first; the catalog this test is
+    // about is its Discover view.
+    const discover = screen.queryByRole('button', { name: 'Discover' })
+
+    if (discover) {
+      fireEvent.click(discover)
+    }
+
+    const git = screen.getByRole('button', { name: TRANSLATIONS.en.settings.plugins.installModal.installFromGit })
+    expect(Boolean(git.closest('[data-catalog-header]'))).toBe(inHeader)
+    expect(Boolean(git.closest('[data-plugins-actions]'))).toBe(!inHeader)
+
+    // The redesigned actions fold their secondary verbs into the `···` "Plugin options" menu, so
+    // rescan is a menu item there; the classic header still shows it inline. Either way there is
+    // one copy and it lives with the actions.
+    if (inHeader) {
+      expect(screen.getAllByRole('button', { name: TRANSLATIONS.en.settings.plugins.rescan })).toHaveLength(1)
+    } else {
+      const row = git.closest('[data-plugins-actions]') as HTMLElement
+
+      fireEvent.pointerDown(within(row).getByRole('button', { name: TRANSLATIONS.en.skills.plugins.pluginOptions }), {
+        button: 0,
+        ctrlKey: false,
+        pointerType: 'mouse'
+      })
+      // The menu's rescan item reads "Reload local plugins" and carries its hint line.
+      expect(
+        await screen.findByRole('menuitem', { name: new RegExp(`^${TRANSLATIONS.en.skills.plugins.reloadLocalPlugins}`) })
+      ).toBeTruthy()
+    }
+  })
+
   it('uninstalls a standalone desktop plugin through Electron only after the confirm dialog is accepted', async () => {
     $pluginRecords.set({
       clock: { id: 'clock', name: 'Clock', kind: 'disk', status: 'loaded', file: '/h/desktop-plugins/clock/plugin.js' }

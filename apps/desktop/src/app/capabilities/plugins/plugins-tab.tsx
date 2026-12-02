@@ -59,6 +59,7 @@ import { $capabilitiesManagedPerAgent } from '@/store/shell-policy'
 import { usePortalShell } from '@/store/shell-variant'
 import { $gatewayRestarting, runGatewayRestart } from '@/store/system-actions'
 
+import { useInPageStickyBar } from '../../page-search-shell'
 import { Pill } from '../../settings/primitives'
 import { useSettingsOwner } from '../../settings/profile-scope'
 import { useSettingsGatewayRequest } from '../../settings/settings-owner-request'
@@ -1344,10 +1345,12 @@ export const PluginsTab = memo(function PluginsTab({
     [owner, p, requestGateway, scope]
   )
 
-  const headerActions = useMemo(
+  const actions = useMemo(
     () => (
       <PluginActions
         checkForUpdates={installedOnly}
+        // Installing is the Capabilities page's, which reaches only the open machine's agents: an agent
+        // on another machine keeps its one way in here.
         install={!installedOnly || settingsOwnerElsewhere(owner)}
         pendingUpdates={pendingUpdateCount}
         profile={profile}
@@ -1369,6 +1372,10 @@ export const PluginsTab = memo(function PluginsTab({
       .filter(pkg => pkg.agent?.status === 'enabled' && pkg.agent.key && keySet.has(pkg.agent.key))
       .map(pkg => pkg.name)
   }, [packages, pendingRestart, requestGateway.ownerKey, scope])
+
+  // An agent's own page (installedOnly) keeps its actions in the search header, as in the classic page.
+  // So does a category drill-down, whose header keeps them in the search field's trailing slot.
+  const actionsOffBar = useInPageStickyBar() && !installedOnly && !drilldownActive
 
   const notice = useMemo(() => {
     const loadAlert =
@@ -1404,13 +1411,20 @@ export const PluginsTab = memo(function PluginsTab({
     )
   }, [agentLayout, error, p.loadFailed, pendingRestartNames, requestGateway, restarting, scope, status, t.catalog.retry, triggerRestart])
 
-  return (
+  // The redesign portals the catalog's search header into the page's one-row sticky bar, beside the
+  // tabs, the filters and the scope selector. The plugin actions there ran out of room on a mid-size
+  // window and wrapped into a column; on that page they get their own row above the catalog.
+  const actionsRow = actionsOffBar ? (
+    <div className="capabilities-page flex flex-wrap items-center justify-end gap-3 pt-4" data-plugins-actions>
+      {actions}
+    </div>
+  ) : null
+
+  const browser = (
     <CatalogBrowser
       agentLayout={agentLayout}
       drilldownActive={drilldownActive}
-      // Installing is the Capabilities page's, which reaches only the open machine's agents: an agent
-      // on another machine keeps its one way in here.
-      headerActions={headerActions}
+      headerActions={actionsOffBar ? undefined : actions}
       installedEntries={installedEntries}
       installedFailed={status === 'error'}
       // An agent's own Plugins page is its installed plugins and nothing else, like a phone's list
@@ -1433,5 +1447,14 @@ export const PluginsTab = memo(function PluginsTab({
       selectedEntryId={selectedEntryId}
       updateAllRunning={updateAllRunning}
     />
+  )
+
+  return actionsRow ? (
+    <div className="flex h-full min-h-0 flex-col">
+      {actionsRow}
+      <div className="min-h-0 flex-1">{browser}</div>
+    </div>
+  ) : (
+    browser
   )
 })
