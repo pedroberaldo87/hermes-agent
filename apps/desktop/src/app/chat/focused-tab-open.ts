@@ -1,5 +1,6 @@
 import { findGroupOfPane } from '@/components/pane-shell/tree/model'
 import { $layoutTree, focusedSessionTabAnchor } from '@/components/pane-shell/tree/store'
+import type { AgentProfileRoute } from '@/store/profile'
 import { TILE_PANE_PREFIX } from '@/store/session-focus'
 import {
   $sessionTiles,
@@ -88,9 +89,15 @@ export function openInFocusedSessionTab(storedSessionId: string, workspaceScope:
   return true
 }
 
+/** The owner a door names for the new tab; omitted, the tile resolves it as "+" does. */
+export interface NewSessionTabOwner {
+  profile?: string
+  route?: AgentProfileRoute | null
+}
+
 type OpenNewSessionTile = (
   dir: TileDock,
-  options: { anchor: string; before: null | string; listed: boolean }
+  options: NewSessionTabOwner & { anchor: string; before: null | string; listed: boolean }
 ) => Promise<void>
 
 /**
@@ -107,28 +114,33 @@ type OpenNewSessionTile = (
  * it in place, its own twin) or not a session tab: the caller starts the fresh
  * draft in main as before.
  */
-export function startNewSessionBesideFocusedTab(openNewSessionTile: OpenNewSessionTile): boolean {
+export function startNewSessionBesideFocusedTab(
+  openNewSessionTile: OpenNewSessionTile,
+  owner: NewSessionTabOwner = {}
+): boolean {
   const slot = focusedSessionTabSlot()
 
   if (!slot) {
-    return openBesideFocusedMain(openNewSessionTile)
+    return openBesideFocusedMain(openNewSessionTile, owner)
   }
 
-  if (!isUntouchedDraftTile(slot.replaced)) {
-    void openNewSessionTile('center', { anchor: slot.paneId, before: slot.before, listed: false })
+  // An untouched draft is kept only when no other owner was named: a door that picks an agent
+  // must not leave the user on a blank draft that belongs to someone else.
+  if (!isUntouchedDraftTile(slot.replaced) || owner.route !== undefined || owner.profile !== undefined) {
+    void openNewSessionTile('center', { ...owner, anchor: slot.paneId, before: slot.before, listed: false })
   }
 
   return true
 }
 
-function openBesideFocusedMain(openNewSessionTile: OpenNewSessionTile): boolean {
+function openBesideFocusedMain(openNewSessionTile: OpenNewSessionTile, owner: NewSessionTabOwner): boolean {
   const main = focusedMainSlot()
 
   if (!main || mainIsUntouchedDraft()) {
     return false
   }
 
-  void openNewSessionTile('center', { anchor: MAIN_PANE, before: main.before, listed: false })
+  void openNewSessionTile('center', { ...owner, anchor: MAIN_PANE, before: main.before, listed: false })
 
   return true
 }
