@@ -1380,6 +1380,50 @@ describe('PluginsTab catalog UX', () => {
     expect(screen.getByRole('button', { name: TRANSLATIONS.en.settings.plugins.installModal.installFromGit })).toBeTruthy()
   })
 
+  // The redesign portals the catalog header into the one-row sticky bar, where the plugin actions
+  // wrapped into a column on a mid-size window (#162973): they get their own row; classic keeps the header.
+  it.each([
+    ['redesign', true, false],
+    ['classic', false, true]
+  ])('places the plugin actions outside the sticky search header only in the %s', async (_shell, redesigned, inHeader) => {
+    $shellChoice.set(redesigned)
+    $agentPluginsProfile.set('workbot')
+    const tabs = [
+      { id: 'skills', label: 'Skills' },
+      { id: 'plugins', label: 'Plugins' }
+    ]
+    await act(async () => {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <PageSearchShell activeTab="plugins" pageTitle="Capabilities" searchHidden tabs={tabs}>
+            <PluginsTab onQueryChange={() => undefined} profile="workbot" query="" />
+          </PageSearchShell>
+        </QueryClientProvider>
+      )
+    })
+    // The landing-view toggle opens the Installed list first; this test is about the Discover view.
+    const discover = screen.queryByRole('button', { name: 'Discover' })
+
+    if (discover) {
+      fireEvent.click(discover)
+    }
+
+    const git = screen.getByRole('button', { name: TRANSLATIONS.en.settings.plugins.installModal.installFromGit })
+    expect(Boolean(git.closest('[data-catalog-header]'))).toBe(inHeader)
+    expect(Boolean(git.closest('[data-plugins-actions]'))).toBe(!inHeader)
+    // Redesigned actions fold rescan into the `···` menu; classic shows it inline. One copy either way.
+    if (inHeader) {
+      expect(screen.getAllByRole('button', { name: TRANSLATIONS.en.settings.plugins.rescan })).toHaveLength(1)
+    } else {
+      const row = git.closest('[data-plugins-actions]') as HTMLElement
+      const options = within(row).getByRole('button', { name: TRANSLATIONS.en.skills.plugins.pluginOptions })
+      fireEvent.pointerDown(options, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+      // The menu's rescan item reads "Reload local plugins" and carries its hint line.
+      const reload = new RegExp(`^${TRANSLATIONS.en.skills.plugins.reloadLocalPlugins}`)
+      expect(await screen.findByRole('menuitem', { name: reload })).toBeTruthy()
+    }
+  })
+
   it('uninstalls a standalone desktop plugin through Electron only after the confirm dialog is accepted', async () => {
     $pluginRecords.set({
       clock: { id: 'clock', name: 'Clock', kind: 'disk', status: 'loaded', file: '/h/desktop-plugins/clock/plugin.js' }
