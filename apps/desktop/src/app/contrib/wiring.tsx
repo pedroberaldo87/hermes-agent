@@ -19,7 +19,7 @@ import { ExternalOpenFailedDialog } from '@/components/external-open-failed-dial
 import { FindBar } from '@/components/find-bar'
 import { GatewayConnectingOverlay } from '@/components/gateway-connecting-overlay'
 import { NotificationStack } from '@/components/notifications'
-import { $newSessionTabAction, registerPaneCloser } from '@/components/pane-shell/tree/store'
+import { registerPaneCloser } from '@/components/pane-shell/tree/store'
 import { setWorkspaceScope } from '@/components/pane-shell/workspace-scope'
 import { FloatingPet } from '@/components/pet/floating-pet'
 import { RemoteDisplayBanner } from '@/components/remote-display-banner'
@@ -88,7 +88,8 @@ import type { SessionInfo } from '@/types/hermes'
 import { closeWorkspaceTab } from '../chat/close-tab'
 import { requestComposerInsert } from '../chat/composer/focus'
 import { useComposerActions } from '../chat/hooks/use-composer-actions'
-import { openNewSessionTab as openNewSessionTabAction, openNewSessionTabFor } from '../chat/new-session-tab'
+import { openNewSessionTabFor } from '../chat/new-session-tab'
+import { useNewSessionDoors } from '../chat/use-new-session-doors'
 import { CommandPalette } from '../command-palette'
 import { triggerAndRefreshCronJobs } from '../cron/cron-actions'
 import { useHeldPromptRun } from '../discovery/held-prompt-run'
@@ -1066,27 +1067,18 @@ export function ContribWiring({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // The tab-strip "+" and ⌘T share one action (see `openNewSessionTab`).
-  const openNewSessionTab = useCallback(() => openNewSessionTabAction(openNewSessionTile), [openNewSessionTile])
+  const doors = useNewSessionDoors(openNewSessionTile, startFreshSessionDraft, selectSidebarItem)
 
   // Single global listener for every rebindable hotkey plus the on-screen
   // keybind editor's capture mode (same as DesktopController).
   useKeybinds({
     ...archiveSessionActions(archiveSession, unarchiveSession),
-    openNewSessionTab,
+    openNewSessionTab: doors.openNewSessionTab,
     requestGateway,
-    startFreshSession: startFreshSessionDraft,
+    startFreshSession: doors.startNewSession,
     toggleCommandCenter,
     toggleSelectedPin
   })
-
-  // Register the tab-strip "+" action (the generic renderer stays
-  // session-agnostic; null until wired hides the glyph).
-  useEffect(() => {
-    $newSessionTabAction.set(openNewSessionTab)
-
-    return () => $newSessionTabAction.set(null)
-  }, [openNewSessionTab])
 
   // The MAIN tab's Close. The workspace pane can't leave the tree, so its
   // closer empties it instead: the next stacked session shifts in, else main
@@ -1150,7 +1142,7 @@ export function ContribWiring({ children }: { children: ReactNode }) {
         noteUserSessionOpen()
       }
 
-      selectSidebarItem(item)
+      doors.navigateSidebar(item)
     },
     onNewSessionInWorkspace: (path, owner) => {
       noteUserSessionOpen()

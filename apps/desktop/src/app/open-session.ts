@@ -5,7 +5,10 @@
  *
  * Intents:
  *   - `in-place` — focus existing tile/main if on screen; else load into main.
- *   - `sidebar` — like `in-place`, but target the last focused Portal chat split.
+ *   - `focused-tab` (default for a plain click) — try the focused session tab
+ *     before falling back to main. Bot roster opens also use the tab fallback.
+ *   - `sidebar` — prioritize the last focused Portal chat split. If it declines,
+ *     only a tab that still owns focus can take the open instead of main.
  *   - `stack` (⌘K, notifications — anything that opens a chat from outside the
  *     workspace) — like `tab`, but may spend main or an open blank draft tab
  *     when either is empty.
@@ -16,7 +19,14 @@
  */
 import type { WorkspaceMode } from '@/contrib/types'
 import { clearStaleBrowserProfileSearch, sessionRouteOwnerForWindow } from '@/lib/browser-session-url'
-import { $activeSessionId, $selectedStoredSessionId, markSessionRead, requestSessionResume } from '@/store/session'
+import {
+  $activeSessionId,
+  $selectedStoredSessionId,
+  $sessions,
+  lineageAliases,
+  markSessionRead,
+  requestSessionResume
+} from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
 import { noteUserSessionOpen } from '@/store/session-open-intent'
 import { canOpenSessionOwner } from '@/store/session-owner-open'
@@ -30,10 +40,11 @@ import {
   reuseBlankDraftTile,
   setSessionTileWorkspaceScope
 } from '@/store/session-states'
-import { focusSidebarSession } from '@/store/session-states/chat-splits'
+import { focusSidebarSession, sidebarAllowsFocusedTabFallback } from '@/store/session-states/chat-splits'
 import { $sessionListSpansProfiles } from '@/store/shell-policy'
 import { canOpenSessionWindow, openSessionInNewWindow } from '@/store/windows'
 
+import { openInFocusedSessionTab } from './chat/focused-tab-open'
 import { $workspaceIsPage, sessionRoute } from './routes'
 import { noteSessionVisit } from './shell/session-history'
 
@@ -62,7 +73,7 @@ export function mainChatOccupied(activeSessionId: null | string, selectedStoredS
 
 /** Read modifiers the way session rows do — meta OR ctrl for tab, +shift for
  *  window. `base` is what an unmodified select means for the caller: the
- *  sidebar spends main (`in-place`), a palette-style open doesn't (`stack`). */
+ *  ordinary click opens in place, a palette-style open stacks. */
 export function openSessionIntentFromModifiers(
   event?: null | { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean },
   base: OpenSessionIntent = 'in-place'
@@ -108,7 +119,8 @@ export function openSessionFromPicker(
   requestSessionResume(storedSessionId)
 
   const workspaceScope = focusedSessionWorkspaceScope()
-  const resolved = workspaceScope.workspaceMode === 'bots' && intent === 'in-place' ? 'stack' : intent
+  const pickerIntent = workspaceScope.workspaceMode === 'bots' ? 'stack' : 'focused-tab'
+  const resolved = intent === 'in-place' ? pickerIntent : intent
 
   openSession(storedSessionId, navigate, resolved, workspaceScope)
 }
@@ -148,7 +160,7 @@ export function promoteSessionToMain(
 export function openSession(
   storedSessionId: string,
   navigate: OpenSessionNavigate,
-  intent: OpenSessionIntent | 'sidebar' = 'in-place',
+  intent: OpenSessionIntent | 'focused-tab' | 'sidebar' = 'focused-tab',
   workspaceScope: OpenSessionWorkspaceScope = { workspaceMode: 'sessions' }
 ): void {
   if (!storedSessionId) {
@@ -263,19 +275,43 @@ export function openSession(
     return
   }
 
-  // Jump to an existing chat before spending a split. A main hit still has to
-  // route back from a full page: fronting the workspace alone leaves the page showing.
-  const focus = intent === 'sidebar' ? focusSidebarSession : focusOpenSession
-  const focused = focus(storedSessionId, workspaceScope)
+  openInPlace(storedSessionId, navigate, workspaceScope, focusBefore, resolved)
+}
 
-  noteSessionVisit(navigate, storedSessionId, workspaceScope, { before: focusBefore, focused })
+/** Jump to the session already on screen, or replace the focused session tab.
+ * A main hit under a full page still needs to route back to the chat. */
+function openInPlace(
+  storedSessionId: string,
+  navigate: OpenSessionNavigate,
+  workspaceScope: OpenSessionWorkspaceScope,
+  focusBefore: null | string,
+  intent: 'focused-tab' | 'in-place' | 'sidebar'
+): void {
+  // Sidebar gets first refusal: Portal can target the last chat split even
+  // though the sidebar owns pointer focus by the time the click reaches here.
+  const focus = intent === 'sidebar' ? focusSidebarSession : focusOpenSession
+  let destination = focus(storedSessionId, workspaceScope)
+
+  // A Bot scope never claims a main hit, so don't replace a tile with the
+  // chat main already holds. The fallback below fronts that chat.
+  if (
+    !destination &&
+    (intent !== 'in-place' || workspaceScope.workspaceMode === 'bots') &&
+    (intent !== 'sidebar' || sidebarAllowsFocusedTabFallback()) &&
+    !lineageAliases(storedSessionId, $sessions.get()).includes($selectedStoredSessionId.get() ?? '') &&
+    openInFocusedSessionTab(storedSessionId, workspaceScope)
+  ) {
+    destination = 'tile'
+  }
+
+  noteSessionVisit(navigate, storedSessionId, workspaceScope, { before: focusBefore, focused: destination })
 
   navigateToMainSession(
     storedSessionId,
     navigate,
     workspaceScope.ownerRoute,
-    focusedSessionNeedsRoute(focused, $workspaceIsPage.get()),
-    !focused || focused === 'main'
+    focusedSessionNeedsRoute(destination, $workspaceIsPage.get()),
+    !destination || destination === 'main'
   )
 
   // The target may also be the chat MAIN already holds — a Bot Mode roster
@@ -285,7 +321,7 @@ export function openSession(
   // the navigate above changed nothing (the route already points there), so
   // front the pane here — or a zone parked on another bot's tile leaves the
   // click looking dead (#125899).
-  if (!focused) {
+  if (!destination) {
     frontMainIfSelected(storedSessionId)
   }
 }

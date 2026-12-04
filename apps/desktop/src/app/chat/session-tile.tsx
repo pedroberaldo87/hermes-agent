@@ -43,7 +43,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { runtimeTranslations, useI18n } from '@/i18n'
 import type { ChatMessage } from '@/lib/chat-messages'
-import { NEW_SESSION_TITLE, sessionTitle } from '@/lib/chat-runtime'
+import { isBlankSessionRow, NEW_SESSION_TITLE, sessionTitle } from '@/lib/chat-runtime'
 import { createComposerAttachmentScope, draftTitleFor, takeSessionDraft } from '@/store/composer'
 import { $gatewaySwitching } from '@/store/gateway-switch'
 import { $pinnedSessionIds, pinSession, unpinSession } from '@/store/layout'
@@ -1024,6 +1024,13 @@ export function tileTitle(storedSessionId: string): string {
     return runtimeTranslations().sidebar.row.untitledPlaceholder
   }
 
+  // Classic: a blank stub (the owner row a "+" draft gets at creation, #102792)
+  // names nothing, so the tab reads as the new session it is, not as "Untitled
+  // session".
+  if (isBlankSessionRow(stored)) {
+    return explicit || NEW_SESSION_TITLE
+  }
+
   return sessionTitle(stored)
 }
 
@@ -1051,7 +1058,7 @@ function tileWorkspaceScope(storedSessionId: string): Parameters<typeof workspac
 
 /** The tab's CAPTION: a bot chat's owner name over the canonical stored title
  *  (#99152). The menu keeps `tileTitle` — rename/delete show the real row. */
-function tileCaption(storedSessionId: string): string {
+export function tileCaption(storedSessionId: string): string {
   return workspaceOwnerTitle(
     tileTitle(storedSessionId),
     $sessionTiles.get().find(tile => tile.storedSessionId === storedSessionId)
@@ -1405,8 +1412,9 @@ export const watchSessionTiles = paneMirror<SessionTile>({
       return null
     }
 
-    // Classic only swapped in the live draft title when no row existed at all.
-    if (stored && !$portalShell.get()) {
+    // Classic only swapped in the live draft title when no row existed at all
+    // (a blank stub counts as none: it names nothing).
+    if (stored && !$portalShell.get() && !isBlankSessionRow(stored)) {
       return null
     }
 
