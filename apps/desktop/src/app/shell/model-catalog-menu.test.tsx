@@ -16,6 +16,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { DropdownMenu, DropdownMenuContent } from '@/components/ui/dropdown-menu'
 import { registry } from '@/contrib/registry'
+import { modelOptionsQueryKey } from '@/lib/model-options'
 import { modelDisplayParts } from '@/lib/model-status-label'
 import { queryClient } from '@/lib/query-client'
 import { $favoriteModels, favoriteModelKey, toggleFavoriteModel } from '@/store/favorite-models'
@@ -515,6 +516,52 @@ it.each(['click', 'keyboard'])('replaces expired models and favorites with a sig
   }
   expect(select).not.toHaveBeenCalled()
   expect(startManualProviderOAuth).toHaveBeenCalledWith('google-ai-ultra', expect.objectContaining({ profile: 'default' }))
+})
+
+it('lists the profile catalog at once while its own slow fetch is still in flight', async () => {
+  const key = modelOptionsQueryKey('default', 'new-session', 'source-a')
+  const cached = { providers: [{ models: ['gemini-3.1-pro'], name: 'Google', slug: 'google' }] }
+  const fresh = { providers: [{ models: ['gemini-2.5-flash'], name: 'Google', slug: 'google' }] }
+  const unrelated = { providers: [{ models: ['gemini-2.5-pro'], name: 'Google', slug: 'google' }] }
+  const reply = Promise.withResolvers<typeof fresh>()
+  const request = vi.fn((_method: string, _params?: Record<string, unknown>) => reply.promise)
+
+  queryClient.setQueryData(modelOptionsQueryKey('default', 'earlier-session', 'source-a'), cached, { updatedAt: 1 })
+  queryClient.setQueryData(modelOptionsQueryKey('default', 'other-connection', 'source-b'), unrelated, { updatedAt: 2 })
+  queryClient.setQueryData(modelOptionsQueryKey('other-profile', 'other-session', 'source-a'), unrelated, { updatedAt: 3 })
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ModelMenuCloseContext.Provider value={closeMenu}>
+        <DropdownMenu open>
+          <DropdownMenuContent>
+            <ModelCatalogMenu
+              controller={{
+                applyPreset: vi.fn(),
+                current: { effort: '', fast: false, model: '', provider: '' },
+                presetFor: () => ({}),
+                select: vi.fn(),
+                setOptions: vi.fn()
+              }}
+              ownerConnectionId="source-a"
+              request={(method, params) => request(method, params) as Promise<never>}
+              sessionId="new-session"
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </ModelMenuCloseContext.Provider>
+    </QueryClientProvider>
+  )
+
+  expect(request).toHaveBeenCalledWith('model.options', expect.objectContaining({ session_id: 'new-session' }))
+  expect(screen.queryByText(/Gemini 3\.1 Pro/i)).not.toBeNull()
+  expect(screen.queryByText(/Gemini 2\.5 Pro/i)).toBeNull()
+  expect(queryClient.getQueryData(key)).toBeUndefined()
+
+  await act(async () => reply.resolve(fresh))
+  expect(await screen.findByText('Gemini 2.5')).not.toBeNull()
+  expect(screen.queryByText(/Gemini 3\.1 Pro/i)).toBeNull()
+  expect(queryClient.getQueryData(key)).toEqual(fresh)
 })
 
 // Curation is ONE global preference, so it belongs to the catalog rather than

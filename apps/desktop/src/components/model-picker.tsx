@@ -1,4 +1,4 @@
-import type { ModelOptionProvider, ModelPricing, PlanUsage, PlanUsageGauge } from '@hermes/shared'
+import type { ModelOptionProvider, ModelOptionsResult, ModelPricing, PlanUsage, PlanUsageGauge } from '@hermes/shared'
 import {
   formatUsageMultiplier,
   gaugeTitle,
@@ -15,7 +15,7 @@ import {
 } from '@hermes/shared'
 import { fuzzyRank, modelSearchText } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactElement, useMemo, useRef, useState } from 'react'
 
 import { ExpiredProviderLabel, splitExpiredProviders } from '@/components/expired-provider'
@@ -28,6 +28,7 @@ import {
   modelSetupOwner,
   requestModelOptions
 } from '@/lib/model-options'
+import { provisionalCatalog, usageOpen } from '@/lib/model-options-cache'
 import { currentPickerSelection } from '@/lib/model-status-label'
 import { accountResetMs, formatReset, modelResetMs } from '@/lib/provider-limit'
 import { foldIncludes, normalize } from '@/lib/text'
@@ -129,8 +130,10 @@ export function ModelPickerDialog({
   const [slugEntry, setSlugEntry] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
 
-  const modelOptions = useQuery({
+  const queryClient = useQueryClient()
+  const modelOptions = useQuery<ModelOptionsResult>({
     queryKey: modelOptionsQueryKey(profile, sessionId, ownerConnectionId),
+    placeholderData: () => provisionalCatalog(queryClient, open, profile, ownerConnectionId),
     queryFn: catalog => requestModelOptions({ catalog, gateway: gw, profile, request, sessionId }),
     enabled: open
   })
@@ -182,7 +185,7 @@ export function ModelPickerDialog({
   const customModels = useStore($customModels)
   const rows = usePickerUsage(modelOptions.data?.providers, {
     gateway: gw,
-    open,
+    open: usageOpen(open, modelOptions.isPlaceholderData),
     ownerConnectionId,
     profile,
     request,

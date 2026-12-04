@@ -1,6 +1,6 @@
 import type { ModelOptionProvider, ModelOptionsResult } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -15,6 +15,7 @@ import type { HermesGateway } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { Plus, Search, X } from '@/lib/icons'
 import { modelOptionsQueryKey, requestModelOptions } from '@/lib/model-options'
+import { cachedProfileModelOptions } from '@/lib/model-options-cache'
 import { displayModelName, modelDisplayParts } from '@/lib/model-status-label'
 import { foldIncludes, normalize } from '@/lib/text'
 import { confirm } from '@/store/confirm'
@@ -83,8 +84,10 @@ export function ModelVisibilityDialog({
   const collapsedProviders = useStore($collapsedProviders)
   const customModels = useStore($customModels)
 
-  const modelOptions = useQuery({
+  const queryClient = useQueryClient()
+  const modelOptions = useQuery<ModelOptionsResult>({
     queryKey: modelOptionsQueryKey(profile, sessionId, ownerConnectionId),
+    placeholderData: () => (open ? cachedProfileModelOptions(queryClient, profile, ownerConnectionId) : undefined),
     queryFn: (catalog): Promise<ModelOptionsResult> =>
       requestModelOptions({
         catalog,
@@ -105,7 +108,12 @@ export function ModelVisibilityDialog({
     [modelOptions.data, customModels]
   )
 
-  useEffect(() => seedKnownModels(providers), [providers])
+  const { isPlaceholderData } = modelOptions
+  useEffect(() => {
+    if (!isPlaceholderData) {
+      seedKnownModels(providers)
+    }
+  }, [isPlaceholderData, providers])
 
   const visible = effectiveVisibleKeys(stored, providers)
 
