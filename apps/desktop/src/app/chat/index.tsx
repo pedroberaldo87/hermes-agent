@@ -73,7 +73,7 @@ import { useSwitchSendTarget } from './composer/send-target-hint'
 import { useHistoryWindow } from './history-window'
 import { type DroppedFile } from './hooks/use-composer-actions'
 import { useConversationFileDrop } from './hooks/use-conversation-file-drop'
-import { shouldShowIntro } from './intro-visibility'
+import { useShowIntro } from './intro-visibility'
 import { useChatLanding, useClassicIntro, useComposerLanding } from './landing'
 import { ProfileTag } from './profile-tag'
 import { ResumeExhaustedOverlay } from './resume-exhausted-overlay'
@@ -690,13 +690,12 @@ const ChatViewContent = memo(function ChatViewContent({
   // The compact new-session pop-out skips the wordmark/tagline intro — it's a
   // scratch window, not the full-height empty state. The Appearance toggle
   // turns it off everywhere else.
-  const showIntro = shouldShowIntro({
+  const showIntro = useShowIntro({
     activeSessionId,
     auxiliaryWindow: isAuxiliaryWindow(),
     enabled: introSplash,
     freshDraftReady,
     messagesEmpty,
-    primary: isPrimary,
     routedSessionView: isRoutedSessionView,
     selectedSessionId
   })
