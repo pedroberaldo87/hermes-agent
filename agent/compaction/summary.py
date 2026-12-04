@@ -35,6 +35,9 @@ from agent.auxiliary_client import (
 )
 from agent.compaction.anchors import gate_anchor_trailer
 from agent.compaction.host_views import agent_api_mode, agent_base_url, agent_provider
+from agent.compaction._summary_reply import (
+    _TRUNCATED_SUMMARY_MARKER, reply_error, summary_route_identity, takes_flat_retry, unusable_summary,
+)
 from agent.compaction.protocols import live_main_credential
 from agent.compaction.attempt import (
     _bullets, _collect_path_mentions, _collect_paths_from_jsonish, _compact_fallback_turn,
@@ -78,7 +81,6 @@ from agent.compaction.stubs import (
     tool_calls_by_result_index,
     unfinished_outcome,
 )
-from agent.message_sanitization import PROVIDER_ERROR_FINISH_REASONS
 from agent.compaction.transcript_anchors import _PRUNED_SKILL_RELOAD_NOTICE_HEADER
 # Rechecked beside ``self._is_real_user_turn``: an older cached ``assembly``/``cut_plan`` predicate omits it.
 from agent.compaction._scaffolding import is_user_role_scaffolding
@@ -273,10 +275,6 @@ _HYGIENE_PREAGENT_ONLY_COOLDOWN_MARKERS: tuple[str, ...] = (
     "hygiene compression deferred: turn-hold budget expired",
 )
 
-# RuntimeError marker raised when the summarizer's generation stopped on the output-token cap
-# (``finish_reason == "length"``). Keep raise sites and classifier in sync.
-_TRUNCATED_SUMMARY_MARKER = "finish_reason=length"
-
 _SUMMARY_REFUSAL_PREFIX_RE = re.compile(
     r"^\s*(?:(?:sorry|i(?:['’]m| am)\s+sorry|i\s+apologi[sz]e|as\s+an\s+ai)"
     r"\s*[,;:]?\s*(?:but\s+)?)?(?:i|we)\s+"
@@ -373,25 +371,6 @@ def _response_refusal_text(response: Any) -> str:
 def _is_refusal_response(response: Any, content: str) -> bool:
     """Single refusal predicate for both summarizer paths."""
     return bool(_response_refusal_text(response)) or _is_summary_refusal(content)
-
-
-def _unusable_summary(response: Any, content: str) -> str:
-    """Why the summarizer's reply must not become the checkpoint, else ``""``. Each of these takes the same
-    main-model fallback and cooldown as a transport error, instead of silently replacing the compacted turns."""
-    # Some OpenAI-compatible proxies answer HTTP 200 with a blank ``content``, which would be stored as a
-    # prefix-only summary with no body (#11978, #11914).
-    if not content.strip():
-        return "LLM returned empty content"
-    if _is_refusal_response(response, content):
-        return "LLM returned refusal content"
-    reason = _response_finish_reason(response)
-    if reason in PROVIDER_ERROR_FINISH_REASONS:
-        return f"LLM returned invalid response (finish_reason={reason})"
-    # A capped or aborted reply is PARTIAL: it would also feed every later iterative update, compounding the loss.
-    if reason == "length":
-        return (f"summary was truncated ({_TRUNCATED_SUMMARY_MARKER}): generation hit the output "
-                "token cap and the summary is incomplete")
-    return ""
 
 
 def _exc_status_code(exc: Exception) -> Any:
@@ -881,6 +860,7 @@ class SummaryGenerationMixin:
         _reset_consecutive_overload_aborts: Any
         _sample_summary_records: Any
         _serialize_for_summary: Any
+        _summary_flat_route: tuple[str, str, str]
         _serialize_records_for_summary: Any
         _summary_call_llm: Any
         _summary_monotonic: Any
@@ -1194,8 +1174,9 @@ Summary generation was unavailable, so this is a best-effort deterministic fallb
         # Reasoning-field fallback (DeepSeek/Qwen/Kimi put the summary in reasoning_content); capped.
         content = extract_content_or_reasoning(response, max_reasoning_chars=8000)
         where = f"(provider={self.provider or 'auto'} model={self.summary_model or self.model})"
-        if problem := _unusable_summary(response, content):
-            raise RuntimeError(f"Context compression {problem} {where}")
+        if problem := unusable_summary(content, refused=_is_refusal_response(response, content),
+                                       reason=_response_finish_reason(response)):
+            raise reply_error(response, content, f"Context compression {problem} {where}")
         return content
 
     def _user_language_reference(self, messages: list[Message]) -> str:
@@ -1248,6 +1229,12 @@ Summary generation was unavailable, so this is a best-effort deterministic fallb
         messages = self._summary_request(turns_to_summarize, summary_budget, focus_topic, memory_context, has_user_turn)
         try:
             content = self._call_summary_llm(messages, prompt_started_at, data_use_requirement(turns_to_summarize))
+        except Exception as e:  # health: allow BLE001 -- every failure routes to _on_summary_failure or the flat retry
+            if not takes_flat_retry(self, e, messages):
+                return self._on_summary_failure(e, turns_to_summarize, focus_topic, memory_context)
+            return self._generate_summary(turns_to_summarize, focus_topic=focus_topic,
+                                          memory_context=memory_context, bypass_cooldown=bypass_cooldown)
+        try:
             summary = self._finished_summary(content, turns_to_summarize, summary_budget, lost_skills)
             self._validate_summary_user_provenance(summary, has_user_turn)
             # A detached stale attempt must not publish its late summary onto shared compressor state: the fallback
@@ -1268,7 +1255,7 @@ Summary generation was unavailable, so this is a best-effort deterministic fallb
         records = self._serialize_records_for_summary(turns)
         slices: list = []
         searchable = self._session_search_available()
-        _, coverage = self._sample_summary_records(
+        flat, coverage = self._sample_summary_records(
             records, slices, max_chars=self._turns_input_cap(), recovery_hint=searchable,
             max_slices=None if self.tail_mode == "lean" else 2)
         self._record_summary_input_coverage(coverage)
@@ -1278,7 +1265,11 @@ Summary generation was unavailable, so this is a best-effort deterministic fallb
             turns, records, slices, lambda m: self._is_real_user_turn(m) and not is_user_role_scaffolding(m),
             self._render_tool_args_for_summary, recovery_hint=searchable,
         )
-        pointer = TYPED_TURNS_POINTER + ("\n\n" + BEFORE_SUMMARY_RULE if any(map(is_before_summary, turns)) else "")
+        pointer = TYPED_TURNS_POINTER
+        # A route that already refused the typed shape gets the flat transcript from the start (#158684).
+        if summary_route_identity(self) == getattr(self, "_summary_flat_route", None):
+            typed_turns, pointer = [], flat
+        pointer += "\n\n" + BEFORE_SUMMARY_RULE if any(map(is_before_summary, turns)) else ""
         system, source = self._build_summary_prompt(pointer, summary_budget, focus_topic, memory_context, has_user_turn)
         source["content"] += self._summary_language_anchor(turns) if has_user_turn else ""
         return [system, *typed_turns, source]

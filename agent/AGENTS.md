@@ -81,7 +81,8 @@ cache break — keep it the only one. Text that enters a summary goes through
 `compaction/attempt.py::_redact_compaction_text` (summaries persist and re-enter every later prompt).
 A reworded `SUMMARY_PREFIX` prepends the old text to `_HISTORICAL_SUMMARY_PREFIXES`
 (`session_rules/turns.py`), whose entries are never edited. Full detail:
-`apps/docs/content/en/developer-guide/context-compression-and-caching.md`.
+`apps/docs/content/en/developer-guide/context-compression-and-caching.md`. A summary route that refuses the
+role-typed turns gets one flat retry on that route before the main-model fallback (#158684).
 
 ## Model and provider resolution
 
