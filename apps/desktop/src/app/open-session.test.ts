@@ -14,10 +14,14 @@ const openSessionInNewWindow = vi.fn()
 const canOpenSessionWindow = vi.fn(() => true)
 const workspaceIsPageGet = vi.fn(() => false)
 const noteSessionVisit = vi.fn()
+const openInFocusedSessionTab = vi.fn<(storedSessionId: string, scope: unknown) => boolean>()
 const focusedSession = { id: null as null | string }
 
 vi.mock('@/store/session-owner-open', () => ({ canOpenSessionOwner: () => true }))
 vi.mock('@/store/session-focus', () => ({ $focusedStoredSessionId: { get: () => focusedSession.id } }))
+vi.mock('./chat/focused-tab-open', () => ({
+  openInFocusedSessionTab: (storedSessionId: string, scope: unknown) => openInFocusedSessionTab(storedSessionId, scope)
+}))
 vi.mock('./shell/session-history', () => ({ noteSessionVisit: (...args: unknown[]) => noteSessionVisit(...args) }))
 
 vi.mock('@/store/session-states', () => ({
@@ -92,6 +96,7 @@ describe('openSession', () => {
     $selectedStoredSessionId.set(null)
     $sessionResumeRequest.set(null)
     noteSessionVisit.mockReset()
+    openInFocusedSessionTab.mockReset().mockReturnValue(false)
     focusedSession.id = null
   })
 
@@ -140,6 +145,26 @@ describe('openSession', () => {
       before: null,
       focused: null
     })
+  })
+
+  it('in-place replaces the focused session tab and records exactly one visit without routing main', () => {
+    focusOpenSession.mockReturnValue(null)
+    focusedSession.id = 's0'
+    openInFocusedSessionTab.mockImplementation(() => {
+      focusedSession.id = 's1'
+
+      return true
+    })
+
+    openSession('s1', navigate)
+
+    expect(openInFocusedSessionTab).toHaveBeenCalledWith('s1', { workspaceMode: 'sessions' })
+    expect(noteSessionVisit).toHaveBeenCalledExactlyOnceWith(navigate, 's1', { workspaceMode: 'sessions' }, {
+      before: 's0',
+      focused: 'tile'
+    })
+    expect(navigate).not.toHaveBeenCalled()
+    expect(frontMainIfSelected).not.toHaveBeenCalled()
   })
 
   it('in-place fronts main when a Bot-scoped open targets the chat main already holds', () => {
