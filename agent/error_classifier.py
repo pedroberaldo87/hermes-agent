@@ -62,6 +62,7 @@ class FailoverReason(enum.Enum):
     role_alternation = "role_alternation"  # Strict chat template rejected adjacent same-role messages — merge them for this destination and retry
     invalid_encrypted_content = "invalid_encrypted_content"  # Responses replay blob rejected — strip replay state and retry
     multimodal_tool_content_unsupported = "multimodal_tool_content_unsupported"  # Provider rejected list-type content in tool messages (e.g. Xiaomi MiMo) — downgrade to text and retry
+    tool_turns_unsupported = "tool_turns_unsupported"  # Endpoint takes no tool turns at all (summarizer lanes) — flatten the transcript and retry
     reasoning_mandatory = "reasoning_mandatory"  # Route rejects reasoning: {enabled: false} — send the disable no more on this route and retry
     reasoning_configuration = "reasoning_configuration"  # Workspace refused the effort; requires a configuration change
 
@@ -293,6 +294,8 @@ _MULTIMODAL_TOOL_CONTENT_PATTERNS = (
     "tool_call.content must be string", "tool.content.str", "input should be a valid string",
     "chatcompletionrequesttoolmessagecontent",
 )
+_TOOL_TURNS_UNSUPPORTED_PATTERNS = ("tool calls and tool messages are not supported", "tool calls are not supported", "tool messages are not supported",
+                                    "does not support tool calls", "does not support tool messages", "'tool' role is not supported", "`tool` role is not supported")
 
 # Local-inference memory/resource-ceiling rejections (oMLX/MLX memory guard,
 # llama.cpp/vLLM OOM, Metal/CUDA allocation ceilings). The server aborts on a
@@ -639,7 +642,7 @@ _V_CONTEXT_OVERFLOW = _v(_R.context_overflow, should_compress=True)
 _V_PAYLOAD_TOO_LARGE = _v(_R.payload_too_large, should_compress=True)
 _V_OVERLOADED, _V_SERVER_ERROR, _V_TIMEOUT, _V_UNKNOWN = map(_v, (_R.overloaded, _R.server_error, _R.timeout, _R.unknown))
 _V_IMAGE_TOO_LARGE, _V_IMAGE_CORRUPT = _v(_R.image_too_large), _v(_R.image_corrupt)
-_V_MULTIMODAL, _V_INVALID_ENCRYPTED = _v(_R.multimodal_tool_content_unsupported), _v(_R.invalid_encrypted_content)
+_V_MULTIMODAL, _V_INVALID_ENCRYPTED, _V_TOOL_TURNS_UNSUPPORTED = _v(_R.multimodal_tool_content_unsupported), _v(_R.invalid_encrypted_content), _v(_R.tool_turns_unsupported, **_ABORT_FALLBACK)
 _V_REASONING_MANDATORY = _v(_R.reasoning_mandatory, should_compress=False, should_fallback=False)
 _V_REASONING_CONFIGURATION = _v(_R.reasoning_configuration, retryable=False, should_fallback=False)
 # Same recovery hints as format_error: consumers without a merge-and-retry step (the main loop
@@ -791,10 +794,7 @@ def _first_match(error_msg: str, rules: Sequence[tuple[Sequence[str], Any]]) -> 
 
 # Image/tool-content 400s, ordered: multimodal recovery ≠ image shrink; corrupt
 # bytes need strip not shrink; image-shrink is cheaper than context compression.
-_IMAGE_TOOL_RULES = (
-    (_MULTIMODAL_TOOL_CONTENT_PATTERNS, _V_MULTIMODAL), (_IMAGE_CORRUPT_PATTERNS, _V_IMAGE_CORRUPT),
-    (_IMAGE_TOO_LARGE_PATTERNS, _V_IMAGE_TOO_LARGE),
-)
+_IMAGE_TOOL_RULES = ((_MULTIMODAL_TOOL_CONTENT_PATTERNS, _V_MULTIMODAL), (_IMAGE_CORRUPT_PATTERNS, _V_IMAGE_CORRUPT), (_IMAGE_TOO_LARGE_PATTERNS, _V_IMAGE_TOO_LARGE), (_TOOL_TURNS_UNSUPPORTED_PATTERNS, _V_TOOL_TURNS_UNSUPPORTED))
 
 # Overflow signals arriving as 5xx (llama.cpp reports overflow as 500; busy /
 # model-load OOM as 503). Empty-response advisories must not enter compression.
