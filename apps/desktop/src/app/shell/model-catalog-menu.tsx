@@ -9,7 +9,7 @@ import {
   usageChip
 } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createContext,
   Fragment,
@@ -49,6 +49,7 @@ import { contextBudgetLabel } from '@/lib/context-variant'
 import { triggerHaptic } from '@/lib/haptics'
 import { isSubmitEnter } from '@/lib/ime'
 import { catalogProviderMatches, modelOptionsQueryKey, requestModelOptions } from '@/lib/model-options'
+import { cachedProfileModelOptions } from '@/lib/model-options-cache'
 import { displayModelName, modelDisplayParts } from '@/lib/model-status-label'
 import { accountResetMs, formatReset, modelResetMs } from '@/lib/provider-limit'
 import { reasoningEffortLabel } from '@/lib/reasoning-effort'
@@ -269,6 +270,31 @@ function useDownloadRows(owner: LocalModelsOwner, localModelsEnabled: boolean) {
   )
 }
 
+function useModelCatalogQuery({
+  gateway,
+  ownerConnectionId,
+  profile,
+  request,
+  sessionId
+}: Pick<ModelCatalogMenuProps, 'gateway' | 'ownerConnectionId' | 'profile' | 'request' | 'sessionId'>) {
+  const queryClient = useQueryClient()
+  const modelOptions = useQuery({
+    queryKey: modelOptionsQueryKey(profile, sessionId, ownerConnectionId),
+    placeholderData: () => cachedProfileModelOptions(queryClient, profile, ownerConnectionId),
+    // Gateway-first even with no session: a connected (possibly remote)
+    // gateway owns the model catalog, including virtual providers the local
+    // REST fallback can't know about (#53817).
+    queryFn: (): Promise<ModelOptionsResult> => requestModelOptions({ gateway, profile, request, sessionId }),
+    refetchOnMount: query => nousRefetchOnMount(query.state.data),
+    refetchInterval: query => nousPricingPoll(query.state.data, query.state.dataUpdateCount)
+  })
+
+  // The open event samples the resolved provider count, not the temporary catalog.
+  const hasResolvedCatalog = !modelOptions.isPlaceholderData && Boolean(modelOptions.data?.providers)
+
+  return { hasResolvedCatalog, modelOptions }
+}
+
 /**
  * THE model catalog menu: searchable, provider-grouped, `-fast` families
  * collapsed to one row, per-row hover submenu for thinking/effort/fast, full
@@ -360,15 +386,7 @@ export function ModelCatalogMenu({
   const visibleModels = useStore($visibleModels)
   const customModels = useStore($customModels)
 
-  const modelOptions = useQuery({
-    queryKey: modelOptionsQueryKey(profile, sessionId, ownerConnectionId),
-    // Gateway-first even with no session: a connected (possibly remote)
-    // gateway owns the model catalog, including virtual providers the local
-    // REST fallback can't know about (#53817).
-    queryFn: (): Promise<ModelOptionsResult> => requestModelOptions({ gateway, profile, request, sessionId }),
-    refetchOnMount: query => nousRefetchOnMount(query.state.data),
-    refetchInterval: query => nousPricingPoll(query.state.data, query.state.dataUpdateCount)
-  })
+  const { hasResolvedCatalog, modelOptions } = useModelCatalogQuery({ gateway, ownerConnectionId, profile, request, sessionId })
 
   const loading = modelOptions.isPending && !modelOptions.data
 
@@ -410,7 +428,12 @@ export function ModelCatalogMenu({
   )
 
   const pickerProviders = usePickerProviders({ customModels, localModelsShown, providers })
-  const { changeFilterState, filterState, pickerCopy, pickerOpenId, searchRef, trackSelection } = useModelPickerFilterState(portal, search, pickerProviders.length, Boolean(providers))
+  const { changeFilterState, filterState, pickerCopy, pickerOpenId, searchRef, trackSelection } = useModelPickerFilterState(
+    portal,
+    search,
+    pickerProviders.length,
+    hasResolvedCatalog
+  )
 
   const current = controller.current
 

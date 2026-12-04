@@ -3,6 +3,10 @@ import type { ModelCapabilities, ModelOptionProvider, ModelOptionsResult } from 
 import { getGlobalModelOptions, type HermesGateway } from '@/hermes'
 import { queryClient } from '@/lib/query-client'
 
+import { hasSelectableModels, modelOptionsQueryKey } from './model-options-cache'
+
+export { cachedProfileModelOptions, modelOptionsQueryKey } from './model-options-cache'
+
 type CatalogProviderIdentity = Partial<Pick<ModelOptionProvider, 'aliases' | 'name'>> &
   Pick<ModelOptionProvider, 'slug'>
 
@@ -154,21 +158,6 @@ export interface ModelOptionsRequest {
   profile?: null | string
   refresh?: boolean
   sessionId?: null | string
-}
-
-export function modelOptionsQueryKey(
-  profile: null | string | undefined,
-  sessionId?: null | string,
-  ownerConnectionId?: null | string
-) {
-  const profileKey = (profile ?? '').trim() || 'default'
-  const ownerKey = (ownerConnectionId ?? '').trim()
-
-  return ['model-options', profileKey, sessionId || 'global', ...(ownerKey ? ['owner', ownerKey] : [])] as const
-}
-
-function hasSelectableModels(options: ModelOptionsResult | null | undefined): boolean {
-  return options?.providers?.some(provider => (provider.models?.length ?? 0) > 0) ?? false
 }
 
 function restModelOptions(

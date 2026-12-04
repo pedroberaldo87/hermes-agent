@@ -1,11 +1,18 @@
-import { QueryClient } from '@tanstack/react-query'
+// @vitest-environment jsdom
+
+import type { ModelOptionsResult } from '@hermes/shared'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { useChatBarState } from '@/app/chat/use-chat-bar-state'
 import { getGlobalModelOptions } from '@/hermes'
 import { queryClient } from '@/lib/query-client'
 
 import {
   cachedDeclaredEffortLevels,
+  cachedProfileModelOptions,
   catalogProviderMatches,
   customDefaultSupersedesPick,
   moaPickRemoved,
@@ -190,6 +197,142 @@ describe('requestModelOptions', () => {
 
     await expect(requestModelOptions({ profile: 'berry', request, sessionId: 'tile-1' })).resolves.toBe(ownerPayload)
     expect(getGlobalModelOptions).not.toHaveBeenCalled()
+  })
+})
+
+describe('cachedProfileModelOptions', () => {
+  const row = (slug: string, models: string[], isCurrent = false) => ({ is_current: isCurrent, models, name: slug, slug })
+
+  it('seeds a cold session from the newest catalog of the same profile, without its session pick', () => {
+    const client = new QueryClient()
+    vi.useFakeTimers()
+
+    try {
+      vi.setSystemTime(1_000)
+      client.setQueryData(modelOptionsQueryKey('default', 'old'), { providers: [row('openai', ['gpt-old'])] })
+      vi.setSystemTime(2_000)
+      client.setQueryData(modelOptionsQueryKey('default', 'recent'), {
+        model: 'gpt-new',
+        provider: 'openai',
+        providers: [row('openai', ['gpt-new'], true)]
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+
+    expect(cachedProfileModelOptions(client, 'default')).toEqual({
+      providers: [{ models: ['gpt-new'], name: 'openai', slug: 'openai' }]
+    })
+  })
+
+  it('does not seed a cold session from provider shells with no selectable models', () => {
+    const client = new QueryClient()
+    client.setQueryData(modelOptionsQueryKey('default', 'earlier-session'), {
+      providers: [row('openai', [])]
+    })
+
+    expect(cachedProfileModelOptions(client, 'default')).toBeUndefined()
+  })
+
+  it('never borrows another profile or registry connection catalog', () => {
+    const client = new QueryClient()
+
+    client.setQueryData(modelOptionsQueryKey('compass', 'session-1'), { providers: [row('a', ['a/model'])] })
+    client.setQueryData(modelOptionsQueryKey('default', 'session-1', 'source-b'), { providers: [row('b', ['b/m'])] })
+
+    expect(cachedProfileModelOptions(client, 'default')).toBeUndefined()
+    expect(cachedProfileModelOptions(client, 'default', 'source-a')).toBeUndefined()
+    expect(cachedProfileModelOptions(client, 'default', 'source-b')?.providers[0]?.slug).toBe('b')
+  })
+})
+
+describe('the chat bar on a cold session', () => {
+  const currentKey = modelOptionsQueryKey('research', 'new-session', 'source-a')
+  const catalog = (...models: string[]): ModelOptionsResult => ({
+    providers: [{ models, name: 'Sample', slug: 'sample' }]
+  })
+
+  function renderChatBar(
+    client: QueryClient,
+    request: (method: string, params?: Record<string, unknown>) => Promise<ModelOptionsResult>
+  ) {
+    return renderHook(
+      () =>
+        useChatBarState({
+          activeGatewayProfile: 'default',
+          activeSessionId: 'new-session',
+          contextSuggestions: [],
+          currentModel: '',
+          currentProvider: '',
+          gateway: null,
+          gatewayOpen: true,
+          modelOptionsOwnerConnectionId: 'source-a',
+          modelOptionsProfile: 'research',
+          requestModelOptionsForOwner: <T>(method: string, params?: Record<string, unknown>) =>
+            request(method, params) as Promise<T>
+        }),
+      { wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children) }
+    )
+  }
+
+  it('shows the newest eligible catalog without the old pick until the owner replies', async () => {
+    const client = new QueryClient()
+    const reply = Promise.withResolvers<ModelOptionsResult>()
+    const request = vi.fn(() => reply.promise)
+
+    client.setQueryData(modelOptionsQueryKey('research', 'earlier', 'source-a'), catalog('earlier-option'), {
+      updatedAt: 1_000
+    })
+    client.setQueryData(
+      modelOptionsQueryKey('research', 'latest', 'source-a'),
+      {
+        model: 'old-pick',
+        provider: 'second',
+        providers: [
+          { models: ['latest-option'], name: 'First', slug: 'first' },
+          { is_current: true, models: ['second-option'], name: 'Second', slug: 'second' }
+        ]
+      },
+      { updatedAt: 2_000 }
+    )
+    client.setQueryData(modelOptionsQueryKey('research', 'shell', 'source-a'), catalog(), { updatedAt: 3_000 })
+    client.setQueryData(modelOptionsQueryKey('research', 'foreign-owner', 'source-b'), catalog('wrong-owner'), {
+      updatedAt: 4_000
+    })
+    client.setQueryData(modelOptionsQueryKey('default', 'foreign-profile', 'source-a'), catalog('wrong-profile'), {
+      updatedAt: 5_000
+    })
+
+    const { result } = renderChatBar(client, request)
+
+    expect(result.current.model.quickModels?.map(option => option.model)).toEqual(['latest-option', 'second-option'])
+    expect(result.current.model).toMatchObject({ model: '', provider: '' })
+    expect(client.getQueryData(currentKey)).toBeUndefined()
+    expect(request).toHaveBeenCalledExactlyOnceWith('model.options', { explicit_only: true, session_id: 'new-session' })
+
+    const fresh = { ...catalog('fresh-option'), model: 'fresh-option', provider: 'sample' }
+    await act(async () => reply.resolve(fresh))
+
+    await waitFor(() => expect(result.current.model.quickModels?.map(option => option.model)).toEqual(['fresh-option']))
+    expect(client.getQueryData(currentKey)).toEqual(fresh)
+  })
+
+  it.each(['empty', 'out of scope'])('waits for the owner when the cache is %s', async state => {
+    const client = new QueryClient()
+    const reply = Promise.withResolvers<ModelOptionsResult>()
+
+    if (state === 'out of scope') {
+      client.setQueryData(modelOptionsQueryKey('research', 'earlier', 'source-b'), catalog('wrong-owner'))
+      client.setQueryData(modelOptionsQueryKey('default', 'earlier', 'source-a'), catalog('wrong-profile'))
+    }
+
+    const { result } = renderChatBar(client, () => reply.promise)
+
+    expect(result.current.model.quickModels).toEqual([])
+    expect(client.getQueryData(currentKey)).toBeUndefined()
+
+    await act(async () => reply.resolve(catalog('fresh-option')))
+    await waitFor(() => expect(result.current.model.quickModels?.map(option => option.model)).toEqual(['fresh-option']))
   })
 })
 
