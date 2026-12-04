@@ -9,7 +9,7 @@ import {
   usageChip
 } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createContext,
   Fragment,
@@ -57,6 +57,7 @@ import {
   persistentReasoningOffered,
   requestModelOptions
 } from '@/lib/model-options'
+import { cachedProfileModelOptions, isCatalogResolved } from '@/lib/model-options-cache'
 import { displayModelName, modelDisplayParts } from '@/lib/model-status-label'
 import { accountResetMs, formatReset, modelResetMs } from '@/lib/provider-limit'
 import { reasoningEffortLabel } from '@/lib/reasoning-effort'
@@ -81,7 +82,6 @@ import {
   familyModelIds,
   type ModelFamily,
   modelVisibilityKey,
-  seedKnownModels,
   setModelVisibilityOpen
 } from '@/store/model-visibility'
 import { startManualProviderOAuth } from '@/store/onboarding'
@@ -90,6 +90,7 @@ import { $defaultReasoningEffort } from '@/store/session'
 import { usePortalShell } from '@/store/shell-variant'
 import type { LocalModelLoadProgress, LocalRuntimeJob } from '@/types/hermes'
 
+import { useSeedResolvedModels } from './model-catalog-menu/use-seed-resolved-models'
 import {
   type DaybreakControl,
   type FastControl,
@@ -371,8 +372,10 @@ export function ModelCatalogMenu({
   const visibleModels = useStore($visibleModels)
   const customModels = useStore($customModels)
 
-  const modelOptions = useQuery({
+  const queryClient = useQueryClient()
+  const modelOptions = useQuery<ModelOptionsResult>({
     queryKey: modelOptionsQueryKey(profile, sessionId, ownerConnectionId),
+    placeholderData: () => cachedProfileModelOptions(queryClient, profile, ownerConnectionId),
     // Gateway-first even with no session: a connected (possibly remote)
     // gateway owns the model catalog, including virtual providers the local
     // REST fallback can't know about (#53817).
@@ -412,11 +415,22 @@ export function ModelCatalogMenu({
 
   const error = queryErrorMessage(modelOptions.error)
 
-  const providers = usePickerUsage(modelOptions.data?.providers, { gateway, ownerConnectionId, profile, request, sessionId })
+  const { isPlaceholderData } = modelOptions
+  const providers = usePickerUsage(modelOptions.data?.providers, {
+    gateway,
+    open: !isPlaceholderData,
+    ownerConnectionId,
+    profile,
+    request,
+    sessionId
+  })
 
   // MoA presets arrive as the virtual `moa` provider row and list like any other provider.
   const pickerProviders = usePickerProviders({ customModels, includeMoa, localModelsShown, providers })
-  const { changeFilterState, filterState, pickerCopy, pickerOpenId, searchRef, trackSelection } = useModelPickerFilterState(portal, search, pickerProviders.length, Boolean(providers))
+  const hasResolvedCatalog = isCatalogResolved(isPlaceholderData, providers)
+  const { changeFilterState, filterState, pickerCopy, pickerOpenId, searchRef, trackSelection } = useModelPickerFilterState(
+    portal, search, pickerProviders.length, hasResolvedCatalog
+  )
 
   const current = controller.current
 
@@ -433,7 +447,7 @@ export function ModelCatalogMenu({
   // Resolve visibility HERE, against the catalog we actually fetched: an empty
   // provider list would otherwise resolve to an empty key set that reads as
   // "user hid everything" and blanks the menu on first open.
-  useEffect(() => seedKnownModels(pickerProviders), [pickerProviders])
+  useSeedResolvedModels(hasResolvedCatalog, pickerProviders)
 
   const shownKeys = useMemo(
     () => effectiveVisibleKeys(visibleModels, pickerProviders),
