@@ -80,7 +80,6 @@ import { togglePortalStatusBarOpen } from '@/store/portal-status-bar'
 import { toggleBrowserTab } from '@/store/preview'
 import {
   $activeGatewayProfile,
-  $newChatProfile,
   cycleProfile,
   requestProfileCreate,
   switchProfileToSlot,
@@ -432,11 +431,10 @@ export function useKeybinds(deps: KeybindRuntimeDeps): void {
       // picker-only mount, or a row still loading its roster falls through to the plain fresh draft
       // below — the chord is never swallowed by a sidebar that cannot service it.
       if (requestSimplifiedNewSession()) { return }
-      // Match the sidebar New Session button. A plain keyboard new chat should
-      // target the current live profile, not a stale per-profile quick-create
-      // selection from a prior action.
+      // Match the sidebar New Session button: a generic session. The door
+      // (startFreshSession → useNewSessionDoors) drops any owner a prior
+      // action pinned, a previous bot's route included.
       setWorkspaceScope('sessions')
-      $newChatProfile.set(null)
       deps.startFreshSession()
       window.dispatchEvent(new CustomEvent('hermes:new-session-shortcut'))
     },
