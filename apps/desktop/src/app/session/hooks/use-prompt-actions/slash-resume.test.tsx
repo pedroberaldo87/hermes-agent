@@ -183,7 +183,11 @@ describe('/resume with a name or an id', () => {
     if (open) {
       expect($layoutTree.get()).toMatchObject({ active: 'session-tile:saved-alpha' })
     } else {
-      expect(navigate).toHaveBeenCalledWith(expect.stringContaining('saved-alpha'))
+      // Local divergence: a closed chat takes the focused tab's slot instead of routing main to it.
+      expect($sessionTiles.get()).toMatchObject([
+        { anchor: 'session-tile:bot-chat', ownerRoute: owner, storedSessionId: 'saved-alpha', workspaceMode: 'sessions' }
+      ])
+      expect(navigate).not.toHaveBeenCalledWith(expect.stringContaining('saved-alpha'))
     }
   })
 })

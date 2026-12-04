@@ -1,5 +1,5 @@
 import { findGroupOfPane } from '@/components/pane-shell/tree/model'
-import { $layoutTree, isPaneVisible } from '@/components/pane-shell/tree/store'
+import { $activeTreeGroup, $layoutTree, focusedSessionTabAnchor, isPaneVisible } from '@/components/pane-shell/tree/store'
 
 import { sessionNeedsInput } from '../session-card-wait'
 import { $focusedTreePaneId, TILE_PANE_PREFIX } from '../session-focus'
@@ -62,6 +62,15 @@ export function rememberSessionTileStack(active: string) {
   })
 
   saveTiles(orderTilesByTree(tree, stacked) ?? stacked)
+}
+
+/** If the sidebar took focus, a split miss must not replace a tab in main's stack.
+ * Keyboard tab targeting can still return that stack as a fallback. */
+export function sidebarAllowsFocusedTabFallback(): boolean {
+  const tree = $layoutTree.get()
+  const anchor = focusedSessionTabAnchor()
+
+  return Boolean($portalShell.get() && tree && anchor && findGroupOfPane(tree, anchor)?.id === $activeTreeGroup.get())
 }
 
 /** The sidebar owns pointer focus by click time; the remembered chat, not the
