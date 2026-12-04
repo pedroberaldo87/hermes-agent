@@ -1,6 +1,7 @@
 """``ProfileIdentityRepository`` on SQLite: the profile rekey and purge of the bound ``state.db``, each one write
 transaction; a facet whose lazily created table or column the store lacks is skipped and counted ``None``. The
-rekey also moves the API binding and local policy receipts in ``state_meta``."""
+rekey also moves the API binding and local policy receipts in ``state_meta`` and the receiving-bot
+pin (``transport_profile``) on sessions and routing entries."""
 
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from persistence.housekeeping.profile_identity import (
 )
 
 from .._backend import SQLiteStore, register_repository, translated
+from .._schema_ddl import _sql_json_extract
 from ..conversation._store.core import _CONTENT_JSON_PREFIX
 from ..conversation._store.local import API_BINDING_PREFIX, POLICY_PREFIX
 from ..gateway._local_lineage import _receipt
@@ -51,9 +53,7 @@ def _moved_key(key: object, old: str, new: str) -> Optional[str]:
 
 
 def _rekey_entry(entry: dict, old: str, new: str) -> bool:
-    """Move one serialized ``SessionEntry`` (a routing row, a session receipt) from profile *old*
-    to *new*: its ``agent:<old>:`` session-key namespace and its ``origin.profile``. True when
-    either changed."""
+    """Move a serialized entry's key namespace, origin profile and receiving bot. True when changed."""
     changed = False
     if (session_key := _moved_key(entry.get("session_key"), old, new)) is not None:
         entry["session_key"] = session_key
@@ -62,7 +62,37 @@ def _rekey_entry(entry: dict, old: str, new: str) -> bool:
     if isinstance(origin, dict) and origin.get("profile") == old:
         origin["profile"] = new
         changed = True
+    if entry.get("transport_profile") == old:
+        entry["transport_profile"] = new
+        changed = True
     return changed
+
+
+def _rekey_routing(conn, old: str, new: str, old_ns: str, new_ns: str) -> tuple[int, int]:
+    """Move owned keys and repin routes that this bot received, counting each facet separately."""
+    pin = _sql_json_extract("entry_json", "$.transport_profile")
+    rows = conn.execute(
+        "SELECT rowid, session_key, entry_json FROM gateway_routing "
+        f"WHERE substr(session_key, 1, ?) = ? OR {pin} = ?", (len(old_ns), old_ns, old)).fetchall()
+    moved = repinned = 0
+    for rowid, key, raw in rows:
+        owns_key = key.startswith(old_ns)
+        new_key = new_ns + key[len(old_ns):] if owns_key else key
+        payload = _receipt(raw)
+        changes_pin = payload is not None and payload.get("transport_profile") == old
+        if not (owns_key or changes_pin):
+            continue
+        if payload is not None:
+            if owns_key:
+                _rekey_entry(payload, old, new)
+            else:
+                payload["transport_profile"] = new
+            raw = json.dumps(payload, ensure_ascii=False)
+        conn.execute("UPDATE gateway_routing SET session_key = ?, entry_json = ? WHERE rowid = ?",
+                     (new_key, raw, rowid))
+        moved += owns_key
+        repinned += changes_pin
+    return moved, repinned
 
 
 def _rebind_config_reference(payload: dict, homes: tuple[str, str]) -> bool:
@@ -86,9 +116,10 @@ def _rekey_session_receipts(conn, prefix: str, old: str, new: str, homes: Option
     changed.
 
     Every receipt stores the route it was minted on, as its top-level ``route`` and in its
-    ``entry``. Only the ``agent:<old>:`` namespace and ``origin.profile`` move. ``profile_id``
-    stays as stored: it is the home that minted the receipt, and a local session id hashes it. With
-    *homes* (the renamed profile's own store), a credential reference of the departed home moves too.
+    ``entry``. The ``agent:<old>:`` namespace, ``origin.profile`` and ``transport_profile`` move.
+    ``profile_id`` stays as stored: it is the home that minted the receipt, and a local session id
+    hashes it. With *homes* (the renamed profile's own store), the departed home's credential
+    reference moves too.
     """
     rewritten = 0
     rows = conn.execute("SELECT key, value FROM state_meta WHERE key GLOB ?", (prefix + "*",)).fetchall()
@@ -233,6 +264,8 @@ class SQLiteProfileIdentityRepository:
 
             counts["sessions_profile_name"] = conn.execute(
                 "UPDATE sessions SET profile_name = ? WHERE profile_name = ?", (new, old)).rowcount
+            counts["sessions_transport_profile"] = conn.execute(
+                "UPDATE sessions SET transport_profile = ? WHERE transport_profile = ?", (new, old)).rowcount
             counts["gateway_heartbeats_profile"] = conn.execute(
                 "UPDATE gateway_heartbeats SET profile = ? WHERE profile = ?", (new, old)).rowcount
             counts["sessions_session_key"] = conn.execute(
@@ -275,24 +308,8 @@ class SQLiteProfileIdentityRepository:
                     "WHERE substr(session_key, 1, ?) = ?",
                     (new_ns, ns_len + 1, ns_len, old_ns)).rowcount
 
-            routing = conn.execute(
-                "SELECT rowid, session_key, entry_json FROM gateway_routing "
-                "WHERE substr(session_key, 1, ?) = ?", (ns_len, old_ns)).fetchall()
-            for rowid, session_key, entry_json in routing:
-                new_session_key = new_ns + session_key[ns_len:]
-                new_json = entry_json
-                if entry_json:
-                    try:
-                        payload = json.loads(entry_json)
-                    except (ValueError, TypeError):
-                        payload = None
-                    if isinstance(payload, dict):
-                        _rekey_entry(payload, old, new)
-                        new_json = json.dumps(payload, ensure_ascii=False)
-                conn.execute(
-                    "UPDATE gateway_routing SET session_key = ?, entry_json = ? WHERE rowid = ?",
-                    (new_session_key, new_json, rowid))
-            counts["gateway_routing"] = len(routing)
+            counts["gateway_routing"], counts["gateway_routing_transport_profile"] = _rekey_routing(
+                conn, old, new, old_ns, new_ns)
             counts["api_binding_receipts"] = _rekey_session_receipts(conn, API_BINDING_PREFIX, old, new)
             home = self._store.scope.profile_dir
             homes = (str(home.with_name(old)), str(home)) if home.name == new else None

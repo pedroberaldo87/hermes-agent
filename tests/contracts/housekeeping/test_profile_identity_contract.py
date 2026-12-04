@@ -329,6 +329,38 @@ def test_profile_identity_is_scope_isolated(backend, scope_a, scope_b):
     assert store_b.profile_identity.purge_profile(OLD).telegram_dm_topic_bindings == 1
 
 
+def test_rekey_repins_the_receiving_bot_in_every_namespace(backend, scope_a):
+    """The receiving bot follows a rename even for a chat routed to another profile."""
+    store = backend.open(scope_a)
+    chats = {"own": (OLD, OLD), "routed": ("satellite", OLD), "other": ("satellite", BYSTANDER)}
+    for sid, (runtime, bot) in chats.items():
+        key = profile_namespace(runtime) + f"{NS}:{sid}"
+        origin = {"platform": NS, "chat_id": sid, "profile": runtime}
+        store.sessions.create(NewSession(session_id=SessionId(sid), source=NS, session_key=key,
+                                         profile_name=runtime, origin=origin, transport_profile=bot))
+        store.routing.upsert_routing_entry(key, json.dumps({"session_key": key, "session_id": sid,
+                                                           "transport_profile": bot, "origin": origin}),
+                                           routing_scope=NS)
+    before = store.routing.load_routing_entries(routing_scope=NS)
+    facts = store.profile_identity.rekey_profile(OLD, NEW).as_dict()
+    after = store.routing.load_routing_entries(routing_scope=NS)
+    routes = {json.loads(text)["session_id"]: (key, json.loads(text)["transport_profile"])
+              for key, text in after.items()}
+    other_key = profile_namespace("satellite") + f"{NS}:other"
+    assert routes == {
+        "own": (profile_namespace(NEW) + f"{NS}:own", NEW),
+        "routed": (profile_namespace("satellite") + f"{NS}:routed", NEW),
+        "other": (other_key, BYSTANDER),
+    }
+    assert after[other_key] == before[other_key]
+    assert {sid: store.sessions.get(SessionId(sid)).transport_profile for sid in chats} == {
+        "own": NEW, "routed": NEW, "other": BYSTANDER,
+    }
+    assert {key: facts.get(key) for key in ("sessions_transport_profile", "gateway_routing", "gateway_routing_transport_profile")} == {
+        "sessions_transport_profile": 2, "gateway_routing": 1, "gateway_routing_transport_profile": 2,
+    }
+
+
 def test_rehome_paths_rewrites_saved_media_paths_once_and_leaves_the_rest(backend, scope_a):
     """A profile copied to another home: its messages' paths under the old home move to the new one."""
     from persistence.conversation.messages import NewMessage
