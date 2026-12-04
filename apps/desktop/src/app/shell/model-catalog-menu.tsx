@@ -9,7 +9,6 @@ import {
   usageChip
 } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
-import { useQuery } from '@tanstack/react-query'
 import {
   createContext,
   Fragment,
@@ -45,7 +44,7 @@ import {
 import { HighlightMatches } from '@/components/ui/highlight-matches'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tip, TipHintLabel } from '@/components/ui/tooltip'
-import { hasPersistentUsage, useAccountUsageCatchUp, usePickerUsage } from '@/components/use-picker-usage'
+import { hasPersistentUsage, useAccountUsageCatchUp } from '@/components/use-picker-usage'
 import type { HermesGateway } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { contextBudgetLabel } from '@/lib/context-variant'
@@ -83,7 +82,6 @@ import {
   familyModelIds,
   type ModelFamily,
   modelVisibilityKey,
-  seedKnownModels,
   setModelVisibilityOpen
 } from '@/store/model-visibility'
 import { startManualProviderOAuth } from '@/store/onboarding'
@@ -92,6 +90,8 @@ import { $defaultReasoningEffort } from '@/store/session'
 import { usePortalShell } from '@/store/shell-variant'
 import type { LocalModelLoadProgress, LocalRuntimeJob } from '@/types/hermes'
 
+import { useCatalogUsage, useProfileModelsQuery } from './model-catalog-menu/use-profile-catalog'
+import { useSeedResolvedModels } from './model-catalog-menu/use-seed-resolved-models'
 import {
   type DaybreakControl,
   type FastControl,
@@ -387,7 +387,7 @@ export function ModelCatalogMenu({
   const visibleModels = useStore($visibleModels)
   const customModels = useStore($customModels)
 
-  const modelOptions = useQuery({
+  const modelOptions = useProfileModelsQuery(profile, ownerConnectionId, {
     queryKey: modelOptionsQueryKey(profile, sessionId, ownerConnectionId),
     // Gateway-first even with no session: a connected (possibly remote)
     // gateway owns the model catalog, including virtual providers the local
@@ -430,7 +430,7 @@ export function ModelCatalogMenu({
 
   const error = queryErrorMessage(modelOptions.error)
 
-  const providers = usePickerUsage(modelOptions.data?.providers, { gateway, ownerConnectionId, profile, request, sessionId })
+  const providers = useCatalogUsage(modelOptions, { gateway, ownerConnectionId, profile, request, sessionId })
 
   // MoA presets arrive as the virtual `moa` provider row and list like any other provider.
   const pickerProviders = usePickerProviders({ customModels, includeMoa, localModelsShown, providers })
@@ -438,7 +438,7 @@ export function ModelCatalogMenu({
   // Resolve visibility HERE, against the catalog we actually fetched: an empty
   // provider list would otherwise resolve to an empty key set that reads as
   // "user hid everything" and blanks the menu on first open.
-  useEffect(() => seedKnownModels(pickerProviders), [pickerProviders])
+  useSeedResolvedModels(modelOptions.isPlaceholderData, providers, pickerProviders)
 
   const shownKeys = useMemo(
     () => effectiveVisibleKeys(visibleModels, pickerProviders),
