@@ -1414,7 +1414,9 @@ class SessionStore(
         return new_entry, self._routing_save_locked(session_key)
 
     def rekey_profile_routing(self, old_name: str, new_name: str) -> int:
-        """Rekey the live routing index and reject target collisions before mutation."""
+        """Rekey the live index and reject collisions before mutation. The receiving bot follows
+        the rename even on routes owned by other profiles. Return only the number of keys moved.
+        """
         from dataclasses import replace as _dc_replace
         old, new = (old_name or "").strip(), (new_name or "").strip()
         if not old or not new or old == new:
@@ -1445,8 +1447,20 @@ class SessionStore(
                 origin = data["origin"]
                 held[new_key] = {**data, "session_key": new_key,
                                  "origin": {**origin, "profile": new} if origin.get("profile") == old else origin}
+            replaced = dict.fromkeys(new_ns + key[len(old_ns):] for key in moving)
+            for key, entry in self._entries.items():
+                if entry.transport_profile == old:
+                    # restore_identity reuses an identity pinned on the source. Copy the declared
+                    # fields only so the next delivery restores it against the new receiving bot.
+                    origin = _dc_replace(entry.origin) if entry.origin is not None else None
+                    self._entries[key] = _dc_replace(entry, transport_profile=new, origin=origin)
+                    replaced[key] = None
+            for key, data in held.items():
+                if data.get("transport_profile") == old:
+                    held[key] = {**data, "transport_profile": new}
+                    replaced[key] = None
             self._state.drop_routes_locked([*moving, *moving_held])
-            save = self._routing_save_locked(*(new_ns + key[len(old_ns):] for key in moving)) if moving or moving_held else None
+            save = self._routing_save_locked(*replaced) if replaced or moving_held else None
         if save is not None:
             self._persist_routing_data(*save)
         return len(moving) + len(moving_held)
