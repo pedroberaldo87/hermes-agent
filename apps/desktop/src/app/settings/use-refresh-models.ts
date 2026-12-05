@@ -7,7 +7,7 @@ import { useI18n } from '@/i18n'
 import { notifyError } from '@/store/notifications'
 
 // Every cached copy of a provider catalog: the pickers' own reads and the agent page's model sheet.
-const CATALOG_ROOTS = new Set<unknown>(['model-options', 'agent-model-options'])
+const CATALOG_ROOTS = new Set<unknown>(['model-options', 'agent-model-options', 'agent-model-catalog'])
 
 /**
  * The composer menu's "Refresh models" for a Settings model list: the backend drops its hour-long

@@ -1,5 +1,5 @@
 import type { ModelOptionProvider } from '@hermes/shared'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { addCustomModel, customModelSlug } from '@/store/custom-models'
 
 import { CONTROL_TEXT } from './constants'
+import { type ModelCatalogStatus, SearchableModelMenu } from './searchable-model-menu'
 
 // Radix <Select> renders a blank trigger when `value` matches no <SelectItem>.
 // A custom model (e.g. one added via config that isn't in the provider's
@@ -35,7 +36,9 @@ export const fromItemValue = (item: string): string | null =>
 interface ModelSelectProps {
   'aria-label'?: string
   'aria-invalid'?: boolean
+  catalogStatus?: ModelCatalogStatus
   className?: string
+  disabled?: boolean
   /** The provider's catalog row when known: the typed id is remembered under
    *  it and made visible in the pickers. Absent (provider not in the catalog)
    *  the id is still applied, just not remembered. */
@@ -45,9 +48,12 @@ interface ModelSelectProps {
   /** Catalog ID established by a picker that disambiguates saved aliases. */
   resolvedSlug?: string
   models: readonly string[]
+  onOpenChange?: (open: boolean) => void
+  onRetry?: () => void
   onValueChange: (model: string) => void
   /** Ask the providers for their models again (`useRefreshModels`); offered in the list when given. */
   onRefresh?: () => Promise<void>
+  searchable?: boolean
   value: string
 }
 
@@ -61,13 +67,18 @@ interface ModelSelectProps {
 export function ModelSelect({
   'aria-label': ariaLabel,
   'aria-invalid': ariaInvalid,
+  catalogStatus,
   className,
+  disabled,
   models,
+  onOpenChange,
   onRefresh,
+  onRetry,
   onValueChange,
   provider,
   providerSlug,
   resolvedSlug,
+  searchable,
   value
 }: ModelSelectProps) {
   const { t } = useI18n()
@@ -78,6 +89,13 @@ export function ModelSelect({
   // Radix closes the list after every pick; the refresh row is the one that leaves it open.
   const keepOpen = useRef(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const returnToTrigger = useRef(false)
+  const triggerRef = useCallback((node: HTMLButtonElement | null) => {
+    if (node && returnToTrigger.current) {
+      returnToTrigger.current = false
+      node.focus()
+    }
+  }, [])
 
   useEffect(() => {
     if (typing) {
@@ -108,6 +126,11 @@ export function ModelSelect({
   }
 
   if (typing) {
+    const finishTyping = () => {
+      returnToTrigger.current = Boolean(searchable)
+      setTyping(false)
+    }
+
     return (
       <Input
         aria-invalid={ariaInvalid}
@@ -115,14 +138,15 @@ export function ModelSelect({
         className={cn(CONTROL_TEXT, 'font-mono')}
         containerClassName={className}
         data-custom-model-input=""
+        disabled={disabled}
         onBlur={remember}
         onChange={event => onValueChange(event.target.value)}
         onKeyDown={event => {
           if (isSubmitEnter(event)) {
             remember()
-            setTyping(false)
+            finishTyping()
           } else if (event.key === 'Escape') {
-            setTyping(false)
+            finishTyping()
           }
         }}
         onKeyPress={event => {
@@ -137,7 +161,8 @@ export function ModelSelect({
           <Button
             aria-label={m.chooseFromList}
             className="pointer-events-auto -my-1.5 -mr-1.5 text-muted-foreground"
-            onClick={() => setTyping(false)}
+            disabled={disabled}
+            onClick={finishTyping}
             size="icon-xs"
             type="button"
             variant="ghost"
@@ -157,13 +182,36 @@ export function ModelSelect({
     setRefreshing(false)
   }
 
+  if (searchable) {
+    return (
+      <SearchableModelMenu
+        aria-invalid={ariaInvalid}
+        aria-label={ariaLabel}
+        catalogStatus={catalogStatus}
+        className={className}
+        disabled={disabled}
+        models={withActive(models, value)}
+        onCustom={() => setTyping(true)}
+        onOpenChange={onOpenChange}
+        onRefresh={onRefresh}
+        onRetry={onRetry}
+        onValueChange={onValueChange}
+        providerSlug={providerSlug}
+        triggerRef={triggerRef}
+        value={value}
+      />
+    )
+  }
+
   return (
     <Select
+      disabled={disabled}
       onOpenChange={next => {
         if (keepOpen.current) {
           keepOpen.current = false
         } else {
           setOpen(next)
+          onOpenChange?.(next)
         }
       }}
       onValueChange={next => {

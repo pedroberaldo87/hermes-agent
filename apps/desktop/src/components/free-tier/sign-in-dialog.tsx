@@ -17,6 +17,7 @@ import {
 import { getGlobalModelOptions } from '@/hermes'
 import { type Translations, useI18n } from '@/i18n'
 import { CheckCircle2, Loader2 } from '@/lib/icons'
+import { resetAgentModelCatalogs } from '@/lib/query-client'
 import {
   $freeTierStatus,
   FREE_TIER_MODEL,
@@ -124,6 +125,7 @@ export function FreeTierSignInDialog({ onSelectModel }: FreeTierSignInDialogProp
   const settle = (model: null | string) => {
     void queryClient.invalidateQueries({ queryKey: ['billing'] })
     void queryClient.invalidateQueries({ queryKey: ['model-options'] })
+    void resetAgentModelCatalogs()
     void getGlobalModelOptions({ refresh: true }).catch(() => undefined)
     void refreshFreeTierStatus(requestGateway)
     void refreshOnboardingProviders()

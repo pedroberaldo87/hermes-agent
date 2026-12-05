@@ -1,6 +1,7 @@
 export const esModelMenu = {
   pickDeferred: (model: string) => `${model} se aplica desde tu próximo mensaje`,
   search: 'Buscar modelos',
+  updatingModels: 'Actualizando modelos…',
   noModels: 'No se encontraron modelos',
   editModels: 'Editar modelos…',
   followDefault: 'Usar el predeterminado de Ajustes',
