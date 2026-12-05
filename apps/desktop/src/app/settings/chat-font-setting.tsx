@@ -1,3 +1,4 @@
+import { useStore } from '@nanostores/react'
 import { useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -5,6 +6,7 @@ import { saveHermesConfig } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { notifyError } from '@/store/notifications'
 import {
+  $chatFontFamily,
   CHAT_FONT_SUGGESTIONS,
   normalizeChatFontFamily,
   resolveChatFontFamily,
@@ -57,6 +59,15 @@ export function ChatFontSetting() {
     setDraft(value)
     setChatFontFamilyFromConfig(value)
   }, [draft, loadedConfig, profilePending])
+
+  // A Look applied elsewhere repaints the face through the store and writes config itself: show it.
+  const liveFamily = useStore($chatFontFamily)
+
+  useEffect(() => {
+    if (draft !== null && normalizeChatFontFamily(draft) !== liveFamily) {
+      setDraft(liveFamily)
+    }
+  }, [draft, liveFamily])
 
   useOnProfileSwitch(() => {
     saveVersionRef.current += 1
@@ -137,6 +148,7 @@ export function ChatFontSetting() {
               renderOption={font => (
                 <span style={{ fontFamily: resolveChatFontFamily(font, 'var(--dt-font-sans)') }}>{font}</span>
               )}
+              stayOpen
               value={value}
             />
             <Button disabled={!value || draft === null} onClick={() => update('')} size="inline" variant="text">

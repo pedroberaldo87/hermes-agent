@@ -1,0 +1,136 @@
+/* Legibility choices (Appearance › Typography), painted by store/a11y-paint.ts.
+   Values arrive as `--a11y-*` variables and `data-a11y-*` attributes on <html>; this file only
+   routes them to the elements that read type. Both shells share it. The doubled attribute raises a
+   rule above the transcript's own scope (`:root[data-shell] [data-slot]`) without `!important`. */
+
+/* Text weight: unstyled text follows the shifted theme weight. */
+:root[data-a11y-weight] body {
+  font-weight: var(--font-weight-normal, 400);
+}
+
+/* Line spacing: the page and the transcript, both scaled from their own base. */
+:root[data-a11y-line] body {
+  line-height: calc(var(--dt-line-height, 1.55) * var(--a11y-line-mult, 1));
+}
+
+:root[data-a11y-line][data-a11y-line] [data-slot='aui_thread-content'],
+:root[data-a11y-line][data-a11y-line] [data-slot='composer-rich-input'] {
+  --dt-line-height: calc(1.6 * var(--a11y-line-mult, 1));
+  --conversation-line-height: calc(
+    var(--conversation-base-line-height) * var(--chat-text-scale, 1) * var(--ui-text-scale, 1) *
+      var(--a11y-line-mult, 1)
+  );
+  --conversation-caption-line-height: calc(
+    var(--conversation-caption-base-line-height) * var(--chat-text-scale, 1) * var(--ui-text-scale, 1) *
+      var(--a11y-line-mult, 1)
+  );
+}
+
+/* Letter spacing: inherited by everything that does not set its own tracking. */
+:root[data-a11y-tracking] body {
+  letter-spacing: var(--a11y-tracking, 0);
+}
+
+/* Small text floor: the transcript's captions and tool lines never go under the chosen size. */
+:root[data-a11y-small][data-a11y-small] [data-slot='aui_thread-content'],
+:root[data-a11y-small][data-a11y-small] [data-slot='composer-rich-input'] {
+  --conversation-caption-base-size: max(0.75rem, var(--a11y-small-min, 0px));
+  --conversation-tool-base-size: max(0.75rem, var(--a11y-small-min, 0px));
+}
+
+/* App text size (store/text-scale.ts). Each chat surface sets its own base sizes on its own scope
+   (the setup chat, the redesign's transcript), so the size is applied where the final sizes are
+   derived: base × chat text × app text. Outside the transcript, the app's own base sizes. */
+:root[data-ui-text-scale] {
+  --conversation-text-font-size: calc(var(--conversation-text-base-size) * var(--ui-text-scale, 1));
+  --conversation-tool-font-size: calc(var(--conversation-tool-base-size) * var(--ui-text-scale, 1));
+  --conversation-caption-font-size: calc(var(--conversation-caption-base-size) * var(--ui-text-scale, 1));
+  --conversation-line-height: calc(var(--conversation-base-line-height) * var(--ui-text-scale, 1));
+  --conversation-caption-line-height: calc(var(--conversation-caption-base-line-height) * var(--ui-text-scale, 1));
+}
+
+:root[data-ui-text-scale] :is([data-slot='aui_thread-content'], [data-slot='composer-rich-input']) {
+  --conversation-text-font-size: calc(
+    var(--conversation-text-base-size) * var(--chat-text-scale, 1) * var(--ui-text-scale, 1)
+  );
+  --conversation-tool-font-size: calc(
+    var(--conversation-tool-base-size) * var(--chat-text-scale, 1) * var(--ui-text-scale, 1)
+  );
+  --conversation-caption-font-size: calc(
+    var(--conversation-caption-base-size) * var(--chat-text-scale, 1) * var(--ui-text-scale, 1)
+  );
+  --conversation-line-height: calc(
+    var(--conversation-base-line-height) * var(--chat-text-scale, 1) * var(--ui-text-scale, 1)
+  );
+  --conversation-caption-line-height: calc(
+    var(--conversation-caption-base-line-height) * var(--chat-text-scale, 1) * var(--ui-text-scale, 1)
+  );
+}
+
+/* Strong focus ring: a thick outline on whatever holds keyboard focus, in the brand ink. */
+:root[data-a11y-focus='strong'] :focus-visible {
+  outline: 3px solid var(--portal-focus-ring-color, var(--dt-ring, currentColor)) !important;
+  outline-offset: 2px !important;
+}
+
+/* Reduce motion: animations and transitions finish at once (their end events still fire). */
+:root[data-a11y-motion] *,
+:root[data-a11y-motion] *::before,
+:root[data-a11y-motion] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Reduce transparency: no frosted glass behind panels, menus or the composer. */
+:root[data-a11y-transparency] *,
+:root[data-a11y-transparency] *::before,
+:root[data-a11y-transparency] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* …and the glass surfaces go solid. Without the blur, a fill mixed toward `transparent` lets the
+   conversation behind it read through as sharp text, so each one paints its own theme colour at full
+   strength instead: same tokens, alpha dropped (`rgb(from … r g b)`, so a HEX override with an
+   alpha channel goes solid too). Shell rules that already paint a surface opaque
+   (the redesign's floating fill, the HUD's card) out-specify these and keep their look. */
+:root[data-a11y-transparency] {
+  --dt-popover: rgb(from var(--ui-bg-elevated) r g b);
+}
+
+/* The composer card, its status/queue stack and the pills docked to it share one fill. The
+   redesign's composer fill is already opaque, so only the classic ladder is flattened; the
+   classic shell is the one with no `data-shell` attribute (shell-variant.ts). */
+:root[data-a11y-transparency]:not([data-shell]) [data-slot='composer-root'] {
+  --composer-fill: rgb(from var(--dt-card) r g b) !important;
+}
+
+/* The `/` · `@` · `?` completion drawer. */
+:root[data-a11y-transparency] [data-slot='composer-completion-drawer'] {
+  background-color: rgb(from var(--dt-card) r g b);
+}
+
+/* Menus, selects, popovers, dialogs and toasts. `--popover-surface` also fills a popover's arrow.
+   `:where` keeps this under the redesign's own floating-surface rule. */
+:root[data-a11y-transparency]
+  :where(
+    [data-slot='dropdown-menu-content'],
+    [data-slot='dropdown-menu-sub-content'],
+    [data-slot='context-menu-content'],
+    [data-slot='context-menu-sub-content'],
+    [data-slot='select-content'],
+    [data-slot='dialog-content'],
+    [data-slot='thread-timeline-popover'],
+    [data-slot='popover-content']:not([data-variant='accent']),
+    .hermes-toast-surface
+  ) {
+  --popover-surface: rgb(from var(--ui-bg-elevated) r g b);
+  background-color: var(--popover-surface);
+}
+
+/* The HUD's reading sheet, while the caret is in its composer. */
+:root[data-a11y-transparency] [data-hud-shell][data-hud-typing] [data-hud-glass] {
+  background: rgb(var(--hud-sheet, 12 14 18)) !important;
+}

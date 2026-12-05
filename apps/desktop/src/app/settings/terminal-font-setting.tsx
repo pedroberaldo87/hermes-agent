@@ -142,6 +142,7 @@ export function TerminalFontSetting() {
               options={TERMINAL_FONT_SUGGESTIONS}
               placeholder={copy.terminalFontPlaceholder}
               renderOption={font => <span style={{ fontFamily: resolveTerminalFontFamily(font) }}>{font}</span>}
+              stayOpen
               value={value}
             />
             <Button disabled={!value || draft === null} onClick={() => update('')} size="inline" variant="text">

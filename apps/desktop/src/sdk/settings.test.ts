@@ -121,16 +121,19 @@ describe('host.settings', () => {
     unsubscribe()
   })
 
-  it('accepts only the native chat text size presets', () => {
+  it('accepts only whole chat text percentages from 50 to 300', () => {
     const setUnchecked = host.settings.set as (key: string, value: unknown) => void
 
-    // Off-preset numbers are refused, not silently snapped: the store would
-    // normalize 112 to the 110 default and the plugin would never learn why.
-    for (const bad of [112, 0, 1000, Number.NaN, '125', null]) {
+    // Out-of-range or fractional numbers are refused, not silently snapped: the
+    // store would normalize them to the 110 default and the plugin would never learn why.
+    for (const bad of [112.5, 49, 301, 0, 1000, Number.NaN, '125', null]) {
       expect(() => setUnchecked('chatTextScale', bad)).toThrow('Invalid value for desktop setting: chatTextScale')
     }
 
     expect($chatTextScale.get()).toBe(110)
+
+    setUnchecked('chatTextScale', 112)
+    expect($chatTextScale.get()).toBe(112)
   })
 
   it('rejects keys and values outside the public allowlist', () => {
