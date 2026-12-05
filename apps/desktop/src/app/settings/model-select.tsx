@@ -1,5 +1,5 @@
 import type { ModelOptionProvider } from '@hermes/shared'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { addCustomModel, customModelSlug } from '@/store/custom-models'
 
 import { CONTROL_TEXT } from './constants'
+import { type ModelCatalogStatus, SearchableModelMenu } from './searchable-model-menu'
 
 // Radix <Select> renders a blank trigger when `value` matches no <SelectItem>.
 // A custom model (e.g. one added via config that isn't in the provider's
@@ -33,7 +34,9 @@ export const fromItemValue = (item: string): string | null =>
 interface ModelSelectProps {
   'aria-label'?: string
   'aria-invalid'?: boolean
+  catalogStatus?: ModelCatalogStatus
   className?: string
+  disabled?: boolean
   /** The provider's catalog row when known: the typed id is remembered under
    *  it and made visible in the pickers. Absent (provider not in the catalog)
    *  the id is still applied, just not remembered. */
@@ -41,7 +44,10 @@ interface ModelSelectProps {
   /** Provider slug the id belongs to. Empty while none is picked. */
   providerSlug: string
   models: readonly string[]
+  onOpenChange?: (open: boolean) => void
+  onRetry?: () => void
   onValueChange: (model: string) => void
+  searchable?: boolean
   value: string
 }
 
@@ -54,17 +60,29 @@ interface ModelSelectProps {
 export function ModelSelect({
   'aria-label': ariaLabel,
   'aria-invalid': ariaInvalid,
+  catalogStatus,
   className,
+  disabled,
   models,
+  onOpenChange,
+  onRetry,
   onValueChange,
   provider,
   providerSlug,
+  searchable,
   value
 }: ModelSelectProps) {
   const { t } = useI18n()
   const m = t.settings.model
   const [typing, setTyping] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const returnToTrigger = useRef(false)
+  const triggerRef = useCallback((node: HTMLButtonElement | null) => {
+    if (node && returnToTrigger.current) {
+      returnToTrigger.current = false
+      node.focus()
+    }
+  }, [])
 
   useEffect(() => {
     if (typing) {
@@ -95,20 +113,26 @@ export function ModelSelect({
   }
 
   if (typing) {
+    const finishTyping = () => {
+      returnToTrigger.current = Boolean(searchable)
+      setTyping(false)
+    }
+
     return (
       <Input
         aria-invalid={ariaInvalid}
         aria-label={ariaLabel}
         className={cn(CONTROL_TEXT, 'font-mono')}
         containerClassName={className}
+        disabled={disabled}
         onBlur={remember}
         onChange={event => onValueChange(event.target.value)}
         onKeyDown={event => {
           if (isSubmitEnter(event)) {
             remember()
-            setTyping(false)
+            finishTyping()
           } else if (event.key === 'Escape') {
-            setTyping(false)
+            finishTyping()
           }
         }}
         placeholder={m.customModelPlaceholder}
@@ -117,7 +141,8 @@ export function ModelSelect({
           <Button
             aria-label={m.chooseFromList}
             className="pointer-events-auto -my-1.5 -mr-1.5 text-muted-foreground"
-            onClick={() => setTyping(false)}
+            disabled={disabled}
+            onClick={finishTyping}
             size="icon-xs"
             type="button"
             variant="ghost"
@@ -130,8 +155,30 @@ export function ModelSelect({
     )
   }
 
+  if (searchable) {
+    return (
+      <SearchableModelMenu
+        aria-invalid={ariaInvalid}
+        aria-label={ariaLabel}
+        catalogStatus={catalogStatus}
+        className={className}
+        disabled={disabled}
+        models={withActive(models, value)}
+        onCustom={() => setTyping(true)}
+        onOpenChange={onOpenChange}
+        onRetry={onRetry}
+        onValueChange={onValueChange}
+        providerSlug={providerSlug}
+        triggerRef={triggerRef}
+        value={value}
+      />
+    )
+  }
+
   return (
     <Select
+      disabled={disabled}
+      onOpenChange={onOpenChange}
       onValueChange={next => {
         const model = fromItemValue(next)
 

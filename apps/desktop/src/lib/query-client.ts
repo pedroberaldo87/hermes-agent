@@ -135,6 +135,14 @@ export function shouldRetryQuery(failureCount: number, error: unknown): boolean 
   return !NON_RETRYABLE_TEXT.some(fragment => text.includes(fragment))
 }
 
+export const AGENT_MODEL_CATALOG_ROOT = 'agent-model-catalog'
+
+// Credential writes revoke account-dependent rows and in-flight reads. A
+// generic session/profile refresh must not use this destructive path.
+export function resetAgentModelCatalogs(): Promise<void> {
+  return queryClient.resetQueries({ queryKey: [AGENT_MODEL_CATALOG_ROOT] })
+}
+
 // A cache-only `model.options` read can answer for Nous before the backend has re-warmed its catalog /
 // entitlement caches (`pricing_pending` / `free_tier_pending`): no multiplier / Free chips and, while the
 // entitlement is unknown, every model locked. The model menu re-reads every 2s until a warm row lands,
@@ -231,6 +239,12 @@ export function invalidateProfileScopedQueries(): void {
   void queryClient.invalidateQueries({
     predicate: query => {
       const root = query.queryKey[0]
+
+      // This catalog already encodes connection + profile and has its own
+      // bounded refresh and credential invalidation.
+      if (root === AGENT_MODEL_CATALOG_ROOT) {
+        return false
+      }
 
       return typeof root !== 'string' || !PROFILE_INDEPENDENT_QUERY_ROOTS.has(root)
     }

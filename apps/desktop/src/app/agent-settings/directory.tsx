@@ -2,7 +2,7 @@ import './agent-settings.css'
 
 import { useStore } from '@nanostores/react'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { AgentOrb } from '@/components/ui/agent-orb'
@@ -23,6 +23,7 @@ import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $defaultProfileRoute } from '@/store/default-profile'
 import { refreshFleetRoster } from '@/store/fleet-roster'
 import { $profiles, refreshProfiles } from '@/store/profile'
+import type { SessionInfo } from '@/types/hermes'
 
 import { agentRosterRow, type AgentSectionBlock, useAgentSections } from '../chat/sidebar/agent-sections'
 import { AgentSectionSubmenu, CONTEXT_AGENT_MENU_KIT } from '../chat/sidebar/portal/portal-bot-agent-items'
@@ -38,12 +39,19 @@ import { PageHeader } from '../redesign/page-header'
 import { PageCard, PageSection, PageSectionHeader } from '../redesign/page-section'
 import { SETTINGS_ROUTE } from '../routes'
 
+import { preloadAgentModelCatalogs } from './agent-model-catalog'
+import type { AgentModel } from './agent-model-picker'
+import { AgentModelPill } from './agent-model-pill'
 import { isDefaultAgent } from './default-agent'
 import { useAgentDirectoryCopy } from './directory-copy'
 import { agentMachine } from './landing'
 import { NewAgentButton } from './new-agent-button'
+import { agentRouteOwner } from './overview-queries'
+
 /** A short roster is scanned, not searched; the field appears once the list outgrows a glance. */
 const SEARCH_FROM = 9
+const NO_SESSIONS: SessionInfo[] = []
+
 /** A card dragged toward a section carries its agent id under a type only this page's sections take,
  *  so dropping it on the composer or a tab never pastes the id. */
 const AGENT_CARD_DRAG_MIME = 'application/x-hermes-agent-directory-card'
@@ -75,7 +83,7 @@ function useAgentRoster() {
   const defaultRoute = useStore($defaultProfileRoute)
   const registry = useStore($connectionsRegistry)
   useFleetRoster(true)
-  const { agents, owner } = useSimplifiedAgents([])
+  const { agents, owner } = useSimplifiedAgents(NO_SESSIONS)
   const fallbackMachine = registry?.primary ?? owner
 
   const fallbackProfile =
@@ -86,7 +94,21 @@ function useAgentRoster() {
   const isDefault = (agent: SimplifiedAgent) =>
     isDefaultAgent(agent, defaultRoute, { connectionId: fallbackMachine, profile: fallbackProfile })
 
-  return { agents, isDefault, ...load }
+  // `$profiles` lists the serving machine's agents only; another machine's roster-only agent has no
+  // row here, so no model to show or change.
+  const modelOf = useCallback(
+    (agent: SimplifiedAgent): AgentModel | null => {
+      const row =
+        agentMachine(agent.connectionId) === agentMachine(owner)
+          ? profiles.find(item => item.name === agent.profile)
+          : null
+
+      return row ? { model: row.model ?? '', provider: row.provider ?? '' } : null
+    },
+    [owner, profiles]
+  )
+
+  return { agents, isDefault, modelOf, ...load }
 }
 
 /** The roster could not be read: say so, with the one way forward. */
@@ -184,11 +206,13 @@ interface AgentDirectoryGridProps extends Omit<AgentRowsProps, 'selected'> {
   /** Present while the page shows sections: each card then files into one, by its right-click
    *  Move to section (the sidebar agent menu's own) or by dragging it onto the section. */
   onNewSection?: (row: RosterRow) => void
+  modelOf: (agent: SimplifiedAgent) => AgentModel | null
 }
 
 /** Full-page Agents card grid (Figma 2663:15013): 2-column surface with 50px orbs, machine subtitle,
- *  plain "Default · " prefix, and trailing chevron. */
-function AgentDirectoryGrid({ agents, isDefault, onNewSection }: AgentDirectoryGridProps) {
+ *  plain "Default · " prefix, and trailing chevron. The model pill is the card's second button, a
+ *  sibling of the one that opens the agent. */
+function AgentDirectoryGrid({ agents, isDefault, modelOf, onNewSection }: AgentDirectoryGridProps) {
   const { t } = useI18n()
   const navigate = useNavigate()
   const { search } = useLocation()
@@ -199,14 +223,14 @@ function AgentDirectoryGrid({ agents, isDefault, onNewSection }: AgentDirectoryG
         {agents.map(agent => {
           const defaultAgent = isDefault(agent)
           const subtitle = defaultAgent ? `${t.profiles.defaultBadge} · ${agent.gateway}` : agent.gateway
+          const saved = modelOf(agent)
 
           const card = (
-            <button
-              aria-label={`${agent.label} · ${agent.gateway}`}
+            <div
               className="agent-directory-card"
+              data-model={saved ? '' : undefined}
               draggable={onNewSection ? true : undefined}
               key={agent.id}
-              onClick={() => navigate(agentTabHref(agent, search))}
               onDragStart={
                 onNewSection
                   ? event => {
@@ -215,15 +239,29 @@ function AgentDirectoryGrid({ agents, isDefault, onNewSection }: AgentDirectoryG
                     }
                   : undefined
               }
-              type="button"
             >
-              <AgentOrb connectionId={agent.connectionId} profile={agent.profile} size={50} />
-              <span className="agent-directory-card-copy">
-                <span className="agent-directory-card-name">{agent.label}</span>
-                <span className="agent-directory-card-meta">{subtitle}</span>
-              </span>
-              <Codicon aria-hidden className="agent-directory-card-chevron" name="chevron-right" />
-            </button>
+              <button
+                aria-label={`${agent.label} · ${agent.gateway}`}
+                className="agent-directory-card-main"
+                onClick={() => navigate(agentTabHref(agent, search))}
+                type="button"
+              >
+                <AgentOrb connectionId={agent.connectionId} profile={agent.profile} size={50} />
+                <span className="agent-directory-card-copy">
+                  <span className="agent-directory-card-name">{agent.label}</span>
+                  <span className="agent-directory-card-meta">{subtitle}</span>
+                </span>
+                <Codicon aria-hidden className="agent-directory-card-chevron" name="chevron-right" />
+              </button>
+              {saved && (
+                <AgentModelPill
+                  connectionId={agent.connectionId}
+                  label={agent.label}
+                  profile={agent.profile}
+                  saved={saved}
+                />
+              )}
+            </div>
           )
 
           return onNewSection ? (
@@ -242,7 +280,7 @@ function AgentDirectoryGrid({ agents, isDefault, onNewSection }: AgentDirectoryG
   )
 }
 
-interface AgentDirectorySectionsProps extends Omit<AgentRowsProps, 'agents' | 'selected'> {
+interface AgentDirectorySectionsProps extends Omit<AgentDirectoryGridProps, 'agents'> {
   blocks: AgentSectionBlock[]
   /** A search holds every section open and drops the ones it emptied. */
   searching: boolean
@@ -251,7 +289,7 @@ interface AgentDirectorySectionsProps extends Omit<AgentRowsProps, 'agents' | 's
 /** The grid split into Bot Mode's roster sections, in their stored order with unfiled agents last,
  *  each a disclosure whose state persists with the sidebar's own. An empty section keeps its heading
  *  (it is somewhere the user made); an empty Unassigned does not. */
-function AgentDirectorySections({ blocks, isDefault, searching }: AgentDirectorySectionsProps) {
+function AgentDirectorySections({ blocks, isDefault, modelOf, searching }: AgentDirectorySectionsProps) {
   const b = useBots()
   const { t } = useI18n()
   const expanded = useStore($sidebarAgentExpanded)
@@ -318,7 +356,7 @@ function AgentDirectorySections({ blocks, isDefault, searching }: AgentDirectory
             }
           />
           {open && block.rows.length > 0 && (
-            <AgentDirectoryGrid agents={block.rows} isDefault={isDefault} onNewSection={setNaming} />
+            <AgentDirectoryGrid agents={block.rows} isDefault={isDefault} modelOf={modelOf} onNewSection={setNaming} />
           )}
         </div>
       )
@@ -376,8 +414,15 @@ export function AgentDirectory({ onClose }: { onClose: () => void }) {
   const frame = usePageFrameCopy()
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
-  const { agents, isDefault, failed, retry } = useAgentRoster()
+  const { agents, isDefault, modelOf, failed, retry } = useAgentRoster()
   const sectionsOf = useAgentSections()
+
+  useEffect(() => {
+    const owners = agents
+      .filter(agent => modelOf(agent))
+      .map(agent => agentRouteOwner(agent.connectionId, agent.profile))
+    void preloadAgentModelCatalogs(owners)
+  }, [agents, modelOf])
 
   const headerActions = (
     <div className="flex flex-wrap items-center gap-3">
@@ -442,9 +487,14 @@ export function AgentDirectory({ onClose }: { onClose: () => void }) {
             {visible.length === 0 ? (
               <PanelEmpty title={t.commandCenter.noResults} />
             ) : sectionsOf ? (
-              <AgentDirectorySections blocks={sectionsOf(visible)} isDefault={isDefault} searching={Boolean(needle)} />
+              <AgentDirectorySections
+                blocks={sectionsOf(visible)}
+                isDefault={isDefault}
+                modelOf={modelOf}
+                searching={Boolean(needle)}
+              />
             ) : (
-              <AgentDirectoryGrid agents={visible} isDefault={isDefault} />
+              <AgentDirectoryGrid agents={visible} isDefault={isDefault} modelOf={modelOf} />
             )}
           </PageSection>
           <PageSection title="All agents">
