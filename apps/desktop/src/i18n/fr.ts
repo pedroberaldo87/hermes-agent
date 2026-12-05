@@ -654,6 +654,7 @@ export const frOverrides = {
       'view.tabSlot.8': "Basculer vers l'onglet 8",
       'view.tabSlot.9': "Basculer vers l'onglet 9",
       'appearance.toggleMode': 'Basculer clair / sombre',
+      'appearance.nextLook': 'Passer à l’apparence suivante',
       'profile.default': 'Basculer vers le profil par défaut',
       'profile.switch.1': 'Basculer vers le profil 1',
       'profile.switch.2': 'Basculer vers le profil 2',

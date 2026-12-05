@@ -649,6 +649,7 @@ export const en: Translations = {
       'view.tabSlot.8': 'Switch to tab 8',
       'view.tabSlot.9': 'Switch to tab 9',
       'appearance.toggleMode': 'Toggle light / dark',
+      'appearance.nextLook': 'Switch to next look',
       'profile.default': 'Switch to default profile',
       'profile.switch.1': 'Switch to profile 1',
       'profile.switch.2': 'Switch to profile 2',

@@ -657,6 +657,7 @@ export const esOverrides = {
       'view.tabSlot.8': 'Cambiar a la pestaña 8',
       'view.tabSlot.9': 'Cambiar a la pestaña 9',
       'appearance.toggleMode': 'Alternar claro / oscuro',
+      'appearance.nextLook': 'Cambiar a la siguiente apariencia',
       'profile.default': 'Cambiar al perfil predeterminado',
       'profile.switch.1': 'Cambiar al perfil 1',
       'profile.switch.2': 'Cambiar al perfil 2',

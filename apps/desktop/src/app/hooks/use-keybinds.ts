@@ -63,6 +63,7 @@ import {
   toggleRightSide,
   toggleSidebarOpen
 } from '@/store/layout'
+import { applyLook, nextLookId } from '@/store/looks'
 import { requestNewAgent } from '@/store/new-agent-request'
 import { notifyError } from '@/store/notifications'
 import { togglePortalStatusBarOpen } from '@/store/portal-status-bar'
@@ -502,6 +503,7 @@ export function useKeybinds(deps: KeybindRuntimeDeps): void {
     'view.findPrevious': findPreviousMatch,
 
     'appearance.toggleMode': () => setMode(resolvedMode === 'dark' ? 'light' : 'dark'),
+    'appearance.nextLook': () => applyLook(nextLookId()),
 
     'profile.default': switchToDefaultProfile,
     ...profileSwitchHandlers,

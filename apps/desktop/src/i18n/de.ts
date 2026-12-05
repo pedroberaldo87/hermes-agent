@@ -654,6 +654,7 @@ export const deOverrides = {
       'view.tabSlot.8': 'Zu Tab 8 wechseln',
       'view.tabSlot.9': 'Zu Tab 9 wechseln',
       'appearance.toggleMode': 'Hell / dunkel umschalten',
+      'appearance.nextLook': 'Zum nächsten Erscheinungsbild wechseln',
       'profile.default': 'Zu Standardprofil wechseln',
       'profile.switch.1': 'Zu Profil 1 wechseln',
       'profile.switch.2': 'Zu Profil 2 wechseln',

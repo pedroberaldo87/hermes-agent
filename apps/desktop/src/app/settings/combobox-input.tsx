@@ -33,6 +33,7 @@ export function ComboboxInput({
   options,
   placeholder,
   renderOption,
+  stayOpen = false,
   value
 }: {
   'aria-label'?: string
@@ -44,6 +45,11 @@ export function ComboboxInput({
   placeholder?: string
   /** Custom row content, e.g. a font name set in its own face. */
   renderOption?: (option: string) => ReactNode
+  /**
+   * Keep the list open after a pick, the pick marked, so the next option is one click away
+   * (font pickers: try one, then another). A click on the field reopens a closed list.
+   */
+  stayOpen?: boolean
   value: string
 }) {
   const { t } = useI18n()
@@ -85,6 +91,11 @@ export function ComboboxInput({
             onChange={e => {
               onChange(e.target.value)
               openList(true)
+            }}
+            onClick={() => {
+              if (stayOpen && !expanded) {
+                openList(true)
+              }
             }}
             onFocus={() => openList(true)}
             onKeyDown={e => {
@@ -150,7 +161,12 @@ export function ComboboxInput({
                 key={option}
                 onSelect={() => {
                   onChange(option)
-                  openList(false)
+
+                  if (stayOpen) {
+                    setActive(option)
+                  } else {
+                    openList(false)
+                  }
                 }}
                 value={option}
               >

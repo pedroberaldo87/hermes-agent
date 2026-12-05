@@ -121,7 +121,7 @@ describe('Appearance overview', () => {
     expect(screen.getAllByRole('switch', { name: 'Tips & guided tours' })).toHaveLength(1)
   })
 
-  it('renders one text-size control in the redesign and keeps the classic percentage row', () => {
+  it('renders one text-size control in the redesign and a slider + % row in classic', () => {
     // Redesign: the single text-size control is the overview's three named steps.
     const redesign = renderPage()
     const redesignRow = redesign.container.ownerDocument.getElementById(
@@ -135,17 +135,16 @@ describe('Appearance overview', () => {
     expect(screen.queryByText('Chat Text Size')).toBeNull()
     redesign.unmount()
 
-    // Classic: the same deep-link id lands on ChatTextScaleRow with the full percentage presets.
+    // Classic: the same deep-link id lands on Typography's row, a slider and a % field from 50 to 300.
     $shellChoice.set(false)
     const classic = renderPage('typography')
     const classicRow = classic.container.ownerDocument.getElementById(
       settingElementId(SETTING_IDS.appearance.chatTextScale)
     )!
-    const classicOptions = within(classicRow)
-      .getAllByRole('button')
-      .map(button => button.textContent)
+    const field = within(classicRow).getByRole('textbox', { name: 'Chat Text Size, percent' }) as HTMLInputElement
     expect(within(classicRow).getByText('Chat Text Size')).toBeTruthy()
-    expect(classicOptions).toEqual(['90%', '100%', '110%', '125%', '150%', '175%'])
+    expect(within(classicRow).getByRole('slider', { name: 'Chat Text Size slider' })).toBeTruthy()
+    expect(field.value).toBe('110')
   })
 
   it('lands the tips and tours deep links on the one tips switch', () => {
@@ -170,7 +169,9 @@ describe('Appearance overview', () => {
     const { container, unmount } = renderPage('typography')
     expect(container.querySelector('[data-slot="appearance-overview"]')).toBeNull()
     expect(container.querySelector('.global-settings-card')).toBeTruthy()
-    fireEvent.click(screen.getAllByRole('button', { name: '175%' })[1]!)
+    const field = screen.getByRole('textbox', { name: 'Chat Text Size, percent' })
+    fireEvent.change(field, { target: { value: '175' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
     expect($chatTextScale.get()).toBe(175)
     unmount()
 

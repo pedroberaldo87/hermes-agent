@@ -332,6 +332,8 @@ export const KEYBIND_ACTIONS: readonly KeybindActionMeta[] = [
   { id: 'view.findNext', category: 'view', defaults: [] },
   { id: 'view.findPrevious', category: 'view', defaults: [] },
   { id: 'appearance.toggleMode', category: 'view', defaults: ['shift+x'] },
+  // ⌘⌥L — "l" for look: Hermes default, then each saved Look in order, wrapping (Appearance › Theme).
+  { id: 'appearance.nextLook', category: 'view', defaults: ['mod+alt+l'] },
   { id: 'keybinds.openPanel', category: 'view', defaults: ['mod+/'] }
 ]
 

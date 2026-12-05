@@ -17,7 +17,6 @@ import { selectableCardClass } from '@/lib/selectable-card'
 import { normalize } from '@/lib/text'
 import { cn } from '@/lib/utils'
 import { $backdrop, setBackdrop } from '@/store/backdrop'
-import { $chatTextScale, CHAT_TEXT_SCALE_PRESETS, setChatTextScale } from '@/store/chat-text-scale'
 import { $composerPopoutGesturesEnabled, setComposerPopoutGesturesEnabled } from '@/store/composer-popout'
 import { $desktopMetricsGate } from '@/store/desktop-metrics'
 import { $embedAllowed, $embedMode, clearEmbedAllowed, type EmbedMode, setEmbedMode } from '@/store/embed-consent'
@@ -75,6 +74,9 @@ import { $marketplaceInstalls, isUserTheme, removeUserTheme } from '@/themes/use
 
 import { setHermesConfigCache, useHermesConfigRecord } from '../hooks/use-config-record'
 
+import { ThemeColorRows } from './accessibility/accent-row'
+import { LegibilityRows, ScaleRows } from './accessibility/accessibility-section'
+import { LooksSection } from './accessibility/looks-section'
 import { appearanceAdvancedCopy, type AppearanceAdvancedCopy, readingWidthLabels } from './appearance-advanced-copy'
 import { AppearanceExtraSlot } from './appearance-contrib'
 import { AppearanceOverview } from './appearance-overview'
@@ -648,36 +650,12 @@ function UiScaleRow({ copy }: RowProps) {
   )
 }
 
-/** Classic typography's chat text size; the redesigned overview owns this row ("Text size"). */
-function ChatTextScaleRow() {
-  const { t } = useI18n()
-  const a = t.settings.appearance
-  const chatTextScale = useStore($chatTextScale)
-
-  return (
-    <ListRow
-      action={
-        <SegmentedControl
-          onChange={value => {
-            triggerHaptic('selection')
-            setChatTextScale(Number(value))
-          }}
-          options={CHAT_TEXT_SCALE_PRESETS.map(value => ({ id: String(value), label: `${value}%` }))}
-          value={String(chatTextScale)}
-        />
-      }
-      description={a.chatTextScaleDesc}
-      id={settingElementId(ids.chatTextScale)}
-      title={a.chatTextScaleTitle}
-    />
-  )
-}
-
+/** Both shells: the three sizes (slider + %), then the reading and accessibility options, then the fonts. */
 function AppearanceTypographySettings() {
   return (
     <>
-      <UiScaleRow />
-      <ChatTextScaleRow />
+      <ScaleRows />
+      <LegibilityRows />
       <div id={settingElementId(ids.chatFont)}>
         <ChatFontSetting />
       </div>
@@ -1455,7 +1433,13 @@ function AppearanceSettingsDetail({ search, subpage }: AppearanceSettingsDetailP
         />
       )}
 
-      {show('theme') && <AppearanceThemeSettings compact={subpage === undefined} query={query} setQuery={setQuery} />}
+      {show('theme') && (
+        <>
+          <AppearanceThemeSettings compact={subpage === undefined} query={query} setQuery={setQuery} />
+          <ThemeColorRows />
+          <LooksSection />
+        </>
+      )}
       {show('typography') && <AppearanceTypographySettings />}
       {show('window-layout') && <AppearanceWindowLayoutSettings />}
       {show('chat-display') && <AppearanceChatPresentationSettings />}

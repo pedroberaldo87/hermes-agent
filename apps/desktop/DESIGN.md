@@ -1900,13 +1900,27 @@ so glass and message-bubble transparency do not reveal scrolling text.
 
 ## Chat typography
 
-Appearance → Typography keeps **UI Scale** as whole-window zoom (100% by
-default). **Chat Text Size** is a separate desktop-local multiplier (110% by
-default) on conversation text and the composer editor, including floating and
-inline-edit composers.
-It does not resize the sidebar, settings, toolbars, media, or pane geometry.
+Appearance → Typography holds three sizes, each a slider with a % field and a reset
+(General's Text size steps set the same Chat Text Size, Advanced's UI Scale presets the same zoom):
+
+- **App text size** (`store/text-scale.ts`, 100% by default) scales every text in the
+  app: menus, settings, sidebar, dialogs and the chat. `store/a11y-paint.ts`
+  repaints each type token (`--text-*`, `--portal-type-*`, the settings row label)
+  inline as `calc(<stylesheet value> * var(--ui-text-scale))`; the conversation
+  sizes take it where each chat surface derives them (`a11y-global.css`). Icons,
+  spacing and geometry do not move.
+- **Chat Text Size** (`store/chat-text-scale.ts`, 110% by default) multiplies on top,
+  only for conversation text and the composer editor, including floating and
+  inline-edit composers.
+- **UI Scale** is whole-window zoom (100% by default): everything grows.
+
 Conversation size and line-height tokens are derived inside the transcript/editor
 from their root base tokens; do not multiply the global tokens or nest CSS zoom.
+A new type token joins the list in `a11y-paint.ts`; a hard-coded text size
+(`text-[0.6875rem]`, px) does not follow App text size, so prefer the tokens.
+Below the sizes, Typography's reading options (`store/legibility.ts`) paint through the same
+`a11y-paint.ts`. Text weight reads each weight token's stylesheet value and adds 100 (Medium) or
+200 (Bold), so both always sit above the shell's own weights (redesign regular 500, classic 400).
 In the redesign the working row under a running turn ("Working on …", "waiting for the first stream
 chunk") is regular-weight text in full ink, quieted as a whole by `--portal-text-quiet-opacity` (the
 ladder's floor, 50% dark / 64% light), never a pale ink under a second fade; its timer takes the brand
