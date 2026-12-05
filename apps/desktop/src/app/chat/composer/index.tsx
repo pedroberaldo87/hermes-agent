@@ -1864,7 +1864,7 @@ export const ChatBar = memo(function ChatBar({
                 {...surfaceFocusHandlers}
                 ref={composerSurfaceRef}
               >
-                <ComposerSurfaceBacking guidedChat={guidedChat} />
+                <ComposerSurfaceBacking guidedChat={guidedChat} poppedOut={poppedOut} />
                 <ComposerCodingStatus
                   clearDraft={clearDraft}
                   collapsed={statusDrawerCollapsed}
