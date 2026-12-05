@@ -11227,6 +11227,17 @@
             ],
             "default": null
           },
+          "model_context_guard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelContextGuard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "source": {
             "title": "Source",
             "type": "string"
@@ -12143,6 +12154,17 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "model_context_guard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelContextGuard"
               },
               {
                 "type": "null"
@@ -27415,6 +27437,31 @@
           "reasoning"
         ],
         "title": "ModelCapabilities",
+        "type": "object"
+      },
+      "ModelContextGuard": {
+        "additionalProperties": false,
+        "description": "Owner-measured context facts for the large-context model-switch warning.",
+        "properties": {
+          "current_model": {
+            "title": "Current Model",
+            "type": "string"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "current_model",
+          "tokens",
+          "threshold"
+        ],
+        "title": "ModelContextGuard",
         "type": "object"
       },
       "ModelDisconnectParams": {
@@ -44657,6 +44704,17 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "model_context_guard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelContextGuard"
               },
               {
                 "type": "null"

@@ -10,6 +10,7 @@ import {
 } from '@/lib/gateway-events'
 import { reconcileSessionCompacting } from '@/store/compaction'
 import { $gateway, activeGatewayConnectionId } from '@/store/gateway'
+import { noteContextModelEvent } from '@/store/model-context-switch'
 import { $activeGatewayProfile, normalizeProfileKey } from '@/store/profile'
 import { notePromptSuggestionFrame } from '@/store/prompt-suggestion'
 import { replayPendingApproval } from '@/store/prompts'
@@ -316,6 +317,7 @@ export function useGatewayEventHandler(deps: GatewayEventDeps) {
           }
         }
       } finally {
+        noteContextModelEvent(explicitSid, event, payload)
         // Any attributed event — including a heartbeat that does not change
         // state — proves this session is still producing. Silence after the
         // last one force-settles a dead turn, partial payload included.
