@@ -38,6 +38,7 @@ import {
   PortalPanelMoreMenu,
   PortalTabOverflowChip
 } from './portal-tab-overflow'
+import { PromptPinToggle } from './prompt-pin-toggle'
 /** Chat panes AND group/bot chat tabs (HADESK-228) share the conversation header contract:
  *  no tab strip in Simple mode (floating toggle only), unified 48px chat bar in Engineer mode. */
 function isConversationPane(paneId: string): boolean {
@@ -278,6 +279,7 @@ export function PortalConversationHeader({ paneId }: { paneId: string }) {
     <div className="portal-chat-bar-tools" data-slot="portal-chat-bar-tools">
       <PortalSidebarToggle />
       <PortalSidePanelToggle />
+      {isSessionStripPane(paneId) && <PromptPinToggle />}
       <PortalViewMenu />
     </div>
   )
