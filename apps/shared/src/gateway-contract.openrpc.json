@@ -26513,6 +26513,20 @@
         "title": "MessageStartPayload",
         "type": "object"
       },
+      "MessageUserPayload": {
+        "additionalProperties": false,
+        "description": "``message.user``. ``gateway/local_viewer_events.publish_user_rows``: a visible user row of the running\nturn (its prompt, a queued prompt that just ran, a redirect/steer correction), published the moment\nthe agent commits it (``agent/session_persistence._db_flush_write``), before the reply it provokes\nstreams. ``message`` is the row exactly as ``session.resume``'s ``display_messages`` projects it, so\nhidden, model-only and scaffold rows never reach a viewer. A viewer keys it on ``row_id`` (a re-sent\nframe is the row it already has) and binds the submitter's optimistic copy by\n``display_metadata.submission_id``, never by text.",
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/TranscriptMessage"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "MessageUserPayload",
+        "type": "object"
+      },
       "MoaAggregatingPayload": {
         "additionalProperties": false,
         "properties": {
@@ -55483,6 +55497,18 @@
           "name": "payload",
           "schema": {
             "$ref": "#/components/schemas/MessageStartPayload"
+          }
+        }
+      ]
+    },
+    {
+      "name": "message.user",
+      "summary": "A visible user row of the running turn was committed; viewers show it before the reply.",
+      "params": [
+        {
+          "name": "payload",
+          "schema": {
+            "$ref": "#/components/schemas/MessageUserPayload"
           }
         }
       ]

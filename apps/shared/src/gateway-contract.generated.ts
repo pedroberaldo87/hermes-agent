@@ -6390,6 +6390,10 @@ export interface MessageStartPayload {
   text?: string | null
   turn_id?: string | null
 }
+/** ``message.user``. ``gateway/local_viewer_events.publish_user_rows``: a visible user row of the running turn (its prompt, a queued prompt that just ran, a redirect/steer correction), published the moment the agent commits it (``agent/session_persistence._db_flush_write``), before the reply it provokes streams. ``message`` is the row exactly as ``session.resume``'s ``display_messages`` projects it, so hidden, model-only and scaffold rows never reach a viewer. A viewer keys it on ``row_id`` (a re-sent frame is the row it already has) and binds the submitter's optimistic copy by ``display_metadata.submission_id``, never by text. */
+export interface MessageUserPayload {
+  message: TranscriptMessage
+}
 /** ``message.delta``. A session-authority local-viewer turn also publishes ``text: null``: the reply segment boundary (the agent's ``stream_delta_callback(None)``, before tool lines) that closes the classic CLI's reply box. Every other viewer ignores an empty chunk. A prompt turn stamps ``turn_id`` + ``segment`` (interim seals before it) + ``offset`` (UTF-16 code units of that segment already sent): a client drops a re-sent chunk it already applied. */
 export interface MessageDeltaPayload {
   text: string | null
@@ -7902,6 +7906,8 @@ export interface BackendGatewayEventMap {
   'message.reaction': MessageReactionPayload
   /** A turn began streaming; an automation turn carries its async-result card. */
   'message.start': MessageStartPayload
+  /** A visible user row of the running turn was committed; viewers show it before the reply. */
+  'message.user': MessageUserPayload
   /** The MoA aggregator started. */
   'moa.aggregating': MoaAggregatingPayload
   /** MoA phase transition (currently only ``aggregator``). */
@@ -8041,6 +8047,7 @@ export const GATEWAY_EVENT_TYPES = [
   'message.interim',
   'message.reaction',
   'message.start',
+  'message.user',
   'moa.aggregating',
   'moa.phase',
   'moa.progress',

@@ -20,7 +20,8 @@ from typing import Literal
 from pydantic import Field
 
 from .base import JsonValue, Payload, WireEnum
-from .common import MessageReaction, PlanGauge, SessionLiveInfo, SubagentStatus, ToolLabel, ToolLabelKind, Usage
+from .common import (MessageReaction, PlanGauge, SessionLiveInfo, SubagentStatus, ToolLabel, ToolLabelKind,
+                     TranscriptMessage, Usage)
 from .config_free_tier_control import FreeTierChallengePayload, SessionControlSnapshot
 from .registry import event
 
@@ -171,6 +172,22 @@ class MessageStartPayload(Payload):
 
 event("message.start", MessageStartPayload,
       doc="A turn began streaming; an automation turn carries its async-result card.")
+
+
+class MessageUserPayload(Payload):
+    """``message.user``. ``gateway/local_viewer_events.publish_user_rows``: a visible user row of the running
+    turn (its prompt, a queued prompt that just ran, a redirect/steer correction), published the moment
+    the agent commits it (``agent/session_persistence._db_flush_write``), before the reply it provokes
+    streams. ``message`` is the row exactly as ``session.resume``'s ``display_messages`` projects it, so
+    hidden, model-only and scaffold rows never reach a viewer. A viewer keys it on ``row_id`` (a re-sent
+    frame is the row it already has) and binds the submitter's optimistic copy by
+    ``display_metadata.submission_id``, never by text."""
+
+    message: TranscriptMessage
+
+
+event("message.user", MessageUserPayload,
+      doc="A visible user row of the running turn was committed; viewers show it before the reply.")
 
 
 class StreamDeltaPayload(Payload):

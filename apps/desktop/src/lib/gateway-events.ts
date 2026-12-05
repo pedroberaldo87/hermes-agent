@@ -32,6 +32,7 @@ export const UNSCOPED_STREAM_EVENT_TYPES = new Set([
   'message.delta',
   'message.interim',
   'message.start',
+  'message.user',
   'reasoning.available',
   'reasoning.delta',
   'secret.request',

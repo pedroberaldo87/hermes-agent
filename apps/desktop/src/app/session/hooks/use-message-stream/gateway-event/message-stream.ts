@@ -28,6 +28,7 @@ import { pruneFinishedSessionSubagents } from '@/store/subagents'
 import { clearActiveSessionTodos } from '@/store/todos'
 
 import { continueStoppedReply } from '../interrupted-reply'
+import { applyLiveUserRow, liveUserRowMessage } from '../live-user-row'
 import { segmentStamp } from '../segment-identity'
 
 import { oweTurnEndReport } from './turn-end-report'
@@ -276,6 +277,23 @@ export function handleMessageStreamEvent(ctx: GatewayEventContext): boolean {
 
   if (event.type === 'message.start') {
     return handleMessageStart(ctx)
+  }
+
+  if (event.type === 'message.user') {
+    // The turn's committed user row, before the reply it provokes: every window of the
+    // conversation draws it now, not only the one that sent it (live-user-row.ts).
+    const raw = (payload as { message?: unknown } | undefined)?.message
+    const row = liveUserRowMessage(raw)
+
+    if (sessionId && row) {
+      const steer = (raw as { display_kind?: unknown }).display_kind === 'steer'
+
+      // Output already queued belongs above the row: it streamed before the row committed.
+      flushQueuedDeltas(sessionId)
+      updateSessionState(sessionId, state => (state.interrupted ? state : applyLiveUserRow(state, row, { steer })))
+    }
+
+    return true
   }
 
   if (event.type === 'message.delta') {
