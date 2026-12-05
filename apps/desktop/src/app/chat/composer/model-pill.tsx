@@ -17,6 +17,7 @@ import { contextBudgetLabel, contextPickBase } from '@/lib/context-variant'
 import { ChevronDown } from '@/lib/icons'
 import { formatModelPillLabel, providerDisplayName } from '@/lib/model-status-label'
 import { cn } from '@/lib/utils'
+import { usePendingContextModelSwitch } from '@/store/model-context-switch'
 import { $currentModelSource, setModelPickerOpen } from '@/store/session'
 import { usePortalShell } from '@/store/shell-variant'
 
@@ -38,6 +39,36 @@ const PILL = cn(
   'h-(--composer-control-size) min-w-0 shrink gap-1 rounded-md px-2 text-xs font-normal',
   'text-(--ui-text-tertiary) hover:bg-(--chrome-action-hover) hover:text-foreground'
 )
+
+function useModelPillDisplay(
+  view: ReturnType<typeof useSessionView>,
+  model: ChatBarState['model'],
+  compact: boolean,
+  disabled: boolean
+) {
+  // Prefer the chat-bar snapshot, with a live fallback. While a pick is being
+  // applied, both routes yield to the pre-switch display captured by the plan.
+  const viewModel = useStore(view.$model)
+  const viewProvider = useStore(view.$provider)
+  const runtimeId = useStore(view.$runtimeId)
+  const pending = usePendingContextModelSwitch(runtimeId)
+  return {
+    compactLabel: compact && !pending,
+    currentModel: pending?.plan.guard.current_model ?? (model.model || viewModel),
+    currentProvider: pending?.plan.currentProvider ?? (model.provider || viewProvider),
+    pickerDisabled: disabled || Boolean(pending),
+    runtimeId,
+    switching: Boolean(pending)
+  }
+}
+
+function ModelPillIndicator({ switching }: { switching: boolean }) {
+  return switching ? (
+    <span data-testid="model-switch-pending">
+      <GlyphSpinner className="shrink-0 opacity-50" spinner="braille" />
+    </span>
+  ) : <ChevronDown className="portal-composer-pill-caret size-2.5 shrink-0 opacity-50" />
+}
 
 /**
  * Composer model selector — the relocated status-bar pill. Reuses the live
@@ -61,17 +92,12 @@ export function ModelPill({
   // Two return branches below, one handle: only ever one of them mounts.
   const tourMarker = useTourMarker('model-pill')
   const view = useSessionView()
-  // Prefer the chat-bar snapshot (already view-scoped by ChatView); fall back
-  // to the live SessionView atoms so a mid-flight session.info still paints.
-  const viewModel = useStore(view.$model)
-  const viewProvider = useStore(view.$provider)
-  const currentModel = model.model || viewModel
-  const currentProvider = model.provider || viewProvider
+  const { compactLabel, currentModel, currentProvider, pickerDisabled, runtimeId, switching } =
+    useModelPillDisplay(view, model, compact, disabled)
   const fastMode = useStore(view.$fast)
   const serviceTier = useStore(view.$serviceTier ?? UNKNOWN_TIER)
   const reasoningEffort = useStore(view.$reasoningEffort)
   const modelSource = useStore($currentModelSource)
-  const runtimeId = useStore(view.$runtimeId)
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
@@ -90,7 +116,7 @@ export function ModelPill({
   useEffect(
     () =>
       onComposerModelMenuRequest(target => {
-        if (target !== scope.target || disabled) {
+        if (target !== scope.target || pickerDisabled) {
           return
         }
 
@@ -128,7 +154,7 @@ export function ModelPill({
           setModelPickerOpen(true)
         }
       }),
-    [scope.target, disabled, hasLiveMenu]
+    [scope.target, pickerDisabled, hasLiveMenu]
   )
 
   // The composer pick is sticky: a manual selection is pinned and every NEW
@@ -155,7 +181,7 @@ export function ModelPill({
   const hideCaret = portal && !compact && Boolean(model.reasoningMenuContent) && model.supportsReasoning !== false
   const label = (
     <ModelPillLabel
-      compact={compact}
+      compact={compactLabel}
       currentModel={currentModel}
       fastMode={fastMode}
       model={model}
@@ -164,12 +190,13 @@ export function ModelPill({
       pinnedOverride={pinnedOverride}
       runtimeId={runtimeId}
       serviceTier={serviceTier}
+      switching={switching}
     />
   )
 
   // Compact (floating composer): a snug square holding just the chevron — no pill
   // padding, sized to match the other composer icon buttons.
-  const pillClass = compact
+  const pillClass = compactLabel
     ? cn(
         'size-(--composer-control-size) shrink-0 justify-center gap-0 rounded-md p-0',
         'text-(--ui-text-tertiary) hover:bg-(--chrome-action-hover) hover:text-foreground'
@@ -191,7 +218,7 @@ export function ModelPill({
           data-caret-hidden={hideCaret ? 'true' : undefined}
           data-testid="model-pill"
           data-tour={tourMarker}
-          disabled={disabled}
+          disabled={pickerDisabled}
           onClick={() => setModelPickerOpen(true)}
           type="button"
           variant="ghost"
@@ -223,7 +250,7 @@ export function ModelPill({
             data-caret-hidden={hideCaret ? 'true' : undefined}
             data-testid="model-pill"
             data-tour={tourMarker}
-            disabled={disabled}
+            disabled={pickerDisabled}
             type="button"
             variant="ghost"
           >
@@ -265,7 +292,8 @@ function ModelPillLabel({
   pinnedLabel,
   pinnedOverride,
   runtimeId,
-  serviceTier
+  serviceTier,
+  switching
 }: {
   compact: boolean
   currentModel: string
@@ -276,6 +304,7 @@ function ModelPillLabel({
   pinnedOverride: boolean
   runtimeId: null | string
   serviceTier: string
+  switching: boolean
 }) {
   if (compact) {
     return <ChevronDown className="portal-composer-pill-caret size-3.5 shrink-0 opacity-70" />
@@ -309,7 +338,7 @@ function ModelPillLabel({
           role="img"
         />
       )}
-      <ChevronDown className="portal-composer-pill-caret size-2.5 shrink-0 opacity-50" />
+      <ModelPillIndicator switching={switching} />
     </>
   )
 }

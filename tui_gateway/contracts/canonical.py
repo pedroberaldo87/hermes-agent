@@ -14,7 +14,7 @@ from typing import Literal
 from pydantic import Field
 
 from .base import JsonValue, Params, Result
-from .common import McpServerStatus, OpenModel, PlanGauge, ProfileParams, ProjectRef, Usage
+from .common import McpServerStatus, ModelContextGuard, OpenModel, PlanGauge, ProfileParams, ProjectRef, Usage
 from .events import SkinPayload
 from .groups_bot_relay import (
     GroupsPeerInviteResult, GroupsPeerRegisterResult, GroupsPeerRevokeResult, RoomParams, RoomTaskReceipt,
@@ -183,6 +183,7 @@ class SessionInventoryFields(Result):
     unknown_toolsets: list[str] | None = None  # main's "Unknown toolsets" warning, judged by the gateway
     # The resident agent's status-bar usage (``gateway/session_usage.py::snapshot_usage``); absent agentless.
     usage: Usage | None = None
+    model_context_guard: ModelContextGuard | None = None
 
 
 class CanonicalClientLabel(Result):

@@ -21,6 +21,7 @@ import { resetBrowseState } from '@/store/composer-input-history'
 import { journalOutgoingSend, type OutgoingSend } from '@/store/composer-outbox'
 import { enqueueQueuedPrompt, type QueuedPromptEntry, serverOwnsComposerQueue } from '@/store/composer-queue'
 import { hasConnectionRequest, skipConnectionRequest } from '@/store/connection-request'
+import { isContextModelSwitchPending, planContextModelSlash } from '@/store/model-context-switch'
 import { notify } from '@/store/notifications'
 import { isOnboardingChat } from '@/store/onboarding-session'
 import { answerParkedCard, skipParkedCards, yieldParkedCardsToMessage } from '@/store/parked-card-answers'
@@ -268,6 +269,7 @@ export function useComposerSubmit({
           requestedSurfaceId === surfaceId &&
           paneVisible &&
           !sessionLoading &&
+          !isContextModelSwitchPending(sessionId) &&
           !refusesExternalSubmit(inputDisabled, backendTransition)
         ) {
           const current = externalSubmitRef.current
@@ -605,6 +607,19 @@ export function useComposerSubmit({
     return pathifyRefs(draftRef.current)
   }
 
+  const refusesDraft = (text: string, payloadPresent: boolean, editorHadFocus: boolean) =>
+    (!queueEdit && isContextModelSwitchPending(sessionId) && (!busy || payloadPresent)) ||
+    refusedDuringSetup(text) || staysInComposer(text, payloadPresent) || queuedTypedPrompt(text, editorHadFocus)
+
+  // A locally guarded /model is a decision, not a message: no draft or parked card is consumed.
+  const dispatchContextModelSlash = (text: string): boolean => {
+    if (queueEdit || !sessionId || attachments.length || !isSlashCommandText(text) || !planContextModelSlash(sessionId, text)) {
+      return false
+    }
+    void onSubmit(text, { attachments: [], sessionId, storedSessionId: activeQueueSessionKey })
+    return true
+  }
+
   const submitDraft = () => {
     if (sessionLoading || (disabled && !replyPaused)) {
       return
@@ -616,13 +631,17 @@ export function useComposerSubmit({
 
     // An attached `/queue` goes before the hold: it queues while the reply is paused, like the
     // plain words it carries (the guard above lets a disabled composer through only then).
-    if (refusedDuringSetup(text) || staysInComposer(text, payloadPresent) || queuedTypedPrompt(text, editorHadFocus)) {
+    if (refusesDraft(text, payloadPresent, editorHadFocus)) {
       return
     }
 
     const hold = holdsForContinuation(text, payloadPresent)
 
     if (disabled && !hold) {
+      return
+    }
+
+    if (dispatchContextModelSlash(text)) {
       return
     }
 
@@ -705,7 +724,7 @@ export function useComposerSubmit({
   // active model request with its displayed context or waits for the current
   // tool boundary. If the turn already ended, queue the words instead.
   const steerDraft = (mode: 'interrupt' | 'steer' = 'interrupt') => {
-    if (sessionLoading) {
+    if (sessionLoading || isContextModelSwitchPending(sessionId)) {
       return
     }
 
@@ -786,7 +805,13 @@ export function useComposerSubmit({
 
   const queueDraft = (force = false) => {
     // A paused reply's chat queues like a busy one (see submitDraft).
-    if (sessionLoading || (disabled && !replyPaused) || !(busy || replyPaused) || refusedDuringSetup(draftRef.current)) {
+    if (
+      sessionLoading ||
+      isContextModelSwitchPending(sessionId) ||
+      (disabled && !replyPaused) ||
+      !(busy || replyPaused) ||
+      refusedDuringSetup(draftRef.current)
+    ) {
       return
     }
 

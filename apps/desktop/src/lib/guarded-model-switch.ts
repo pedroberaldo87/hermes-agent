@@ -53,10 +53,8 @@ export interface SurfaceModelSwitchConfirmOptions<T extends GuardedModelSwitchRe
  * Resolves `true` when the switch was applied, `false` when it was declined,
  * went stale, or failed (a failure surfaces its own toast).
  */
-export async function surfaceModelSwitchConfirm<T extends GuardedModelSwitchResult>(
-  options: SurfaceModelSwitchConfirmOptions<T>
-): Promise<boolean> {
-  const accepted = await confirm({
+export function askModelSwitchConfirm(options: { confirmMessage?: string; model?: string }): Promise<boolean> {
+  return confirm({
     cancelLabel: translateNow('desktop.modelSwitchKeepLabel'),
     confirmLabel: translateNow('desktop.modelSwitchConfirmLabel'),
     description: options.confirmMessage?.trim() || translateNow('desktop.modelSwitchConfirmBody'),
@@ -65,8 +63,12 @@ export async function surfaceModelSwitchConfirm<T extends GuardedModelSwitchResu
       ? translateNow('desktop.modelSwitchConfirmTitle', options.model)
       : translateNow('desktop.modelSwitchConfirmTitleFallback')
   })
+}
 
-  if (!accepted) {
+export async function surfaceModelSwitchConfirm<T extends GuardedModelSwitchResult>(
+  options: SurfaceModelSwitchConfirmOptions<T>
+): Promise<boolean> {
+  if (!(await askModelSwitchConfirm(options))) {
     return false
   }
 

@@ -284,6 +284,26 @@ def usage_frame(stats: dict) -> dict:
     return {"usage": tui_usage(stats), **stats}
 
 
+def publish_model_context_guard(turn, agent) -> None:
+    """The model-switch guard facts of a local viewer's session as their own ``session.usage`` frame, sent
+    beside the stats frame: ``usage_frame`` stays exactly the counters (upstream fixes that shape), and a
+    frame without counters leaves the status bar alone (``usageFromTick`` reads nothing in it). No store
+    read or token estimation on a usage tick. Never breaks the turn."""
+    owner = getattr(turn, "_approval_owner", None)
+    if owner is None or agent is None:
+        return
+    with contextlib.suppress(Exception):
+        from gateway.config import Platform
+        from gateway.session_mutation_model import model_context_guard
+        from hermes_cli.model_selection_guards import _context_cache_threshold, selection_context_for_agent
+        if getattr(getattr(getattr(turn, "_ctx", None), "source", None), "platform", None) != Platform.LOCAL:
+            return
+        context = selection_context_for_agent(agent)
+        guard = model_context_guard(context, _context_cache_threshold()) if context else None
+        authority, session_id, generation = owner
+        authority.publish_execution(session_id, generation, "session.usage", {"model_context_guard": guard})
+
+
 def publish_usage(turn, agent, *, record: bool = False) -> None:
     """One ``session.usage`` frame on the viewer's stream; never breaks the turn. At turn end
     (``record``) the same dict rides the captured execution result, so the turn's
@@ -293,6 +313,7 @@ def publish_usage(turn, agent, *, record: bool = False) -> None:
     with contextlib.suppress(Exception):
         stats = usage_stats(agent)
         turn._publish_execution("session.usage", usage_frame(stats))
+        publish_model_context_guard(turn, agent)
         if record:
             from gateway.session_results import execution_result
             captured = execution_result.get()

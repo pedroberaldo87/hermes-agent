@@ -6,7 +6,6 @@ import {
   assistantTextPart,
   type ChatMessage,
   chatMessageText,
-  type GatewayEventPayload,
   preserveLocalAssistantErrors,
   textPart,
   toChatMessages
@@ -66,7 +65,7 @@ import type { SessionCreateResponse, SessionInfo, SessionResumeResult, SessionRu
 
 import type { ClientSessionState } from '../../../types'
 import { modelPickKey } from '../model-pick-ledger'
-import { fenceRuntimeSnapshotPatch, sessionInfoStatePatch } from '../use-message-stream/utils'
+import { fenceRuntimeSnapshotPatch, runtimeInfoStatePatch } from '../use-message-stream/utils'
 
 import {
   committedReplyCovers,
@@ -2182,7 +2181,7 @@ export function applyRuntimeInfo(
 
   reportRuntimeInfoAppState(info, owner)
 
-  const sessionState: SessionRuntimeStatePatch = sessionInfoStatePatch(info as GatewayEventPayload)
+  const sessionState: SessionRuntimeStatePatch = runtimeInfoStatePatch(info, sessionId, owner)
 
   if (sessionId) {
     // Before publishing: the composer globals and the caller's spread both read this patch.

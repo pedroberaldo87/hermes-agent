@@ -506,6 +506,7 @@ export class CanonicalDesktopProtocol {
   // confirmed intent and re-sends it verbatim: the token is part of the retained mutation's key,
   // so the retry keeps its request id and the owner resolves it as an exact retry.
   private confirmedModel(params: Record<string, unknown>, payload: Record<string, unknown>): Record<string, unknown> {
+    if (params.context_preflight) { payload = { ...payload, context_preflight: params.context_preflight } }
     const key = this.modelConfirmationKey(params, payload)
     const confirmation = this.modelConfirmations.get(key)
 

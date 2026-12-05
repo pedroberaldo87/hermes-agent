@@ -34,6 +34,7 @@ import { beginProfilePick } from '@/store/default-profile'
 import { noteCommittedDraftOwner } from '@/store/draft-url-sync'
 import { activeGatewayConnectionId } from '@/store/gateway'
 import { applyGoalStatusText } from '@/store/goals'
+import { type ContextModelReceipt, isContextModelSwitchPending, planContextModelSlash, runContextModelSwitch } from '@/store/model-context-switch'
 import { dismissNotification, notify, notifyError, RECOVERY_ACTIONS } from '@/store/notifications'
 import { setPetScale } from '@/store/pet-gallery'
 import { $petGenInput, openPetGenerate } from '@/store/pet-generate'
@@ -407,6 +408,10 @@ export function useSlashCommand(deps: SlashCommandDeps) {
 
         const { render: renderSlashOutput, sessionId, storedSessionId } = resolved
 
+        if (name === 'model' && isContextModelSwitchPending(sessionId)) {
+          return
+        }
+
         // Resolve the INVOCATION, not just the name: a command the desktop owns
         // for its management surface can still delegate individual subcommands
         // to the backend (`/skills pending` — see desktopSubcommandAllowlist).
@@ -546,6 +551,52 @@ export function useSlashCommand(deps: SlashCommandDeps) {
           })
         }
 
+        const tryContextModelExec = () => {
+          const plan = name === 'model' ? planContextModelSlash(sessionId, command) : undefined
+          if (!plan) {
+            return
+          }
+          return runContextModelSwitch(plan, (context_preflight, confirmOtherGuard) =>
+            requestGateway<ContextModelReceipt & SlashExecResponse>('slash.exec', {
+              command: command.replace(/^\/+/, ''), session_id: sessionId, context_preflight,
+              ...(confirmOtherGuard ? { confirm_expensive_model: true } : {})
+            }), receipt => {
+            const { model, provider, revision } = receipt
+            if (model && provider && revision !== undefined) {
+              updateSessionState(sessionId, state => (state.modelRevision ?? -1) < revision
+                ? { ...state, model, provider, modelRevision: revision, revision: Math.max(state.revision ?? 0, revision) }
+                : state, storedSessionId)
+            }
+          }).then(result => {
+            if (result && result.status !== 'deferred') {
+              renderSlashOutput(result.output || '/model: no output')
+            }
+          }).catch(error => {
+            notifyError(error, copy.modelSwitchFailed)
+          })
+        }
+
+        const guardedSwitch = tryContextModelExec()
+        if (guardedSwitch) {
+          await guardedSwitch
+          return
+        }
+
+        const renderExecReply = (result: unknown) => {
+          const output = result && typeof result === 'object' ? (result as SlashExecResponse) : null
+          const body = output?.output || `/${name}: no output`
+
+          // `/goal status|pause|resume|clear` come back as plain exec output
+          // ("⊙ Goal (active, 3/20 turns): …", "⏸ Goal paused: …", "✓ Goal
+          // cleared." …). Mirror it into the goal store so the composer
+          // indicator tracks pause/resume/clear immediately.
+          if (name === 'goal' && output?.output) {
+            applyGoalStatusText(sessionId, output.output)
+          }
+
+          renderSlashOutput(output?.warning ? `warning: ${output.warning}\n${body}` : body)
+        }
+
         try {
           const execParams = { session_id: sessionId, command: command.replace(/^\/+/, '') }
           const result = await requestGateway<unknown>('slash.exec', execParams)
@@ -562,18 +613,7 @@ export function useSlashCommand(deps: SlashCommandDeps) {
             return
           }
 
-          const output = result && typeof result === 'object' ? (result as SlashExecResponse) : null
-          const body = output?.output || `/${name}: no output`
-
-          // `/goal status|pause|resume|clear` come back as plain exec output
-          // ("⊙ Goal (active, 3/20 turns): …", "⏸ Goal paused: …", "✓ Goal
-          // cleared." …). Mirror it into the goal store so the composer
-          // indicator tracks pause/resume/clear immediately.
-          if (name === 'goal' && output?.output) {
-            applyGoalStatusText(sessionId, output.output)
-          }
-
-          renderSlashOutput(output?.warning ? `warning: ${output.warning}\n${body}` : body)
+          renderExecReply(result)
 
           return
         } catch (error) {

@@ -90,6 +90,8 @@ class LiveSession:
     # ``(revision key, payload)`` of the last ``session.context_breakdown``: Desktop re-polls it on
     # every idle mount and reconnect, and a rebuild walks the whole stored transcript (#140667).
     context_breakdown: tuple | None = None
+    # The cold model-switch guard validates a priced transcript once per anchor and revision.
+    model_context_anchor: tuple | None = None
     # The compacted size an off-turn compaction published (``session_usage.publish_compacted_context``):
     # what ``session.stats`` / a resume snapshot answers until an agent measures the session again.
     compacted_context: dict | None = None

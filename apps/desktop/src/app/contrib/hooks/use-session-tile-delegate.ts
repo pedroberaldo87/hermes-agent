@@ -16,7 +16,6 @@ import { translateNow } from '@/i18n/runtime'
 import {
   type ChatMessage,
   chatMessageText,
-  type GatewayEventPayload,
   rearmRunningToolTail,
   toChatMessages
 } from '@/lib/chat-messages'
@@ -51,7 +50,7 @@ import { refreshCronRunWriteGate } from '../../cron/open-cron-run'
 import { modelPickKey } from '../../session/hooks/model-pick-ledger'
 import {
   fenceRuntimeSnapshotPatch,
-  sessionInfoStatePatch,
+  runtimeInfoStatePatch,
   type SessionRuntimeStatePatch,
   STALE_REVISION_PATCH_KEYS
 } from '../../session/hooks/use-message-stream/utils'
@@ -108,7 +107,7 @@ function tileResumeRuntimeFields(
     return {}
   }
 
-  const patch = sessionInfoStatePatch(info as GatewayEventPayload)
+  const patch = runtimeInfoStatePatch(info, runtimeId, owner)
   const scope = tileRestScope(owner)
 
   fenceRuntimeSnapshotPatch(

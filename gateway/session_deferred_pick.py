@@ -36,7 +36,16 @@ def defer_pick(authority, actor, ref, params):
         authority.epoch, key=key, digest=digest, session_id=ref.session_id, pick=DeferredPick(
             operation=operation, principal_id=actor.subject, request_id=params['request_id'], payload=params['payload'],
             shown=shown))
-    return result
+    return with_application_id(operation, params['request_id'], result)
+
+
+def with_application_id(operation, request_id, result):
+    """The store's deferred receipt keeps the upstream shape; the viewer matches a model pick's
+    application by the stable id the store also keeps in the slot (``deferred-pick:<request_id>``). An
+    exact retry replays the stored receipt, so it passes through here too."""
+    if operation != 'model' or result.get('status') != 'deferred' or 'application_id' in result:
+        return result
+    return {**result, 'application_id': 'deferred-pick:' + request_id}
 
 
 async def reask_on_attach(authority, ref, live):
@@ -66,7 +75,8 @@ async def _commit(authority, ref, entry, operation):
               'expected_revision': row.runtime_revision, 'expected_generation': row.runtime_generation,
               'operation': operation, 'payload': entry['payload']}
     try:
-        return await write_mutation(authority, ref, params, None, principal_id=entry['principal_id'])
+        return await write_mutation(authority, ref, params, None, principal_id=entry['principal_id'],
+                                    application_id=entry['application_id'] if operation == 'model' else None)
     except MUTATION_GUARD_REFUSALS:
         return None
     except AuthorityRefusal as exc:
@@ -133,7 +143,8 @@ async def apply_deferred_pick(authority, ref, live):
         provider = current.model_config.get('provider') if current else None
         # The committed selection rides along, so a viewer that declines paints it back.
         live.event_stream.publish(ref.session_id, {
-            **result, 'payload': pick['payload'], 'committed_model': current.model if current else None,
+            **result, 'application_id': pick['application_id'], 'payload': pick['payload'],
+            'committed_model': current.model if current else None,
             **({'committed_provider': provider} if provider else {})}, event_type='session.updated')
         return
     await asyncio.to_thread(store.runtime.forget_deferred_pick, ref.session_id, stored=raw)
@@ -144,5 +155,6 @@ async def apply_deferred_pick(authority, ref, live):
         current = await asyncio.to_thread(store.sessions.get, ref.session_id)
         provider = current.model_config.get('provider') if current else None
         live.event_stream.publish(ref.session_id, {
-            **result, 'target_model': pick['payload']['model'], 'model': current.model if current else None,
+            **result, 'application_id': pick['application_id'],
+            'target_model': pick['payload']['model'], 'model': current.model if current else None,
             **({'provider': provider} if provider else {})}, event_type='session.updated')

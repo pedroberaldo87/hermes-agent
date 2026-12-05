@@ -102,6 +102,8 @@ const PARENT_ATTACH_REQUIRED = new Set(['session.branch_stored', 'session.branch
 // legacy `PromptSubmitParams` rejects `attachments` with 4000. A message-level `session.branch`
 // keeps its legacy `count` prefix; only the canonical row boundary is dropped.
 const LEGACY_STRIP: Record<string, string[]> = {
+  'config.set': ['context_preflight'],
+  'slash.exec': ['context_preflight'],
   'session.create': ['request_id'],
   'session.branch_stored': ['request_id'],
   'session.branch': ['through_message_id'],

@@ -5135,6 +5135,7 @@ export interface CanonicalSessionInfo {
   tool_availability_warnings?: string[] | null
   unknown_toolsets?: string[] | null
   usage?: Usage | null
+  model_context_guard?: ModelContextGuard | null
   source: string
   model?: string | null
   lazy: boolean
@@ -5160,6 +5161,12 @@ export interface CanonicalSessionInfo {
   credential_hint?: string | null
   config_warning?: string | null
   [key: string]: unknown
+}
+/** Owner-measured context facts for the large-context model-switch warning. */
+export interface ModelContextGuard {
+  current_model: string
+  tokens: number
+  threshold: number
 }
 /** The client a session's creator declared itself as (``session.create`` ``client``); ``kind`` only when it named one this owner knows. */
 export interface CanonicalClientLabel {
@@ -5568,6 +5575,7 @@ export interface CanonicalSnapshotInfo {
   tool_availability_warnings?: string[] | null
   unknown_toolsets?: string[] | null
   usage?: Usage | null
+  model_context_guard?: ModelContextGuard | null
   desktop_protocol: 'hermes-gateway-v1'
   source?: string | null
   model?: string | null
@@ -6465,6 +6473,7 @@ export interface StatusUpdatePayload {
 /** ``usage``: the status-bar view (``server._get_usage``), sent by the embedded backend's ticker (``server._start_usage_ticker``) and by a canonical local viewer's gateway after every API call and at turn end (``gateway/session_usage.py::usage_frame``). Read this. Deprecated: the top-level session-cumulative counters (``usage_stats``, the ``session.stats`` dict) that the gateway frame also carries. They are kept for existing readers; new readers use ``usage``, or ``session.stats`` for the raw counters. The embedded ticker never sends them. */
 export interface SessionUsagePayload {
   usage?: Usage | null
+  model_context_guard?: ModelContextGuard | null
   input_tokens?: number | null
   output_tokens?: number | null
   cache_read_tokens?: number | null

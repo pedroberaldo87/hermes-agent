@@ -39,6 +39,7 @@ import {
 import { POPOUT_WIDTH_REM } from '@/store/composer-popout'
 import { parkQueuedPrompts } from '@/store/composer-queue'
 import { $hudMode } from '@/store/hud'
+import { isContextModelSwitchPending, usePendingContextModelSwitch } from '@/store/model-context-switch'
 import { $chatOnboardingSolo } from '@/store/onboarding-intro'
 import { useReplyPaused } from '@/store/paused-replies'
 import { sessionBlockingPrompt } from '@/store/prompts'
@@ -49,7 +50,7 @@ import { $threadScrolledUpBySession } from '@/store/thread-scroll'
 import { $autoSpeakReplies } from '@/store/voice-prefs'
 import { useTheme } from '@/themes'
 
-import { deriveBusySubmitState } from './busy-submit-state'
+import { type BusySubmitInputs, deriveBusySubmitState } from './busy-submit-state'
 import { ComposerDockGlow, ComposerPopoutChrome, QueuedEditBanner } from './chat-bar-parts'
 import { ComposerCodingStatus } from './coding-status'
 import { useCompactControlsSheet } from './compact-controls-sheet'
@@ -414,6 +415,33 @@ function activePausedReply(replyPaused: boolean, sessionLoading: boolean): boole
   return replyPaused && !sessionLoading
 }
 
+function useContextSwitchSubmitState(
+  sessionId: string | null | undefined,
+  inputs: BusySubmitInputs,
+  cardWaiting: boolean
+) {
+  const pending = Boolean(usePendingContextModelSwitch(sessionId))
+  const { busyAction, canSteer, canSubmit } = deriveBusySubmitState(inputs)
+  // The classic control's empty-composer Stop still works during a switch.
+  return {
+    busyAction,
+    canSteer: canSteer && !pending,
+    canSubmit: canSubmit && !pending,
+    canSubmitOrStop: canSubmit && (!pending || (inputs.busy && !inputs.hasComposerPayload)),
+    cardWaiting: cardWaiting || pending
+  }
+}
+
+function composerEnterLocked(
+  sessionLoading: boolean,
+  disabled: boolean,
+  replyPaused: boolean,
+  queueEdit: QueueEditState | null,
+  sessionId: string | null | undefined
+) {
+  return isEnterBlocked(sessionLoading, disabled, replyPaused) || (!queueEdit && isContextModelSwitchPending(sessionId))
+}
+
 // health: allow CC -- HADESK-378: the classic and portal composer bodies are extracted into own modules; the remaining count is the one redesign switch
 // health: allow FUNC_LINES -- HADESK-378: bodies extracted; what stays is the shared state engine plus the two-body branch
 export function ChatBar({
@@ -681,10 +709,10 @@ export function ChatBar({
   })
 
   const hasComposerPayload = hasText || attachments.length > 0
-  const { cardWaiting } = useCardWaitingSubmit(sessionId ?? null, busy, hasComposerPayload)
+  const { cardWaiting: hasWaitingCard } = useCardWaitingSubmit(sessionId ?? null, busy, hasComposerPayload)
   const replyPaused = useReplyPaused(activeQueueSessionKey, sessionId)
 
-  const { busyAction, canSteer, canSubmit } = deriveBusySubmitState({
+  const { busyAction, canSteer, canSubmit, canSubmitOrStop, cardWaiting } = useContextSwitchSubmitState(sessionId, {
     attachmentCount: attachments.length,
     blockingPrompt,
     busy,
@@ -693,7 +721,7 @@ export function ChatBar({
     hasComposerPayload,
     hasSteerHandler: !!onSteer,
     isSteerableText
-  })
+  }, hasWaitingCard)
 
   // Resting / reconnecting / starting placeholder text, re-rolled only on a real
   // conversation change.
@@ -1322,7 +1350,7 @@ export function ChatBar({
       const editorText = liveComposerDraft(editorRef.current, draftRef.current)
       const hasLivePayload = editorText.trim().length > 0 || attachments.length > 0
 
-      if (isEnterBlocked(sessionLoading, disabled, replyPaused)) {
+      if (composerEnterLocked(sessionLoading, disabled, replyPaused, queueEdit, sessionId)) {
         return
       }
 
@@ -1471,7 +1499,7 @@ export function ChatBar({
       autoSpeak={autoSpeak}
       busy={busy}
       {...pausedReplyControls(activePausedReply(replyPaused, sessionLoading), busyAction, canSteer ? () => steerDraft('steer') : undefined)}
-      canSubmit={canSubmit}
+      canSubmit={canSubmitOrStop}
       cardWaiting={cardWaiting}
       compactModelPill={poppedOut || compactPill}
       conversation={{

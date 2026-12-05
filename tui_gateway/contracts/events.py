@@ -19,6 +19,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from . import common
 from .base import JsonValue, Payload, WireEnum
 from .common import (MessageReaction, PlanGauge, SessionLiveInfo, SubagentStatus, ToolLabel, ToolLabelKind,
                      TranscriptMessage, Usage)
@@ -371,6 +372,7 @@ class SessionUsagePayload(Payload):
     ``usage``, or ``session.stats`` for the raw counters. The embedded ticker never sends them."""
 
     usage: Usage | None = None
+    model_context_guard: common.ModelContextGuard | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
     cache_read_tokens: int | None = None

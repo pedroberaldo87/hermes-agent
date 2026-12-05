@@ -25,6 +25,14 @@ class PlanGauge(Result):
     resets_at_ms: int | None = None
 
 
+class ModelContextGuard(Result):
+    """Owner-measured context facts for the large-context model-switch warning."""
+
+    current_model: str
+    tokens: int
+    threshold: int
+
+
 class Usage(OpenModel):
     """``tui_gateway/server.py::_get_usage`` + ``agent/context_breakdown.py::context_usage_fields``."""
 

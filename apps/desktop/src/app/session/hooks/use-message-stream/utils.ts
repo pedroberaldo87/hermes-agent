@@ -2,6 +2,9 @@ import { type ChatMessage, chatMessageText, type GatewayEventPayload, textPart }
 import { normalizePersonalityValue } from '@/lib/chat-runtime'
 import type { ErrorSurface } from '@/lib/error-surface'
 import { isTodoToolName } from '@/lib/todos'
+import { modelContextKey, noteModelContextGuard } from '@/store/model-context-switch'
+import type { SessionOwnerScope } from '@/store/session-request-router'
+import type { SessionRuntimeInfo } from '@/types/hermes'
 
 import type { ClientSessionState } from '../../../types'
 import { noteAuthoritativeModel, noteHeldConfirmedPolicy, shouldHoldBackSessionInfoModel } from '../model-pick-ledger'
@@ -89,6 +92,19 @@ export function fenceRuntimeSnapshotPatch(
       revision
     })
   }
+}
+
+/** Record model context for a primary or tile runtime snapshot before publishing it. */
+export function runtimeInfoStatePatch(
+  info: SessionRuntimeInfo,
+  sessionId: string | undefined,
+  owner: SessionOwnerScope
+): SessionRuntimeStatePatch {
+  const patch = sessionInfoStatePatch(info as GatewayEventPayload)
+  if (sessionId) {
+    noteModelContextGuard(modelContextKey(sessionId, owner), info)
+  }
+  return patch
 }
 
 export function sessionInfoStatePatch(payload: GatewayEventPayload | undefined): SessionRuntimeStatePatch {

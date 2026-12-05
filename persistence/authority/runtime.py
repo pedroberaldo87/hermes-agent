@@ -140,8 +140,9 @@ class ModelPick(_Command):
     provider: str | None = None
     confirm: str | None = None
     reasoning: str | None = None
+    context_preflight: dict[str, Any] | None = None
     operation: ClassVar[str] = "model"
-    _keys: ClassVar[tuple[str, ...]] = ("model", "provider", "confirm", "reasoning")
+    _keys: ClassVar[tuple[str, ...]] = ("model", "provider", "confirm", "reasoning", "context_preflight")
 
 
 @dataclass(frozen=True, slots=True)
@@ -352,10 +353,20 @@ def _editor_fingerprint(value: Any) -> str | None:
 
 
 def _parse_model(operation: str, payload: dict[str, Any]) -> MutationCommand | None:
-    if "model" in payload and not set(payload) - {"model", "provider", "confirm", "reasoning"} and all(isinstance(v, str) and v.strip() for v in payload.values()):
-        if "reasoning" not in payload or _reasoning_level(payload["reasoning"]):
-            return ModelPick(**payload)
-    return None
+    text = {key: value for key, value in payload.items() if key != "context_preflight"}
+    if ("model" not in text or set(text) - {"model", "provider", "confirm", "reasoning"}
+            or not all(isinstance(v, str) and v.strip() for v in text.values())
+            or ("reasoning" in text and not _reasoning_level(text["reasoning"]))):
+        return None
+    if "context_preflight" in payload:
+        consent = payload["context_preflight"]
+        names = {"current_model", "target_model", "target_provider"}
+        if (not isinstance(consent, dict) or set(consent) != names | {"threshold", "decision"}
+                or not all(isinstance(consent[key], str) and consent[key].strip() for key in names)
+                or type(consent["threshold"]) is not int or consent["threshold"] <= 0
+                or consent["decision"] != "accepted"):
+            return None
+    return ModelPick(**payload)
 
 
 def _parse_branch(operation: str, payload: dict[str, Any]) -> MutationCommand | None:

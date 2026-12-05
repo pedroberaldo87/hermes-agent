@@ -336,15 +336,47 @@ def _alias_credential(authority, result):
     return None, None, None
 
 
-def _persisted_selection_context(authority, snapshot, current):
-    from agent.usage_anchor import persisted_anchor_tokens
+def _persisted_selection_context(authority, target, current_model, *, live=None):
+    from agent.usage_anchor import USAGE_ANCHOR_MODEL_CONFIG_KEY, persisted_anchor_tokens
     from gateway.session_persistence import authority_persistence
     from hermes_cli.model_selection_guards import SelectionContext
-    target = snapshot.get('target') or snapshot['receipt']['session_id']
     store = authority_persistence(authority)
-    history = [m.as_openai_message() for m in store.messages.read_conversation(target)]
-    tokens = persisted_anchor_tokens(store, target, history, persistence=store)
-    return SelectionContext(context_tokens=tokens, current_model=current.model or None) if tokens else None
+    anchor = store.sessions.get_model_config_value(target, USAGE_ANCHOR_MODEL_CONFIG_KEY)
+    if not anchor:
+        return None
+    key = (target, anchor, store.messages.conversation_revision(target)) if live is not None else None
+    cached = getattr(live, 'model_context_anchor', None)
+    if cached is not None and cached[0] == key:
+        tokens = cached[1]
+    else:
+        history = [m.as_openai_message() for m in store.messages.read_conversation(target)]
+        tokens = persisted_anchor_tokens(store, target, history, persistence=store)
+        if live is not None:
+            live.model_context_anchor = key, tokens
+    return SelectionContext(context_tokens=tokens, current_model=current_model or None) if tokens else None
+
+
+def model_context_guard(context, threshold):
+    """Project guard facts, not the status-bar estimate or lifetime usage totals."""
+    if not threshold or context is None or not context.current_model or not context.context_tokens:
+        return None
+    return {'current_model': context.current_model, 'tokens': context.context_tokens, 'threshold': threshold}
+
+
+def snapshot_model_context_guard(authority, ref, agent, model):
+    from gateway.config import Platform
+    from hermes_cli.model_selection_guards import _context_cache_threshold, selection_context_for_agent
+    live = authority.sessions.get(ref.session_id)
+    if getattr(getattr(live, 'source', None), 'platform', None) != Platform.LOCAL or not model:
+        return None
+    threshold = _context_cache_threshold()
+    if not threshold:
+        return None
+    context = selection_context_for_agent(agent)
+    if context is None:
+        from gateway.session_tui_reads import _context_id
+        context = _persisted_selection_context(authority, _context_id(authority, ref), model, live=live)
+    return model_context_guard(context, threshold)
 
 
 async def _selection_guard_refusal(authority, live, payload, snapshot, current, result):
@@ -353,24 +385,38 @@ async def _selection_guard_refusal(authority, live, payload, snapshot, current, 
     token bound to the resolved target, the selection it replaces and the session revision; nothing
     is written. Only that exact token in ``payload['confirm']`` applies it: a stale or foreign
     token (target re-resolved elsewhere, another switch landed, a turn settled) gets a fresh
-    refusal, never a silent apply."""
+    refusal. A client's explicit context consent can satisfy only ``context_cache``."""
     import hashlib
-    from hermes_cli.model_selection_guards import combined_message, selection_context_for_agent, selection_warnings
+    from gateway.session_authorities import owner_scope
+    from hermes_cli.model_selection_guards import (
+        _context_cache_threshold, combined_message, selection_context_for_agent, selection_warnings)
     from hermes_cli.route_identity import normalize_route_base_url
     lookup = (getattr(authority.runner, '_resident_agent_for', None)
               or getattr(authority.runner, '_cached_agent_for', None))
     agent = lookup(live.route) if live is not None and callable(lookup) else None
     context = selection_context_for_agent(agent)
-    if context is None:
-        # No resident agent (evicted by the previous switch, or an owner restart): the session's
-        # persisted usage anchor still measures the context at stake, so the large-context guard
-        # does not go quiet on exactly the switch that follows another one.
-        context = await asyncio.to_thread(_persisted_selection_context, authority, snapshot, current)
-    # Off-loop: pricing lookups may hit models.dev on a cache miss.
-    warnings = await asyncio.to_thread(
-        selection_warnings, result.new_model, provider=result.target_provider,
-        base_url=result.base_url or current.base_url, api_key=switch_probe_key(result, current.api_key, current.base_url),
-        model_info=result.model_info, selection_context=context)
+
+    def warnings_for_owner():
+        # The drain can run outside the request's profile scope. Pricing lookups and the cold
+        # context anchor check also belong off-loop.
+        with owner_scope(authority):
+            target = snapshot.get('target') or snapshot['receipt']['session_id']
+            measured = context or _persisted_selection_context(authority, target, current.model, live=live)
+            warnings = selection_warnings(
+                result.new_model, provider=result.target_provider, base_url=result.base_url or current.base_url,
+                api_key=switch_probe_key(result, current.api_key, current.base_url),
+                model_info=result.model_info, selection_context=measured)
+            consent = payload.get('context_preflight')
+            if (consent and measured is not None
+                    and consent['current_model'] == current.model == measured.current_model
+                    and consent['target_model'] == result.new_model
+                    and consent['target_provider'] == result.target_provider
+                    and any(w.kind == 'context_cache' for w in warnings)
+                    and consent['threshold'] == _context_cache_threshold()):
+                return [warning for warning in warnings if warning.kind != 'context_cache']
+            return warnings
+
+    warnings = await asyncio.to_thread(warnings_for_owner)
     if not warnings:
         return None
     binding = {'target': [result.new_model, result.target_provider, normalize_route_base_url(result.base_url),
