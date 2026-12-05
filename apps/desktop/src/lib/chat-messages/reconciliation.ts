@@ -380,6 +380,26 @@ function createTimingImproveChecker(
   }
 }
 
+/** The view row a stored message reconciles against, and that message under the ID
+ *  it displays: a completed stream bubble already mounted for the same saved row
+ *  wins over the positional match, so a transcript refresh takes the content from
+ *  storage without invalidating subscriptions to the displayed ID. */
+function savedReplyView(
+  message: ChatMessage,
+  messageIndex: number,
+  matches: Map<number, ChatMessage>,
+  completedStreams: Map<number, ChatMessage>
+): { local: ChatMessage | undefined; shown: ChatMessage } {
+  const stream =
+    message.role === 'assistant' && !message.hidden && message.durableComplete === true && message.rowId !== undefined
+      ? completedStreams.get(message.rowId)
+      : undefined
+
+  const shown = stream && stream.id !== message.id ? { ...message, id: stream.id } : message
+
+  return { local: stream ?? matches.get(messageIndex), shown }
+}
+
 /** Keep richer live timing when durable hydration has only one timestamp per
  *  row, returning the incoming object for every row the merge leaves alone. */
 export function reconcileLocalAssistantTimeline(
@@ -387,6 +407,18 @@ export function reconcileLocalAssistantTimeline(
   currentMessages: ChatMessage[]
 ): ChatMessage[] {
   const localAssistants = currentMessages.filter(message => message.role === 'assistant' && !message.hidden)
+  const completedStreams = new Map<number, ChatMessage>()
+  for (const message of localAssistants) {
+    if (
+      message.rowId !== undefined &&
+      message.durableComplete === true &&
+      !message.pending &&
+      !message.interim &&
+      message.id.startsWith('assistant-stream-')
+    ) {
+      completedStreams.set(message.rowId, message)
+    }
+  }
   const matches = new Map<number, ChatMessage>()
   let localCursor = localAssistants.length - 1
 
@@ -400,6 +432,9 @@ export function reconcileLocalAssistantTimeline(
     for (let localIndex = localCursor; localIndex >= 0; localIndex -= 1) {
       const local = localAssistants[localIndex]
 
+      if (local.rowId !== undefined && completedStreams.get(local.rowId) === local && local.rowId !== message.rowId) {
+        continue
+      }
       if (assistantTimelineMatch(message, local)) {
         matches.set(nextIndex, local)
         localCursor = localIndex - 1
@@ -410,7 +445,7 @@ export function reconcileLocalAssistantTimeline(
   }
 
   return nextMessages.map((message, messageIndex) => {
-    const local = matches.get(messageIndex)
+    const { local, shown } = savedReplyView(message, messageIndex, matches, completedStreams)
 
     // A self-match (the view already holds this exact row) still folds: a
     // hydrated tool bubble carries completedAt on its parts only, and the
@@ -500,8 +535,8 @@ export function reconcileLocalAssistantTimeline(
 
     const result =
       mergedParts === message.parts && completedAt === message.completedAt && timestamp === message.timestamp
-        ? message
-        : { ...message, completedAt, parts: mergedParts, timestamp }
+        ? shown
+        : { ...shown, completedAt, parts: mergedParts, timestamp }
 
     let merges = timelineMergeByStored.get(message)
 
