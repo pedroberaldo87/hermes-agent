@@ -109,7 +109,7 @@ type SpeedTier = 'fast' | 'normal' | 'ultrafast'
 // backend now surfaces the full `hermes model` universe (every canonical
 // provider), so unconfigured providers come back with `authenticated:false`
 // and an empty `models` list — those need a setup step before a model exists.
-function isProviderReady(p?: ModelOptionProvider): boolean {
+export function isProviderReady(p?: ModelOptionProvider): boolean {
   return !!p && (p.authenticated !== false || (p.models?.length ?? 0) > 0)
 }
 
@@ -119,7 +119,7 @@ const NO_PROVIDERS: readonly ModelOptionProvider[] = [{ name: '—', slug: '', m
 // missing from it stays visible (Radix renders a blank trigger when the
 // controlled value has no matching item) while remaining out of the real
 // inventory used for readiness/setup metadata.
-function mainProviderOptionsFor(providers: readonly ModelOptionProvider[], selectedProvider: string) {
+export function mainProviderOptionsFor(providers: readonly ModelOptionProvider[], selectedProvider: string) {
   const options = providers.length ? providers : NO_PROVIDERS
 
   return selectedProvider && !findCatalogProvider(providers, selectedProvider)
@@ -172,7 +172,7 @@ function refreshEmptyProviderModels(
 // (#59063). Programmatic switches (initial load, profile switch,
 // activate-key auto-select) set state directly and keep their own model
 // restore semantics.
-function switchProviderFor(
+export function switchProviderFor(
   providers: readonly ModelOptionProvider[],
   scopeProfile: ProfileScope | undefined,
   profileEpoch: { current: number },
@@ -326,7 +326,7 @@ interface MainModelDefaultsProps {
   providers: readonly ModelOptionProvider[]
 }
 
-function MainModelDefaults({ config, mainModel, onChange, providers }: MainModelDefaultsProps) {
+export function MainModelDefaults({ config, mainModel, onChange, providers }: MainModelDefaultsProps) {
   const { t } = useI18n()
   const m = t.settings.model
 
@@ -418,6 +418,41 @@ function MainModelDefaults({ config, mainModel, onChange, providers }: MainModel
   )
 }
 
+/** The profile defaults (`agent.*`: reasoning effort, speed) of one scope, and their writer.
+ *  They round-trip through the shared config cache, so a save here shows in the MCP/model surfaces.
+ *  A write is a sparse patch (PUT /api/config deep-merges onto disk). Never send the whole cached
+ *  record: it is a default-expanded snapshot, and echoing it back rewrites every key another surface
+ *  changed meanwhile — a CLI-pinned auxiliary slot came back as provider "auto" / model "" (#95460).
+ *  Optimistic, with rollback on failure. */
+export function useAgentDefaults(scopeProfile: ProfileScope | undefined) {
+  const { t } = useI18n()
+  const failed = t.settings.model.defaultsFailed
+  const { data: config, writeScope } = useHermesConfigRecord(scopeProfile)
+  const setConfig = useMemo(() => hermesConfigCacheWriter(scopeProfile), [scopeProfile])
+
+  const writeAgentDefault = useCallback(
+    async (key: string, value: boolean | string) => {
+      if (!config) {
+        return
+      }
+
+      const prev = config
+      const next = setNested(config, key, value)
+      setConfig(next)
+
+      try {
+        await saveHermesConfig(setNested({}, key, value), writeScope ?? scopeProfile)
+      } catch (err) {
+        setConfig(prev)
+        notifyError(err, failed)
+      }
+    },
+    [config, failed, scopeProfile, setConfig, writeScope]
+  )
+
+  return { config, writeAgentDefault }
+}
+
 export function ModelSettings({
   onMainModelChanged,
   scopeProfile: requestedProfile,
@@ -450,10 +485,7 @@ export function ModelSettings({
   const [moa, setMoa] = useState<MoaConfigResponse | null>(null)
   const [selectedMoaPreset, setSelectedMoaPreset] = useState('')
   const [newMoaPresetName, setNewMoaPresetName] = useState('')
-  // agent.* defaults round-trip through the shared config cache (read → write
-  // back the whole record), so a save here shows in the MCP/model surfaces.
-  const { data: config, writeScope } = useHermesConfigRecord(scopeProfile)
-  const setConfig = useMemo(() => hermesConfigCacheWriter(scopeProfile), [scopeProfile])
+  const { config, writeAgentDefault } = useAgentDefaults(scopeProfile)
   const [applying, setApplying] = useState(false)
   const [editingAuxTask, setEditingAuxTask] = useState<null | string>(null)
 
@@ -808,31 +840,6 @@ export function ModelSettings({
   const staleAuxDismissed =
     persistentStaleAux.length > 0 &&
     dismissedStaleAux === staleAuxFingerprint(mainModel?.provider ?? '', persistentStaleAux)
-
-  // Persist a single agent.* default as a sparse patch (PUT /api/config
-  // deep-merges onto disk). Never send the whole cached record: it is a
-  // default-expanded snapshot, and echoing it back rewrites every key another
-  // surface changed meanwhile — a CLI-pinned auxiliary slot came back as
-  // provider "auto" / model "" (#95460). Optimistic, with rollback on failure.
-  const writeAgentDefault = useCallback(
-    async (key: string, value: boolean | string) => {
-      if (!config) {
-        return
-      }
-
-      const prev = config
-      const next = setNested(config, key, value)
-      setConfig(next)
-
-      try {
-        await saveHermesConfig(setNested({}, key, value), writeScope ?? scopeProfile)
-      } catch (err) {
-        setConfig(prev)
-        notifyError(err, m.defaultsFailed)
-      }
-    },
-    [config, m.defaultsFailed, scopeProfile, setConfig, writeScope]
-  )
 
   // Paste an API key for the selected `api_key` provider, persist it, then
   // refresh so the now-authenticated provider's models populate. Auto-selects

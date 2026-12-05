@@ -66,6 +66,18 @@ Agents are grouped by gateway; clicking an agent's name or avatar opens its Bot 
 Use its separate settings action to configure it. New session lets you choose
 an agent when there is more than one; Start blank uses the current gateway's default agent.
 
+The **Agents** page shows the default model of each agent served by the current connection on its
+card. Click the model to open the same picker as the agent's **Settings → Model**: choose a provider
+and a model, then **Apply**; the reasoning effort (and speed, on models that offer it) save as soon
+as you change them. Only that agent's `config.yaml` changes, and only its default for new chats: new
+chats with the agent start on it, while chats already open and the model picked in the composer stay
+as they are, even for the agent you are using (to switch the composer too, use **Settings → Model**).
+An agent with no model saved shows **Choose model**. When a provider isn't signed in for the agent,
+or isn't available to it, the picker says so and offers a button to the agent's **Settings → Model**;
+it never asks for a key itself. If you close the picker while Apply is saving, the save still
+finishes and the card updates. Agents listed only in the fleet roster, and not served by this
+window's connection, show no model here; open the agent to change it.
+
 The sidebar replaces the Bots tab and gateway/profile selectors with gateway-grouped agents.
 Each agent includes its canonical **Bot Chat**. Changing the layout does not migrate, relabel or
 delete profiles, conversations or pins. For recovery, turn off **Settings → Appearance →

@@ -26,6 +26,8 @@ import { PageHeader } from '../redesign/page-header'
 import { PageCard, PageSection } from '../redesign/page-section'
 import { SETTINGS_ROUTE } from '../routes'
 
+import type { AgentModel } from './agent-model-picker'
+import { AgentModelPill } from './agent-model-pill'
 import { isDefaultAgent } from './default-agent'
 import { agentMachine } from './landing'
 import { NewAgentButton } from './new-agent-button'
@@ -70,7 +72,18 @@ function useAgentRoster() {
   const isDefault = (agent: SimplifiedAgent) =>
     isDefaultAgent(agent, defaultRoute, { connectionId: fallbackMachine, profile: fallbackProfile })
 
-  return { agents, isDefault, ...load }
+  // `$profiles` lists the serving machine's agents only; another machine's roster-only agent has no
+  // row here, so no model to show or change.
+  const modelOf = (agent: SimplifiedAgent): AgentModel | null => {
+    const row =
+      agentMachine(agent.connectionId) === agentMachine(owner)
+        ? profiles.find(item => item.name === agent.profile)
+        : null
+
+    return row ? { model: row.model ?? '', provider: row.provider ?? '' } : null
+  }
+
+  return { agents, isDefault, modelOf, ...load }
 }
 
 /** The roster could not be read: say so, with the one way forward. */
@@ -165,8 +178,13 @@ export function AgentNavigation({ profile, connectionId }: AgentNavigationProps)
 }
 
 /** Full-page Agents card grid (Figma 2663:15013): 2-column surface with 50px orbs, machine subtitle,
- *  plain "Default · " prefix, and trailing chevron. */
-function AgentDirectoryGrid({ agents, isDefault }: Omit<AgentRowsProps, 'selected'>) {
+ *  plain "Default · " prefix, and trailing chevron. The model pill is the card's second button, a
+ *  sibling of the one that opens the agent. */
+interface AgentDirectoryGridProps extends Omit<AgentRowsProps, 'selected'> {
+  modelOf: (agent: SimplifiedAgent) => AgentModel | null
+}
+
+function AgentDirectoryGrid({ agents, isDefault, modelOf }: AgentDirectoryGridProps) {
   const { t } = useI18n()
   const navigate = useNavigate()
   const { search } = useLocation()
@@ -177,22 +195,32 @@ function AgentDirectoryGrid({ agents, isDefault }: Omit<AgentRowsProps, 'selecte
         {agents.map(agent => {
           const defaultAgent = isDefault(agent)
           const subtitle = defaultAgent ? `${t.profiles.defaultBadge} · ${agent.gateway}` : agent.gateway
+          const saved = modelOf(agent)
 
           return (
-            <button
-              aria-label={`${agent.label} · ${agent.gateway}`}
-              className="agent-directory-card"
-              key={agent.id}
-              onClick={() => navigate(agentTabHref(agent, search))}
-              type="button"
-            >
-              <AgentOrb connectionId={agent.connectionId} profile={agent.profile} size={50} />
-              <span className="agent-directory-card-copy">
-                <span className="agent-directory-card-name">{agent.label}</span>
-                <span className="agent-directory-card-meta">{subtitle}</span>
-              </span>
-              <Codicon aria-hidden className="agent-directory-card-chevron" name="chevron-right" />
-            </button>
+            <div className="agent-directory-card" data-model={saved ? '' : undefined} key={agent.id}>
+              <button
+                aria-label={`${agent.label} · ${agent.gateway}`}
+                className="agent-directory-card-main"
+                onClick={() => navigate(agentTabHref(agent, search))}
+                type="button"
+              >
+                <AgentOrb connectionId={agent.connectionId} profile={agent.profile} size={50} />
+                <span className="agent-directory-card-copy">
+                  <span className="agent-directory-card-name">{agent.label}</span>
+                  <span className="agent-directory-card-meta">{subtitle}</span>
+                </span>
+                <Codicon aria-hidden className="agent-directory-card-chevron" name="chevron-right" />
+              </button>
+              {saved && (
+                <AgentModelPill
+                  connectionId={agent.connectionId}
+                  label={agent.label}
+                  profile={agent.profile}
+                  saved={saved}
+                />
+              )}
+            </div>
           )
         })}
       </div>
@@ -207,7 +235,7 @@ export function AgentDirectory({ onClose }: { onClose: () => void }) {
   const frame = usePageFrameCopy()
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
-  const { agents, isDefault, failed, retry } = useAgentRoster()
+  const { agents, isDefault, modelOf, failed, retry } = useAgentRoster()
 
   const headerActions = (
     <div className="flex items-center gap-3">
@@ -258,7 +286,7 @@ export function AgentDirectory({ onClose }: { onClose: () => void }) {
             {visible.length === 0 ? (
               <PanelEmpty title={t.commandCenter.noResults} />
             ) : (
-              <AgentDirectoryGrid agents={visible} isDefault={isDefault} />
+              <AgentDirectoryGrid agents={visible} isDefault={isDefault} modelOf={modelOf} />
             )}
           </PageSection>
           <PageSection title="All agents">
