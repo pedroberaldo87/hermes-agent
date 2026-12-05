@@ -17,6 +17,8 @@ export const SettingsBreadcrumbContext = createContext(false)
 
 // `bare` drops the page gutters + tall bottom pad for embedding in a tighter
 // surface (e.g. the boot-failure recovery card owns its own padding).
+// `overflow-clip`, not `-hidden`: only the inner div scrolls. A hidden box can still be scrolled
+// by focus or scrollIntoView, sliding the page under its own edge (see OverlayView).
 // A new `scrollKey` starts the page at its top again without remounting it.
 export function SettingsContent({
   children,
@@ -36,7 +38,7 @@ export function SettingsContent({
   }, [scrollKey])
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col overflow-hidden" data-slot={bare ? undefined : 'settings-content'}>
+    <section className="flex min-h-0 flex-1 flex-col overflow-clip" data-slot={bare ? undefined : 'settings-content'}>
       <div
         className={cn('min-h-0 flex-1 overflow-y-auto', bare ? 'px-5 pb-6' : cn('pb-20', PAGE_INSET_X))}
         ref={scroller}

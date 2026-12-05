@@ -61,6 +61,7 @@ export const zhHantOverrides = {
       'editor.cancel': '取消編輯',
       'agents.new': '新增設定檔（設定檔頁面）',
       'nav.back': '上一頁',
+      'appearance.nextLook': '切換到下一個外觀',
       'nav.forward': '下一頁',
       'view.editPreview': '編輯預覽中的檔案',
       'composer.voice': '開始 / 停止語音對話',

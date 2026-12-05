@@ -360,6 +360,8 @@ export const KEYBIND_ACTIONS: readonly KeybindActionMeta[] = [
   // Ctrl+E is end-of-line in a terminal, and the key belongs to any text field that has focus.
   { id: 'view.editPreview', category: 'view', defaults: ['mod+e'], editableTargetPolicy: 'never', passthrough: true },
   { id: 'appearance.toggleMode', category: 'view', defaults: ['shift+x'] },
+  // ⌘⌥L — "l" for look: Hermes default, then each saved Look in order, wrapping (Appearance › Theme).
+  { id: 'appearance.nextLook', category: 'view', defaults: ['mod+alt+l'] },
   { id: 'keybinds.openPanel', category: 'view', defaults: ['mod+/'] }
 ]
 

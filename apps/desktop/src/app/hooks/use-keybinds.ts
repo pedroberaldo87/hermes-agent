@@ -89,6 +89,7 @@ import {
   toggleRightSide,
   toggleSidebarOpen
 } from '@/store/layout'
+import { applyLook, nextLookId } from '@/store/looks'
 import { requestNewAgent } from '@/store/new-agent-request'
 import { OVERVIEW_PANE_ID } from '@/store/overview-pane'
 import { togglePortalStatusBarOpen } from '@/store/portal-status-bar'
@@ -557,6 +558,7 @@ export function useKeybinds(deps: KeybindRuntimeDeps): void {
     'view.editPreview': editVisiblePreview,
 
     'appearance.toggleMode': () => setMode(resolvedMode === 'dark' ? 'light' : 'dark'),
+    'appearance.nextLook': () => applyLook(nextLookId()),
 
     'profile.default': switchToDefaultProfile,
     ...profileSwitchHandlers,

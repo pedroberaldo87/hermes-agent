@@ -5,10 +5,7 @@ import { useStore } from '@nanostores/react'
 import type { ReactNode } from 'react'
 
 import { LanguageSwitcher } from '@/components/language-switcher'
-import { SegmentedControl } from '@/components/ui/segmented-control'
 import { useI18n } from '@/i18n'
-import { triggerHaptic } from '@/lib/haptics'
-import { $chatTextScale, CHAT_TEXT_SCALE_PRESETS, setChatTextScale } from '@/store/chat-text-scale'
 import { $composerAutopredict, setComposerAutopredict } from '@/store/composer-autopredict'
 import { $edgeHoverReveal, setEdgeHoverReveal } from '@/store/edge-hover-reveal'
 import { recordIaAction } from '@/store/ia-metrics'
@@ -19,6 +16,9 @@ import { useTheme } from '@/themes/context'
 import { ArtworkPicker } from '../discovery/make-it-yours'
 import { $artworkChoice, NO_ARTWORK, setArtworkShown } from '../redesign/artwork'
 
+import { ThemeColorRows } from './accessibility/accent-row'
+import { AppTextScaleRow, ChatTextScalePresetsRow, ChatTextScaleRow } from './accessibility/accessibility-section'
+import { LooksSection } from './accessibility/looks-section'
 import { appearanceOverviewCopy } from './appearance-overview-copy'
 import { AccentRow, ColorModeRow, SidebarViewRow } from './appearance-theme-rows'
 import { InterfaceModeSettings, RedesignedInterfaceToggle } from './interface-mode-settings'
@@ -46,7 +46,6 @@ export function AppearanceOverview({ advanced, search }: AppearanceOverviewProps
   const pages = useSettingsPagesCopy()
   const { defaultThemeName, setTheme, themeName } = useTheme()
   const ownsArtwork = themeName === defaultThemeName
-  const chatTextScale = useStore($chatTextScale)
   const composerAutopredict = useStore($composerAutopredict)
   const edgeHoverReveal = useStore($edgeHoverReveal)
   const tipsEnabled = useStore($tipsEnabled)
@@ -95,6 +94,11 @@ export function AppearanceOverview({ advanced, search }: AppearanceOverviewProps
             onResetTheme={() => setTheme(defaultThemeName)}
             resetThemeLabel={copy.switchToPortal}
           />
+          {/* The Accent row above already draws the eight presets. */}
+          <SettingsCard>
+            <ThemeColorRows presets={false} />
+            <LooksSection />
+          </SettingsCard>
         </section>
 
         <SettingsGroup meta={forHost(pages.savedHere)} title={copy.reading}>
@@ -116,23 +120,9 @@ export function AppearanceOverview({ advanced, search }: AppearanceOverviewProps
               label={t.settings.appearance.composerAutopredictTitle}
               onChange={setComposerAutopredict}
             />
-            <ListRow
-              action={
-                <SegmentedControl
-                  className="appearance-text-size-control"
-                  onChange={value => {
-                    triggerHaptic('selection')
-                    setChatTextScale(Number(value))
-                  }}
-                  options={CHAT_TEXT_SCALE_PRESETS.map(value => ({ id: String(value), label: `${value}%` }))}
-                  value={String(chatTextScale)}
-                />
-              }
-              className="appearance-text-size-row"
-              description={copy.sizeDescription}
-              id={settingElementId(ids.chatTextScale)}
-              title={copy.size}
-            />
+            <AppTextScaleRow />
+            <ChatTextScalePresetsRow description={copy.sizeDescription} label={copy.size} />
+            <ChatTextScaleRow description={copy.sizeDescription} label={copy.size} />
             <ListRow
               action={<LanguageSwitcher />}
               description={isSavingLocale ? t.language.saving : copy.languageDescription}

@@ -84,6 +84,7 @@ export const jaOverrides = {
       'editor.cancel': '編集をキャンセル',
       'agents.new': '新しいプロファイル（プロファイルページ）',
       'nav.back': '戻る',
+      'appearance.nextLook': '次の外観に切り替え',
       'nav.forward': '進む',
       'view.editPreview': 'プレビュー中のファイルを編集',
       'composer.voice': '音声会話を開始 / 停止',
