@@ -55,7 +55,6 @@ import { useTheme } from '@/themes'
 
 import { type ChatConnectionStatus, composerConnectionUnusable } from '../connection-status'
 
-import { deriveBusySubmitState } from './busy-submit-state'
 import { ComposerDockGlow, ComposerPopoutChrome, QueuedEditBanner } from './chat-bar-parts'
 import { ComposerCodingStatus } from './coding-status'
 import { useCompactControlsSheet } from './compact-controls-sheet'
@@ -98,6 +97,7 @@ import { triggerKeyUpHandler, useComposerTrigger } from './hooks/use-composer-tr
 import { useComposerUndo } from './hooks/use-composer-undo'
 import { useComposerUrlDialog } from './hooks/use-composer-url-dialog'
 import { useComposerVoice } from './hooks/use-composer-voice'
+import { enterHeldBySwitch, useContextSwitchSubmitState } from './hooks/use-context-switch-submit-state'
 import { useEmojiCompletions } from './hooks/use-emoji-completions'
 import { useComposerMicroActions } from './hooks/use-micro-actions'
 import { useMiddlewareSubmit } from './hooks/use-middleware-submit'
@@ -768,10 +768,10 @@ export const ChatBar = memo(function ChatBar({
   })
 
   const hasComposerPayload = hasText || attachments.length > 0
-  const { cardWaiting } = useCardWaitingSubmit(sessionId ?? null, busy, hasComposerPayload)
+  const { cardWaiting: hasWaitingCard } = useCardWaitingSubmit(sessionId ?? null, busy, hasComposerPayload)
   const replyPaused = queueableReplyPause(useReplyPaused(activeQueueSessionKey, sessionId), connectionUnusable, backendTransition)
 
-  const { busyAction, canSteer, canSubmit } = deriveBusySubmitState({
+  const { busyAction, canSteer, canSubmit, canSubmitOrStop, cardWaiting } = useContextSwitchSubmitState(sessionId, {
     attachmentCount: attachments.length,
     blockingPrompt,
     busy,
@@ -781,7 +781,7 @@ export const ChatBar = memo(function ChatBar({
     hasReplyTarget: pendingReply,
     hasSteerHandler: !!onSteer,
     isSteerableText
-  })
+  }, hasWaitingCard)
 
   // Resting / reconnecting / starting placeholder text, re-rolled only on a real
   // conversation change.
@@ -1395,7 +1395,7 @@ export const ChatBar = memo(function ChatBar({
       const editorText = liveComposerDraft(editorRef.current, draftRef.current)
       const hasLivePayload = editorText.trim().length > 0 || attachments.length > 0
 
-      if (blockEnter(hasLivePayload)) {
+      if (enterHeldBySwitch(blockEnter(hasLivePayload), !!queueEdit, sessionId)) {
         return
       }
 
@@ -1558,7 +1558,7 @@ export const ChatBar = memo(function ChatBar({
       autoSpeak={autoSpeak}
       busy={busy}
       {...pausedReplyControls(activePausedReply(replyPaused, sessionLoading), busyAction, canSteer ? () => steerDraft('steer') : undefined)}
-      canSubmit={canSubmit}
+      canSubmit={canSubmitOrStop}
       cardWaiting={cardWaiting}
       compactModelPill={poppedOut || compactPill}
       conversation={{

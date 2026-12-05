@@ -95,10 +95,9 @@ class LiveSession:
     # Set by ``_schedule`` while a drain is alive. The claim commits off-loop, so input admitted
     # after its transaction read the FIFO would otherwise be stranded by a drain that exits idle.
     rescan: bool = False
-    # admission id -> its started claim, from the moment the settlement worker starts the terminal
-    # write until the completion frame is published. The write runs outside ``event_stream.lock``
-    # (a contended SQLite writer must not stall loop-side lock takers); readers holding that lock
-    # still see the claim as started, so no snapshot shows a terminal row without its completion.
+    # admission id -> started claim from terminal-write start through completion-frame publication.
+    # The write is outside ``event_stream.lock`` so SQLite contention cannot stall the loop; readers
+    # holding that lock still see a started claim, never a terminal row without its completion.
     settling: dict = field(default_factory=dict)
     # admission_id -> (terminal-looking row, stored result) of a reply a full disk ended unsaved: its
     # claim is still started, but receipt and pending readers see the turn its viewers saw end
@@ -109,6 +108,7 @@ class LiveSession:
     # ``(revision key, payload)`` of the last ``session.context_breakdown``: Desktop re-polls it on
     # every idle mount and reconnect, and a rebuild walks the whole stored transcript (#140667).
     context_breakdown: tuple | None = None
+    model_context_anchor: tuple | None = None
     # The compacted size an off-turn compaction published (``session_usage.publish_compacted_context``):
     # what ``session.stats`` / a resume snapshot answers until an agent measures the session again.
     compacted_context: dict | None = None
