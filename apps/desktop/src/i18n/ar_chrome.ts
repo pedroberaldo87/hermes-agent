@@ -387,6 +387,7 @@ export const arChrome = {
     modelMenu: {
       pickDeferred: (model: string) => `سيُطبَّق ${model} بدءًا من رسالتك التالية`,
       search: 'البحث عن نموذج...',
+      updatingModels: 'جارٍ تحديث النماذج…',
       noModels: 'لا توجد نماذج',
       editModels: 'تحرير النماذج',
       followDefault: 'استخدام الافتراضي من الإعدادات',

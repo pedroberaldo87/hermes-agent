@@ -1,6 +1,7 @@
 export const ruModelMenu = {
   pickDeferred: (model: string) => `${model} применится со следующего сообщения`,
   search: 'Поиск моделей',
+  updatingModels: 'Обновление моделей…',
   noModels: 'Модели не найдены',
   editModels: 'Изменить модели…',
   followDefault: 'Использовать модель по умолчанию из настроек',

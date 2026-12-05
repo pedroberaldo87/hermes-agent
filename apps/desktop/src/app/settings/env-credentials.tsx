@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { deleteEnvVar, getEnvVars, revealEnvVar, setEnvVar } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { type IconComponent } from '@/lib/icons'
-import { queryClient } from '@/lib/query-client'
+import { queryClient, resetAgentModelCatalogs } from '@/lib/query-client'
 import { confirm } from '@/store/confirm'
 import { notify, notifyError } from '@/store/notifications'
 import type { EnvVarInfo } from '@/types/hermes'
@@ -169,6 +169,7 @@ export function useEnvCredentials(requestedProfile?: string): UseEnvCredentials 
       }
 
       invalidateEnvConsumers()
+      void resetAgentModelCatalogs()
       notify({ kind: 'success', title: toolsets.savedTitle, message: toolsets.savedMessage(key) })
     } catch (err) {
       notifyError(err, toolsets.failedSave(key))
@@ -201,6 +202,7 @@ export function useEnvCredentials(requestedProfile?: string): UseEnvCredentials 
       }
 
       invalidateEnvConsumers()
+      void resetAgentModelCatalogs()
       notify({ kind: 'success', message: toolsets.savedMessage(key), title: toolsets.savedTitle })
 
       return { ok: true }
@@ -267,6 +269,7 @@ export function useEnvCredentials(requestedProfile?: string): UseEnvCredentials 
       }
 
       invalidateEnvConsumers()
+      void resetAgentModelCatalogs()
       notify({ kind: 'success', title: toolsets.removedTitle, message: toolsets.removedMessage(key) })
     } catch (err) {
       notifyError(err, toolsets.failedRemove(key))

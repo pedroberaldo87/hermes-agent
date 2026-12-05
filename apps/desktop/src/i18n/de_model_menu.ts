@@ -1,6 +1,7 @@
 export const deModelMenu = {
   pickDeferred: (model: string) => `${model} gilt ab deiner nächsten Nachricht`,
   search: 'Modelle durchsuchen',
+  updatingModels: 'Modelle werden aktualisiert…',
   noModels: 'Keine Modelle gefunden',
   editModels: 'Modelle bearbeiten…',
   followDefault: 'Standard aus den Einstellungen verwenden',
