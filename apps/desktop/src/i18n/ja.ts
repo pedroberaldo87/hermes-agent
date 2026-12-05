@@ -65,7 +65,8 @@ export const jaOverrides = {
       'agents.new': '新しいプロファイル（プロファイルページ）',
       'nav.back': '戻る',
       'nav.forward': '進む',
-      'session.rename': '現在のセッション名を変更'
+      'session.rename': '現在のセッション名を変更',
+      'appearance.nextLook': '次の外観に切り替え'
     }
   },
   gatewayGroupOpen: {

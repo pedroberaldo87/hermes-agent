@@ -300,9 +300,15 @@ export function OverlayView({
       tabIndex={page && !inTile ? -1 : undefined}
     >
       <div className="relative h-full min-h-0">
+        {/* `overflow-clip`, not `overflow-hidden`: a hidden box is still a scroll container. An
+            absolute control with no positioned ancestor inside the page (Make it yours' `sr-only`
+            radios sit in labels without `position`) takes THIS card as its containing block, so
+            focusing one below the edge (short window, large text) or a scrollIntoView reaching it
+            scrolled the card itself: the page slid up under its own edge and the rest of the window
+            stayed blank until a reload. A clip box cannot scroll. */}
         <div
           className={cn(
-            'relative flex h-full min-h-0 flex-col overflow-hidden bg-(--ui-chat-surface-background)',
+            'relative flex h-full min-h-0 flex-col overflow-clip bg-(--ui-chat-surface-background)',
             !page && !inTile && 'rounded-xl border border-(--ui-stroke-secondary) shadow-md',
             rootClassName
           )}

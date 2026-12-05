@@ -367,6 +367,7 @@ export const ruOverrides = {
       'view.findNext': 'Следующее вхождение',
       'view.findPrevious': 'Предыдущее вхождение',
       'appearance.toggleMode': 'Сменить светлую / тёмную тему',
+      'appearance.nextLook': 'Переключиться на следующее оформление',
       'profile.default': 'Переключить на профиль по умолчанию',
       'profile.switch.1': 'Переключить на профиль 1',
       'profile.switch.2': 'Переключить на профиль 2',

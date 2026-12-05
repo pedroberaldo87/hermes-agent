@@ -5,10 +5,7 @@ import { useStore } from '@nanostores/react'
 import { type ReactNode, useEffect, useRef } from 'react'
 
 import { LanguageSwitcher } from '@/components/language-switcher'
-import { SegmentedControl } from '@/components/ui/segmented-control'
 import { useI18n } from '@/i18n'
-import { triggerHaptic } from '@/lib/haptics'
-import { $chatTextScale, CHAT_TEXT_SCALE_PRESETS, setChatTextScale } from '@/store/chat-text-scale'
 import { recordIaAction } from '@/store/ia-metrics'
 import { $spentTipCount, $tipsEnabled, resetTips, setTipsEnabled } from '@/store/tips'
 import { $toursEnabled, setToursEnabled } from '@/store/tours'
@@ -17,6 +14,9 @@ import { useTheme } from '@/themes/context'
 import { ArtworkPicker } from '../discovery/make-it-yours'
 import { $artworkChoice, NO_ARTWORK, setArtworkShown } from '../redesign/artwork'
 
+import { ThemeColorRows } from './accessibility/accent-row'
+import { AppTextScaleRow, ChatTextScalePresetsRow, ChatTextScaleRow } from './accessibility/accessibility-section'
+import { LooksSection } from './accessibility/looks-section'
 import { appearanceOverviewCopy } from './appearance-overview-copy'
 import { AccentRow, ColorModeRow, SidebarViewRow } from './appearance-theme-rows'
 import { InterfaceModeSettings, RedesignedInterfaceToggle } from './interface-mode-settings'
@@ -44,7 +44,6 @@ export function AppearanceOverview({ advanced, search }: AppearanceOverviewProps
   const pages = useSettingsPagesCopy()
   const { defaultThemeName, themeName } = useTheme()
   const ownsArtwork = themeName === defaultThemeName
-  const chatTextScale = useStore($chatTextScale)
   const tipsEnabled = useStore($tipsEnabled)
   const toursEnabled = useStore($toursEnabled)
   const spentTips = useStore($spentTipCount)
@@ -101,6 +100,11 @@ export function AppearanceOverview({ advanced, search }: AppearanceOverviewProps
             <SidebarViewRow />
           </SettingsCard>
           {ownsArtwork && <ArtworkPicker />}
+          {/* HEX colours and Looks: the Accent row above already draws the eight preset colours. */}
+          <SettingsCard>
+            <ThemeColorRows presets={false} />
+            <LooksSection />
+          </SettingsCard>
         </section>
 
         <SettingsGroup meta={forHost(pages.savedHere)} title={copy.reading}>
@@ -109,23 +113,12 @@ export function AppearanceOverview({ advanced, search }: AppearanceOverviewProps
                 opening Advanced or finding Window & layout. */}
             <InterfaceModeSettings includeShellToggle={false} />
             <RedesignedInterfaceToggle />
-            <ListRow
-              action={
-                <SegmentedControl
-                  className="appearance-text-size-control"
-                  onChange={value => {
-                    triggerHaptic('selection')
-                    setChatTextScale(Number(value))
-                  }}
-                  options={CHAT_TEXT_SCALE_PRESETS.map(value => ({ id: String(value), label: `${value}%` }))}
-                  value={String(chatTextScale)}
-                />
-              }
-              className="appearance-text-size-row"
-              description={copy.sizeDescription}
-              id={settingElementId(ids.chatTextScale)}
-              title={copy.size}
-            />
+            {/* The whole app's text (slider + % from 50 to 300), then the chat on top of it: the six
+                presets and, under them, the same value as a slider + %. UI Scale (whole-window
+                zoom) and the reading options sit in Advanced. */}
+            <AppTextScaleRow />
+            <ChatTextScalePresetsRow description={copy.sizeDescription} label={copy.size} />
+            <ChatTextScaleRow description={copy.sizeDescription} label={copy.size} />
             <ListRow
               action={<LanguageSwitcher />}
               description={isSavingLocale ? t.language.saving : copy.languageDescription}

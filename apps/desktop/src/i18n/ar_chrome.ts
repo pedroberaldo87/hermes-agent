@@ -117,6 +117,7 @@ export const arChrome = {
       'view.terminalPaste': 'لصق في الطرفية',
       'view.flipPanes': 'تبديل جانبي الشريط الجانبي',
       'appearance.toggleMode': 'تبديل الفاتح / الداكن',
+      'appearance.nextLook': 'التبديل إلى المظهر التالي',
       'profile.default': 'الانتقال إلى الملف الشخصي الافتراضي',
       'profile.switch.1': 'الانتقال إلى الملف الشخصي 1',
       'profile.switch.2': 'الانتقال إلى الملف الشخصي 2',

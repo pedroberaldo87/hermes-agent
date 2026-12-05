@@ -18,7 +18,6 @@ import { selectableCardClass } from '@/lib/selectable-card'
 import { normalize } from '@/lib/text'
 import { cn } from '@/lib/utils'
 import { $backdrop, setBackdrop } from '@/store/backdrop'
-import { $chatTextScale, CHAT_TEXT_SCALE_PRESETS, setChatTextScale } from '@/store/chat-text-scale'
 import { $composerPopoutGesturesEnabled, setComposerPopoutGesturesEnabled } from '@/store/composer-popout'
 import { $desktopMetricsGate } from '@/store/desktop-metrics'
 import { $embedAllowed, $embedMode, clearEmbedAllowed, type EmbedMode, setEmbedMode } from '@/store/embed-consent'
@@ -70,7 +69,6 @@ import {
 } from '@/store/translucency'
 import { $userBubbleTransparency, setUserBubbleTransparency } from '@/store/user-bubble-transparency'
 import { $vibeHeartsEnabled, setVibeHeartsEnabled } from '@/store/vibe-hearts-enabled'
-import { $zoomPercent, setZoomPercent } from '@/store/zoom'
 import { getBaseColors, useTheme } from '@/themes/context'
 import { installVscodeThemeFromMarketplace } from '@/themes/install'
 import type { DesktopTheme } from '@/themes/types'
@@ -78,6 +76,9 @@ import { $marketplaceInstalls, isUserTheme, removeUserTheme } from '@/themes/use
 
 import { setHermesConfigCache, useHermesConfigRecord } from '../hooks/use-config-record'
 
+import { ThemeColorRows } from './accessibility/accent-row'
+import { InterfaceScaleRow, LegibilityRows, ScaleRows } from './accessibility/accessibility-section'
+import { LooksSection } from './accessibility/looks-section'
 import { appearanceAdvancedCopy, type AppearanceAdvancedCopy, readingWidthLabels } from './appearance-advanced-copy'
 import { AppearanceExtraSlot } from './appearance-contrib'
 import { AppearanceOverview } from './appearance-overview'
@@ -189,13 +190,7 @@ function ThemePreview({ name, mode }: { name: string; mode: 'light' | 'dark' }) 
   )
 }
 
-const UI_SCALE_PRESETS = ['90', '100', '110', '125', '150', '175'] as const
 const ids = SETTING_IDS.appearance
-type UiScalePreset = (typeof UI_SCALE_PRESETS)[number]
-
-function matchUiScalePreset(percent: number): UiScalePreset | null {
-  return UI_SCALE_PRESETS.find(preset => Number(preset) === percent) ?? null
-}
 
 const compactNumber = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
 
@@ -632,62 +627,12 @@ function useModeNote() {
     shadowed ? `${description} ${t.interfaceMode.sessionNote}` : description
 }
 
-function UiScaleRow({ copy }: RowProps) {
-  const { t } = useI18n()
-  const a = t.settings.appearance
-  const zoomPercent = useStore($zoomPercent)
-  const uiScaleOptions = UI_SCALE_PRESETS.map(preset => ({ id: preset, label: `${preset}%` }))
-  const matchedScalePreset = matchUiScalePreset(zoomPercent)
-
-  return (
-    <ListRow
-      action={
-        <SegmentedControl
-          onChange={id => {
-            triggerHaptic('selection')
-            setZoomPercent(Number(id))
-          }}
-          options={uiScaleOptions}
-          value={matchedScalePreset ?? ('' as UiScalePreset)}
-        />
-      }
-      description={copy?.[1] ?? a.uiScaleDesc(zoomPercent)}
-      id={settingElementId(ids.uiScale)}
-      title={copy?.[0] ?? a.uiScaleTitle}
-    />
-  )
-}
-
-/** Classic typography's chat text size; the redesigned overview owns this row ("Text size"). */
-function ChatTextScaleRow() {
-  const { t } = useI18n()
-  const a = t.settings.appearance
-  const chatTextScale = useStore($chatTextScale)
-
-  return (
-    <ListRow
-      action={
-        <SegmentedControl
-          onChange={value => {
-            triggerHaptic('selection')
-            setChatTextScale(Number(value))
-          }}
-          options={CHAT_TEXT_SCALE_PRESETS.map(value => ({ id: String(value), label: `${value}%` }))}
-          value={String(chatTextScale)}
-        />
-      }
-      description={a.chatTextScaleDesc}
-      id={settingElementId(ids.chatTextScale)}
-      title={a.chatTextScaleTitle}
-    />
-  )
-}
-
+/** Both shells: the three sizes (slider + %), then the reading and accessibility options, then the fonts. */
 function AppearanceTypographySettings() {
   return (
     <>
-      <UiScaleRow />
-      <ChatTextScaleRow />
+      <ScaleRows />
+      <LegibilityRows />
       <div id={settingElementId(ids.chatFont)}>
         <ChatFontSetting />
       </div>
@@ -1382,11 +1327,13 @@ export function AppearanceAdvancedSettings() {
   return (
     <div className="appearance-advanced-groups">
       <AdvancedGroup title={copy.groups.text}>
-        <UiScaleRow copy={copy.interfaceScale} />
+        <InterfaceScaleRow description={copy.interfaceScale[1]} label={copy.interfaceScale[0]} />
         <div id={settingElementId(ids.chatFont)}>
           <ChatFontSetting />
         </div>
         <TextDirectionRow copy={copy.textDirection} />
+        {/* The reading and accessibility options; the two text sizes sit in the overview's Reading. */}
+        <LegibilityRows />
       </AdvancedGroup>
       <AdvancedGroup title={copy.groups.chat}>
         <ToolCallsRow copy={copy.toolCalls} />
@@ -1464,7 +1411,13 @@ function AppearanceSettingsDetail({ search, subpage }: AppearanceSettingsDetailP
         />
       )}
 
-      {show('theme') && <AppearanceThemeSettings compact={subpage === undefined} query={query} setQuery={setQuery} />}
+      {show('theme') && (
+        <>
+          <AppearanceThemeSettings compact={subpage === undefined} query={query} setQuery={setQuery} />
+          <ThemeColorRows />
+          <LooksSection />
+        </>
+      )}
       {show('typography') && <AppearanceTypographySettings />}
       {show('window-layout') && <AppearanceWindowLayoutSettings />}
       {show('chat-display') && <AppearanceChatPresentationSettings />}

@@ -46,7 +46,8 @@ export const zhHantOverrides = {
       'agents.new': '新增設定檔（設定檔頁面）',
       'nav.back': '上一頁',
       'nav.forward': '下一頁',
-      'session.rename': '重新命名目前工作階段'
+      'session.rename': '重新命名目前工作階段',
+      'appearance.nextLook': '切換到下一個外觀'
     }
   },
   gatewayGroupOpen: {

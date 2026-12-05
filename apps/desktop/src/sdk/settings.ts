@@ -1,7 +1,7 @@
 import type { ReadableAtom } from 'nanostores'
 
 import { $backdrop, setBackdrop } from '@/store/backdrop'
-import { $chatTextScale, CHAT_TEXT_SCALE_PRESETS, type ChatTextScale, setChatTextScale } from '@/store/chat-text-scale'
+import { $chatTextScale, type ChatTextScale, isValidChatTextScale, setChatTextScale } from '@/store/chat-text-scale'
 import { $composerPopoutGesturesEnabled, setComposerPopoutGesturesEnabled } from '@/store/composer-popout'
 import { $introSplash, setIntroSplash } from '@/store/intro-splash'
 import { $reasoningCollapsedByDefault, setReasoningCollapsedByDefault } from '@/store/reasoning-disclosure'
@@ -40,10 +40,9 @@ const bindSetting = <T>(
 
 const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean'
 
-// Exact presets only: the store snaps an off-preset number to the default,
+// Whole percentages in range only: the store snaps anything else to the default,
 // which would turn a plugin's typo into a silent reset of the user's size.
-const isChatTextScale = (value: unknown): value is ChatTextScale =>
-  CHAT_TEXT_SCALE_PRESETS.some(preset => preset === value)
+const isChatTextScale = (value: unknown): value is ChatTextScale => isValidChatTextScale(value)
 
 const isSessionListDensity = (value: unknown): value is SessionListDensity =>
   value === 'compact' || value === 'comfortable' || value === 'detailed'
