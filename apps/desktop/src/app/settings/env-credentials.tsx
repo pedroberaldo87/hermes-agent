@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { deleteEnvVar, getEnvVars, revealEnvVar, setEnvVar } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { type IconComponent } from '@/lib/icons'
-import { queryClient } from '@/lib/query-client'
+import { queryClient, resetAgentModelCatalogs } from '@/lib/query-client'
 import { confirm } from '@/store/confirm'
 import { notify, notifyError } from '@/store/notifications'
 import type { EnvVarInfo } from '@/types/hermes'
@@ -125,6 +125,7 @@ export function useEnvCredentials(
   function invalidateEnvConsumers(requested: { closed: boolean }) {
     void queryClient.invalidateQueries({ queryKey: ['model-options'] })
     void queryClient.invalidateQueries({ queryKey: ['desktop-settings-search-env-vars'] })
+    void resetAgentModelCatalogs()
     // Env-backed account cards read their `logged_in` from the OAuth provider list. Re-read it
     // here so Keys → Accounts never shows the state from before the key was saved. A failed
     // refresh must never turn a successful write into an error toast. A write that landed after

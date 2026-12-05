@@ -21,6 +21,7 @@ import { isLoopbackPreviewUrl } from '@/lib/local-preview'
 import { restOfLongPollGap } from '@/lib/long-poll'
 import { isBrowserHostedDesktop } from '@/lib/platform'
 import { isProviderSetupErrorMessage } from '@/lib/provider-setup-errors'
+import { resetAgentModelCatalogs } from '@/lib/query-client'
 import { evaluateRuntimeReadiness, type RuntimeReadinessResult } from '@/lib/runtime-readiness'
 import { readKey, writeKey } from '@/lib/storage'
 import {
@@ -562,6 +563,7 @@ async function completeWithModelConfirm(
 
   // A sign-in can change the account the apps ride on.
   invalidateAllConnectors()
+  void resetAgentModelCatalogs()
 
   if (generation !== flowGeneration) {
     return
@@ -1784,6 +1786,7 @@ export async function saveOnboardingLocalEndpoint(
 
   try {
     await setMainModelAssignment({ provider: 'custom', model, base_url: resolvedUrl, api_key: key }, ctx.scope)
+    void resetAgentModelCatalogs()
 
     if (generation !== flowGeneration) {
       return { ok: false }
