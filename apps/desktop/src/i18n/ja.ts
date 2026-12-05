@@ -67,6 +67,7 @@ export const jaOverrides = {
       'composer.dictate': '音声入力を開始 / 停止',
       'agents.new': '新しいプロファイル（プロファイルページ）',
       'nav.back': '戻る',
+      'appearance.nextLook': '次の外観に切り替え',
       'nav.forward': '進む',
       'session.rename': '現在のセッション名を変更'
     }

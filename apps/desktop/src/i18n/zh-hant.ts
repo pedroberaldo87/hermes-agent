@@ -47,6 +47,7 @@ export const zhHantOverrides = {
       'composer.dictate': '開始 / 停止語音聽寫',
       'agents.new': '新增設定檔（設定檔頁面）',
       'nav.back': '上一頁',
+      'appearance.nextLook': '切換到下一個外觀',
       'nav.forward': '下一頁',
       'session.rename': '重新命名目前工作階段'
     }

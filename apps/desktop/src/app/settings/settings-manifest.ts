@@ -10,6 +10,7 @@ import { $connection } from '@/store/session'
 import { $portalShell, PORTAL_SHELL_RELEASE_ENABLED } from '@/store/shell-variant'
 import { TRANSLUCENCY_SUPPORTED } from '@/store/translucency'
 
+import { a11yCopy } from './accessibility/copy'
 import { appearanceAdvancedCopy, type AppearanceAdvancedCopy } from './appearance-advanced-copy'
 import { appearanceOverviewCopy } from './appearance-overview-copy'
 import type { AppearanceSubpageId } from './appearance-subpages'
@@ -152,6 +153,12 @@ export const SETTINGS_MANIFEST = {
       'uiScale',
       'interfaceScale'
     ),
+    // Every word of the app (store/text-scale.ts); Typography draws it above Chat Text Size in both shells.
+    uiTextScale: {
+      subpage: 'typography',
+      keywords: ['text size', 'font size', 'bigger text', 'larger text', 'readability', 'size', 'scale', 'text'],
+      copy: () => ({ label: a11yCopy.textSize, description: a11yCopy.textSizeDesc })
+    },
     // The overview draws this as "Text size"; classic keeps its percentage row's name.
     chatTextScale: {
       ...appearanceSetting(

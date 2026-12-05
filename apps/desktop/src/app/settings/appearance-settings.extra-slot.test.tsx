@@ -14,7 +14,9 @@ import { $tipsEnabled } from '@/store/tips'
 import { $toursEnabled } from '@/store/tours'
 import { modePref, ThemeProvider } from '@/themes/context'
 
+import { CHAT_TEXT_SCALE_SLIDER_ID } from './accessibility/accessibility-section'
 import { APPEARANCE_AREAS } from './appearance-contrib'
+import { appearanceOverviewCopy } from './appearance-overview-copy'
 import { AppearanceSettings } from './appearance-settings'
 import { SETTING_IDS, settingElementId } from './settings-manifest'
 
@@ -137,6 +139,30 @@ describe('Appearance overview', () => {
       fireEvent.click(within(textSizeRow).getByRole('button', { name: `${scale}%` }))
       expect($chatTextScale.get()).toBe(scale)
     }
+    // Under the six presets, Reading's Text size is also a slider + % field (50 to 300) on the same
+    // Chat Text Size store: a preset moves the slider, a slider value off the presets presses none.
+    const sliderRow = container.ownerDocument.getElementById(CHAT_TEXT_SCALE_SLIDER_ID)!
+    const slider = within(sliderRow).getByRole('slider', { name: 'Text size slider' }) as HTMLInputElement
+    const field = within(sliderRow).getByRole('textbox', { name: 'Text size, percent' }) as HTMLInputElement
+    fireEvent.click(within(textSizeRow).getByRole('button', { name: '125%' }))
+    expect(slider.value).toBe('125')
+    expect(field.value).toBe('125')
+    fireEvent.change(slider, { target: { value: '150' } })
+    expect($chatTextScale.get()).toBe(150)
+    expect(within(textSizeRow).getByRole('button', { name: '150%' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.change(slider, { target: { value: '140' } })
+    expect($chatTextScale.get()).toBe(140)
+    expect(
+      within(textSizeRow)
+        .getAllByRole('button')
+        .map((button: HTMLElement) => button.getAttribute('aria-pressed'))
+    ).toEqual(Array(6).fill('false'))
+    fireEvent.change(field, { target: { value: '125' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect($chatTextScale.get()).toBe(125)
+    expect(within(textSizeRow).getByRole('button', { name: '125%' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(within(sliderRow).getByRole('button', { name: 'Default' }))
+    expect($chatTextScale.get()).toBe(110)
 
     const tips = screen.getByRole('switch', { name: 'Tips & guided tours' })
     fireEvent.click(tips)
@@ -155,8 +181,31 @@ describe('Appearance overview', () => {
       expect(screen.getByRole('heading', { level: 3, name: title })).toBeTruthy()
     }
 
-    // The overview's "Text size" row is the one chat text-size control; the flat groups repeat
-    // neither it nor either half of the overview's one "Tips & guided tours" switch.
+    const reading = screen
+      .getByRole('heading', { level: 3, name: appearanceOverviewCopy('en').reading })
+      .closest('section')!
+    const text = screen.getByRole('heading', { level: 3, name: 'Text' }).closest('section')!
+    const rows = (id: string) => container.ownerDocument.querySelectorAll(`[id="${settingElementId(id)}"]`)
+    for (const id of [SETTING_IDS.appearance.chatTextScale, SETTING_IDS.appearance.uiTextScale]) {
+      expect(rows(id)).toHaveLength(1)
+      expect(reading.contains(rows(id)[0]!)).toBe(true)
+    }
+    expect(rows(SETTING_IDS.appearance.uiScale)).toHaveLength(1)
+    expect(text.contains(rows(SETTING_IDS.appearance.uiScale)[0]!)).toBe(true)
+    for (const [group, name] of [
+      [reading, 'App text size'],
+      [reading, 'Text size'],
+      [text, 'Interface scale']
+    ] as const) {
+      const slider = within(group).getByRole('slider', { name: `${name} slider` })
+      expect(slider).toHaveProperty('min', '50')
+      expect(slider).toHaveProperty('max', '300')
+      expect(within(group).getByRole('textbox', { name: `${name}, percent` })).toBeTruthy()
+    }
+    expect(text.contains(screen.getByText('Text weight'))).toBe(true)
+    expect(text.contains(screen.getByText('Reduce motion'))).toBe(true)
+
+    // The flat groups repeat neither the chat text-size control nor either half of the tips switch.
     expect(screen.queryByText('Chat Text Size')).toBeNull()
     expect(screen.queryByRole('switch', { name: 'In-App Tips' })).toBeNull()
     expect(screen.queryByRole('switch', { name: 'Guided Tours' })).toBeNull()
@@ -164,7 +213,8 @@ describe('Appearance overview', () => {
   })
 
   it('renders one text-size control in the redesign and keeps the classic percentage row', () => {
-    // Redesign: the single text-size control is the same six Classic percentage presets.
+    // Redesign: the single text-size control is the same six Classic percentage presets, with the
+    // slider + % field on the same value in the row under them.
     const redesign = renderPage()
     const redesignRow = redesign.container.ownerDocument.getElementById(
       settingElementId(SETTING_IDS.appearance.chatTextScale)
@@ -173,10 +223,16 @@ describe('Appearance overview', () => {
       .getAllByRole('button')
       .map(button => button.textContent)
     expect(redesignOptions).toEqual(['90%', '100%', '110%', '125%', '150%', '175%'])
+    const redesignSlider = redesign.container.ownerDocument.getElementById(CHAT_TEXT_SCALE_SLIDER_ID)!
+    expect(within(redesignSlider).getByText('Text size')).toBeTruthy()
+    expect(within(redesignSlider).getByRole('slider', { name: 'Text size slider' })).toBeTruthy()
+    expect(
+      (within(redesignSlider).getByRole('textbox', { name: 'Text size, percent' }) as HTMLInputElement).value
+    ).toBe('110')
     expect(screen.queryByText('Chat Text Size')).toBeNull()
     redesign.unmount()
 
-    // Classic: the same deep-link id lands on ChatTextScaleRow with the full percentage presets.
+    // Classic: the same deep-link id lands on the Chat Text Size presets; its slider + % row follows.
     $shellChoice.set(false)
     const classic = renderPage('typography')
     const classicRow = classic.container.ownerDocument.getElementById(
@@ -187,6 +243,29 @@ describe('Appearance overview', () => {
       .map(button => button.textContent)
     expect(within(classicRow).getByText('Chat Text Size')).toBeTruthy()
     expect(classicOptions).toEqual(['90%', '100%', '110%', '125%', '150%', '175%'])
+    const classicSlider = classic.container.ownerDocument.getElementById(CHAT_TEXT_SCALE_SLIDER_ID)!
+    const field = within(classicSlider).getByRole('textbox', { name: 'Chat Text Size, percent' }) as HTMLInputElement
+    expect(within(classicSlider).getByRole('slider', { name: 'Chat Text Size slider' })).toBeTruthy()
+    expect(field.value).toBe('110')
+  })
+
+  it('puts the HEX colours and Looks under Make it yours without repeating its eight colours', () => {
+    const { container } = renderPage('general')
+    const theme = container.ownerDocument.getElementById(settingElementId(SETTING_IDS.appearance.theme))!
+
+    // The native accent picker and the local per-mode colour editor are separate controls.
+    const presets = Array.from(theme.querySelectorAll('[data-accent]:not([data-accent="custom"])'), swatch =>
+      swatch.getAttribute('data-accent')
+    )
+    expect(presets).toEqual(['blue', 'violet', 'pink', 'red', 'orange', 'yellow', 'green', 'cyan'])
+    expect(Array.from(theme.querySelectorAll('[data-accent="custom"]'))).toEqual([
+      within(theme).getByRole('button', { name: en.assistant.themePicker.customColor })
+    ])
+    expect(within(theme).getByText('Custom colors')).toBeTruthy()
+    expect(within(theme).queryAllByRole('textbox', { name: / HEX$/ })).toHaveLength(0)
+    fireEvent.click(within(theme).getByRole('radio', { name: /^Custom/ }))
+    expect(within(theme).getAllByRole('textbox', { name: / HEX$/ }).length).toBeGreaterThan(0)
+    expect(within(theme).getByText('Hermes default')).toBeTruthy()
   })
 
   it('lands the tips and tours deep links on the one tips switch', () => {
@@ -214,8 +293,15 @@ describe('Appearance overview', () => {
     const { container, unmount } = renderPage('typography')
     expect(container.querySelector('[data-slot="appearance-overview"]')).toBeNull()
     expect(container.querySelector('.global-settings-card')).toBeTruthy()
-    fireEvent.click(screen.getAllByRole('button', { name: '175%' })[1]!)
+    // The Chat Text Size presets (UI Scale is a slider now, so 175% is the only such button) and
+    // the slider + % field on the same value.
+    fireEvent.click(screen.getByRole('button', { name: '175%' }))
     expect($chatTextScale.get()).toBe(175)
+    const field = screen.getByRole('textbox', { name: 'Chat Text Size, percent' }) as HTMLInputElement
+    expect(field.value).toBe('175')
+    fireEvent.change(field, { target: { value: '160' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect($chatTextScale.get()).toBe(160)
     unmount()
 
     $shellChoice.set(false)
