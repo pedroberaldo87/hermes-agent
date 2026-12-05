@@ -434,6 +434,7 @@ async def snapshot_info(authority, ref, *, live_reconnect: bool = False, resume:
     A delete or prune can retire *ref* between the caller's ``authorize`` and the off-loop read; that
     answers ``not_found`` (a ``KeyError`` here would escape the RPC)."""
     from gateway.session_local import local_session_info
+    from gateway.session_mutation_model import snapshot_model_context_guard
     from gateway.session_policy import policy_for_source
     from gateway.session_usage import snapshot_usage
     live = authority.sessions.get(ref.session_id)
@@ -444,13 +445,21 @@ async def snapshot_info(authority, ref, *, live_reconnect: bool = False, resume:
 
     def _read_local_and_usage():
         try:
-            return local_session_info(authority, ref), snapshot_usage(authority, ref, agent)
+            info = local_session_info(authority, ref)
+            usage = snapshot_usage(authority, ref, agent)
         except KeyError:
             if ref.session_id not in authority.sessions:
                 raise AuthorityRefusal('not_found') from None
             raise
+        try:  # an advisory field: a guard that cannot answer never fails the resume
+            guard = snapshot_model_context_guard(authority, ref, agent, info.get('model'))
+        except Exception:
+            logger.warning('model context guard unavailable for %s', ref.session_id, exc_info=True)
+            guard = None
+        return info, usage, guard
 
-    info, usage = await to_thread(_read_local_and_usage)
+    info, usage, guard = await to_thread(_read_local_and_usage)
+    info['model_context_guard'] = guard
     cwd = info.get("cwd")
     max_age_s = _RECONNECT_INVENTORY_TTL_S if live_reconnect else _FRESH_INVENTORY_TTL_S
     build = _cached_session_inventory(authority, policy, agent, cwd, max_age_s=max_age_s, serve_stale=resume)

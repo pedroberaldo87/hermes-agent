@@ -358,7 +358,8 @@ def _runtime_owns_authority(authority) -> bool:
 
 
 async def write_mutation(authority, ref, params, editor_servers, *, principal_id, history=None, commit_lock=None,
-                         owner=None, editor_found=None, prepare=None):
+                         owner=None, editor_found=None, prepare=None,
+                         application_id=None):
     """The writer phase of ``session.mutate``, and of the admission-start editor MCP re-freeze
     (``refreeze_editor_mcp``): fenced prepare, the receipt commit, then its runtime projections.
     The caller authorized the change and holds the session's locks; this takes neither. *history* is the
@@ -487,6 +488,12 @@ async def write_mutation(authority, ref, params, editor_servers, *, principal_id
                 park_viewers(authority, (owner or ref).session_id, announce=owner not in (None, ref))
             else:
                 unpark_viewers(authority, (owner or ref).session_id)
+        from gateway.session_deferred_pick import with_application_id
+        result = with_application_id(operation, params['request_id'], result)  # an exact retry of a deferred pick
+        if application_id is not None or (operation == 'model' and 'context_preflight' in params['payload']):
+            result = {**result, 'status': 'applied'}
+            if application_id is not None:
+                result['application_id'] = application_id
         try:
             await _project_result(authority, ref, live, params, result, editor_servers, applied=applied)
         finally:

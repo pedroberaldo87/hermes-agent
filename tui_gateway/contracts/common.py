@@ -68,6 +68,14 @@ class PromptCacheMiss(Result):
     children: PromptCacheMissChildren | None = None
 
 
+class ModelContextGuard(Result):
+    """Owner-measured context facts for the large-context model-switch warning."""
+
+    current_model: str
+    tokens: int
+    threshold: int
+
+
 class Usage(OpenModel):
     """``tui_gateway/server.py::_get_usage`` + ``agent/compaction/ui/display.py::context_usage_fields``."""
 

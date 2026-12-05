@@ -37,6 +37,7 @@ import { beginProfilePick } from '@/store/default-profile'
 import { noteCommittedDraftOwner } from '@/store/draft-url-sync'
 import { activeGatewayConnectionId } from '@/store/gateway'
 import { applyGoalStatusText } from '@/store/goals'
+import { isContextModelSwitchPending } from '@/store/model-context-switch'
 import { dismissNotification, notify, notifyError, RECOVERY_ACTIONS } from '@/store/notifications'
 import { openPendingMemoryDialog } from '@/store/pending-memory'
 import { setPetScale } from '@/store/pet-gallery'
@@ -90,6 +91,7 @@ import { rememberedOwnerForResume } from '../use-session-actions/remembered-owne
 import { probeStoredSession } from '../use-session-actions/utils'
 
 import { remoteBrowserManageRefusal } from './browser-manage-refusal'
+import { runContextModelSlash } from './context-model-slash'
 import { adoptPreparedSubmission, preparedSubmissionKey } from './prepared-submissions'
 import { queueKickoffIfSessionBusy } from './queue-if-busy'
 import { resolveTargetSessionId } from './resolve-target-session'
@@ -623,6 +625,10 @@ export function useSlashCommand(deps: SlashCommandDeps) {
 
         const { render: renderSlashOutput, sessionId, storedSessionId } = resolved
 
+        if (name === 'model' && isContextModelSwitchPending(sessionId)) {
+          return
+        }
+
         // Resolve the INVOCATION, not just the name: a command the desktop owns
         // for its management surface can still delegate individual subcommands
         // to the backend (`/skills pending` — see desktopSubcommandAllowlist).
@@ -791,6 +797,36 @@ export function useSlashCommand(deps: SlashCommandDeps) {
           return
         }
 
+        const guardedSwitch = runContextModelSlash({
+          ...resolved,
+          command,
+          failureMessage: copy.modelSwitchFailed,
+          name,
+          requestGateway,
+          updateSessionState
+        })
+
+        if (guardedSwitch) {
+          await guardedSwitch
+
+          return
+        }
+
+        const renderExecReply = (result: unknown) => {
+          const output = result as SlashExecResponse | null
+          const body = output?.output || `/${name}: no output`
+
+          // `/goal status|pause|resume|clear` come back as plain exec output
+          // ("⊙ Goal (active, 3/20 turns): …", "⏸ Goal paused: …", "✓ Goal
+          // cleared." …). Mirror it into the goal store so the composer
+          // indicator tracks pause/resume/clear immediately.
+          if (name === 'goal' && output?.output) {
+            applyGoalStatusText(sessionId, output.output)
+          }
+
+          renderSlashOutput(output?.warning ? `warning: ${output.warning}\n${body}` : body)
+        }
+
         try {
           const execParams = { session_id: sessionId, command: command.replace(/^\/+/, '') }
           const result = await requestGateway<unknown>('slash.exec', execParams)
@@ -807,18 +843,7 @@ export function useSlashCommand(deps: SlashCommandDeps) {
             return
           }
 
-          const output = result as SlashExecResponse | null
-          const body = output?.output || `/${name}: no output`
-
-          // `/goal status|pause|resume|clear` come back as plain exec output
-          // ("⊙ Goal (active, 3/20 turns): …", "⏸ Goal paused: …", "✓ Goal
-          // cleared." …). Mirror it into the goal store so the composer
-          // indicator tracks pause/resume/clear immediately.
-          if (name === 'goal' && output?.output) {
-            applyGoalStatusText(sessionId, output.output)
-          }
-
-          renderSlashOutput(output?.warning ? `warning: ${output.warning}\n${body}` : body)
+          renderExecReply(result)
 
           return
         } catch (error) {

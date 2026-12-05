@@ -27,6 +27,7 @@ import { journalOutgoingSend, type OutgoingSend } from '@/store/composer-outbox'
 import { enqueueQueuedPrompt, type QueuedPromptEntry, serverOwnsComposerQueue } from '@/store/composer-queue'
 import { hasConnectionRequest, skipConnectionRequest } from '@/store/connection-request'
 import { mintSubmissionId } from '@/store/fresh-submission-ids'
+import { isContextModelSwitchPending, planContextModelSlash } from '@/store/model-context-switch'
 import { notify } from '@/store/notifications'
 import { isOnboardingChat } from '@/store/onboarding-session'
 import { answerParkedCard, skipParkedCards, yieldParkedCardsToMessage } from '@/store/parked-card-answers'
@@ -407,6 +408,7 @@ export function useComposerSubmit({
           requestedSurfaceId === surfaceId &&
           paneVisible &&
           !sessionLoading &&
+          !isContextModelSwitchPending(sessionId) &&
           !refusesExternalSubmit(disabled, inputDisabled, backendTransition)
         ) {
           const current = externalSubmitRef.current
@@ -771,6 +773,19 @@ export function useComposerSubmit({
     return pathifyRefs(draftRef.current)
   }
 
+  const refusesDraft = (text: string, payloadPresent: boolean, editorHadFocus: boolean) =>
+    (!queueEdit && isContextModelSwitchPending(sessionId) && (!busy || payloadPresent)) ||
+    refusedDuringSetup(text) || staysInComposer(text, payloadPresent) || queuedTypedPrompt(text, editorHadFocus)
+
+  // A locally guarded /model is a decision, not a message: no draft or parked card is consumed.
+  const dispatchContextModelSlash = (text: string): boolean => {
+    if (queueEdit || !sessionId || attachments.length || !isSlashCommandText(text) || !planContextModelSlash(sessionId, text)) {
+      return false
+    }
+    void onSubmit(text, { attachments: [], sessionId, storedSessionId: activeQueueSessionKey })
+    return true
+  }
+
   // `/restart`, or a phrase that means it, typed by the person as the whole message: the "Restart
   // Hermes" entry, never a message. Only a typed draft comes through here; a voice chat, the queue,
   // a plugin and another agent send on their own paths. Where it cannot restart, the words stay.
@@ -808,7 +823,7 @@ export function useComposerSubmit({
 
     // An attached `/queue` goes before the hold: it queues while the reply is paused, like the
     // plain words it carries (the guard above lets a disabled composer through only then).
-    if (refusedDuringSetup(text) || staysInComposer(text, payloadPresent) || queuedTypedPrompt(text, editorHadFocus)) {
+    if (refusesDraft(text, payloadPresent, editorHadFocus)) {
       return
     }
 
@@ -821,6 +836,10 @@ export function useComposerSubmit({
     const hold = holdsForContinuation(text, payloadPresent)
 
     if (cannotSendNow(hold)) {
+      return
+    }
+
+    if (dispatchContextModelSlash(text)) {
       return
     }
 
@@ -953,7 +972,7 @@ export function useComposerSubmit({
   // active model request with its displayed context or waits for the current
   // tool boundary. If the turn already ended, queue the words instead.
   const steerDraft = (mode: 'interrupt' | 'steer' = 'interrupt') => {
-    if (sessionLoading || blockPendingPaste?.()) {
+    if (sessionLoading || blockPendingPaste?.() || isContextModelSwitchPending(sessionId)) {
       return
     }
 
@@ -1064,7 +1083,13 @@ export function useComposerSubmit({
 
   const queueDraft = (force = false) => {
     // A paused reply's chat queues like a busy one (see submitDraft).
-    if (sessionLoading || (disabled && !replyPaused) || !(busy || replyPaused) || refusedDuringSetup(draftRef.current)) {
+    if (
+      sessionLoading ||
+      isContextModelSwitchPending(sessionId) ||
+      (disabled && !replyPaused) ||
+      !(busy || replyPaused) ||
+      refusedDuringSetup(draftRef.current)
+    ) {
       return
     }
 

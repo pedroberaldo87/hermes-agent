@@ -24,7 +24,14 @@ import { noteQueuedLaunchPick } from '@/store/composer-queued-pick'
 import { setComposerReasoningEffort } from '@/store/composer-reasoning-effort'
 import { composerSpeed } from '@/store/composer-speed'
 import { activeGatewayConnectionId } from '@/store/gateway'
-import { notify } from '@/store/notifications'
+import {
+  type ContextModelPreflight,
+  type ContextModelReceipt,
+  isContextModelSwitchPending,
+  planContextModelSwitch,
+  runContextModelSwitch
+} from '@/store/model-context-switch'
+import { notify, notifyError } from '@/store/notifications'
 import { openChatPickScope } from '@/store/open-chat-pick-scope'
 import { pickedProviderRemoved } from '@/store/picked-provider-removed'
 import { $activeGatewayProfile } from '@/store/profile'
@@ -84,13 +91,8 @@ interface ModelControlsOptions {
   requestGateway: <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>
 }
 
-interface ModelSwitchResponse {
-  confirm_message?: string
-  confirm_required?: boolean
+interface ModelSwitchResponse extends ContextModelReceipt {
   deferred?: boolean
-  model?: string
-  provider?: string
-  revision?: number
 }
 
 function readLiveAuthoritative(liveSessionId: null | string): AuthoritativeModelState | undefined {
@@ -575,6 +577,7 @@ export function useModelControls({
       const { inPrimary, liveSessionId, touchesPrimary } = pickTarget(selection, chatOnly)
       // The chat's agent, read once: the answer can come back after the user has moved on.
       const composerScope = openChatPickScope()
+      const readLiveState = () => (liveSessionId ? $sessionStates.get()[liveSessionId] : undefined)
 
       const readSnapshot = (): ModelPickSnapshot => {
         // The slice is the rollback baseline, not the composer globals: the pill
@@ -583,7 +586,7 @@ export function useModelControls({
         // accepted back into the pill when a switch is rejected. The globals stay
         // as the fallback for a session that has no slice yet (cold resume);
         // `composerSelection` pins the persisted pick separately.
-        const liveState = liveSessionId ? $sessionStates.get()[liveSessionId] : undefined
+        const liveState = readLiveState()
 
         return {
           composerSelection: getComposerModelSelection(composerScope),
@@ -598,12 +601,73 @@ export function useModelControls({
       }
 
       const before = readSnapshot()
-      const baseRevision = liveSessionId ? $sessionStates.get()[liveSessionId]?.revision : undefined
+      const baseRevision = readLiveState()?.revision
       const liveGatewayProfile = cacheProfile || $activeGatewayProfile.get()
       const owner = pickSetupScope(liveSessionId, setupProfile, {
         connectionId: cacheOwnerConnectionId,
         profile: liveGatewayProfile
       })
+
+      // The PRIMARY profile's main agent lets the gateway decide persistence
+      // (resolve_persist_behavior): session-only by default, persisted when
+      // model.persist_switch_by_default is true or when no default has ever
+      // been configured (the first-ever pick, so resolve_provider never falls
+      // through to a leftover OPENAI_API_KEY env var — #86414). A plain pick
+      // no longer silently rewrites config.yaml (#90235); Settings → Model
+      // remains the explicit "set as default" door.
+      //
+      // Two things stay --session, deliberately:
+      //  - a SECONDARY chat tile: picking a model there must not rewrite the
+      //    profile default (the cross-session-contamination guard).
+      //  - MoA (mixture-of-agents) presets: a transient orchestration choice
+      //    that must never become the persisted global gateway default.
+      const isSessionOnlyPreset = (selection.provider || '').toLowerCase() === 'moa'
+      const scope = touchesPrimary && !isSessionOnlyPreset ? '' : ' --session'
+
+      const requestSwitch = (confirmExpensiveModel = false, contextPreflight?: ContextModelPreflight) => {
+        const sent = requestGateway<ModelSwitchResponse>('config.set', {
+          session_id: liveSessionId,
+          key: 'model',
+          value: `${selection.model} --provider ${selection.provider}${scope}`,
+          ...(contextPreflight ? { context_preflight: contextPreflight } : {}),
+          ...(confirmExpensiveModel ? { confirm_expensive_model: true } : {})
+        })
+
+        return liveSessionId ? trackChange(chatOnly ? 'reply' : 'message-box', liveSessionId, sent) : sent
+      }
+
+      const tryContextModelSwitch = (): Promise<boolean> | undefined => {
+        if (!liveSessionId) {
+          return
+        }
+        if (isContextModelSwitchPending(liveSessionId)) {
+          return Promise.resolve(false)
+        }
+
+        const plan = planContextModelSwitch(liveSessionId, selection)
+        if (!plan) {
+          return
+        }
+        return runContextModelSwitch(plan, (preflight, confirmOtherGuard) => requestSwitch(confirmOtherGuard, preflight), result => {
+          const state = readLiveState()
+          if (result.model && result.provider && (result.revision ?? -1) >= (state?.modelRevision ?? -1)) {
+            paintLiveSessionState(liveSessionId, {
+              model: result.model, provider: result.provider, revision: result.revision
+            })
+          }
+          void queryClient.invalidateQueries({
+            queryKey: modelOptionsQueryKey(liveGatewayProfile, liveSessionId, cacheOwnerConnectionId)
+          })
+        }).then(settled => Boolean(settled && settled.status !== 'deferred')).catch(error => {
+          notifyError(error, copy.modelSwitchFailed)
+          return false
+        })
+      }
+
+      const guardedSwitch = tryContextModelSwitch()
+      if (guardedSwitch) {
+        return guardedSwitch
+      }
 
       const paintSelection = () => {
         if (touchesPrimary) {
@@ -816,33 +880,6 @@ export function useModelControls({
             snapshot: settlement.snapshot
           }
         }
-      }
-
-      // The PRIMARY profile's main agent lets the gateway decide persistence
-      // (resolve_persist_behavior): session-only by default, persisted when
-      // model.persist_switch_by_default is true or when no default has ever
-      // been configured (the first-ever pick, so resolve_provider never falls
-      // through to a leftover OPENAI_API_KEY env var — #86414). A plain pick
-      // no longer silently rewrites config.yaml (#90235); Settings → Model
-      // remains the explicit "set as default" door.
-      //
-      // Two things stay --session, deliberately:
-      //  - a SECONDARY chat tile: picking a model there must not rewrite the
-      //    profile default (the cross-session-contamination guard).
-      //  - MoA (mixture-of-agents) presets: a transient orchestration choice
-      //    that must never become the persisted global gateway default.
-      const isSessionOnlyPreset = (selection.provider || '').toLowerCase() === 'moa'
-      const scope = touchesPrimary && !isSessionOnlyPreset ? '' : ' --session'
-
-      const requestSwitch = (confirmExpensiveModel = false) => {
-        const sent = requestGateway<ModelSwitchResponse>('config.set', {
-          session_id: liveSessionId,
-          key: 'model',
-          value: `${selection.model} --provider ${selection.provider}${scope}`,
-          ...(confirmExpensiveModel ? { confirm_expensive_model: true } : {})
-        })
-
-        return trackChange(chatOnly ? 'reply' : 'message-box', liveSessionId, sent)
       }
 
       const finishSwitch = (result: ModelSwitchResponse | undefined, token: number) => {

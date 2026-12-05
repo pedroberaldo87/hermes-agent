@@ -6,7 +6,6 @@ import {
   assistantTextPart,
   type ChatMessage,
   chatMessageText,
-  type GatewayEventPayload,
   isTurnPrompt,
   keepNoticesOfUnchangedTurns,
   preserveLocalAssistantErrors,
@@ -74,7 +73,7 @@ import { modelPickKey } from '../model-pick-ledger'
 import {
   fenceRuntimeSnapshotPatch,
   type SessionRuntimeStatePatch as RuntimeSnapshotPatch,
-  sessionInfoStatePatch
+  runtimeInfoStatePatch
 } from '../use-message-stream/utils'
 
 import {
@@ -2001,7 +2000,7 @@ export function applyRuntimeInfo(
 
   reportRuntimeInfoAppState(info, owner)
 
-  const sessionState: SessionRuntimeStatePatch = sessionInfoStatePatch(info as GatewayEventPayload)
+  const sessionState: SessionRuntimeStatePatch = runtimeInfoStatePatch(info, sessionId, owner)
 
   if (sessionId) {
     // Before publishing: the composer globals and the caller's spread both read this patch.
