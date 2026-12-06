@@ -84,8 +84,8 @@ from hermes_cli.auth_xai import (
     apply_xai_grok_proxy_headers, refresh_xai_oauth_pure, resolve_xai_oauth_runtime_credentials, xai_grok_proxy_headers_for)
 from hermes_cli.auth_codex import (
     _codex_access_token_is_expiring, _codex_device_code_login, _codex_http_client,
-    _codex_pool_rate_limit_status, _codex_quota_probe_cache, _codex_usage_probe_url,
-    _import_codex_cli_tokens, _is_codex_rate_limit_shaped, _login_openai_codex,
+    _codex_pool_entry_usable, _codex_pool_rate_limit_status, _codex_quota_probe_cache,
+    _codex_usage_probe_url, _import_codex_cli_tokens, _is_codex_rate_limit_shaped, _login_openai_codex,
     _probe_codex_quota_restored, _read_codex_tokens, _refresh_codex_auth_tokens,
     _refresh_expired_codex_probe_token, _save_codex_tokens, clear_codex_pool_quota_cooldowns,
     refresh_codex_oauth_pure, resolve_codex_catalog_credentials, resolve_codex_runtime_credentials)
@@ -1240,9 +1240,9 @@ def _config_selects_provider(normalized: str) -> bool:
 
 
 def _explicit_pool_entry_present(normalized: str) -> bool:
-    """Pool rows from EXPLICIT Hermes flows (manual add / device-code / PKCE) or live env keys;
-    ambient borrowed sources (gh_cli / claude_code / qwen-cli) are deliberately excluded."""
-    return any(_pool_entry_is_explicit(entry) for entry in read_credential_pool(normalized))
+    return any(_pool_entry_is_explicit(entry)
+               and (normalized != "openai-codex" or _codex_pool_entry_usable(entry, is_source_suppressed))
+               for entry in read_credential_pool(normalized))
 
 
 # Set by Claude Code itself, not by the user explicitly configuring anthropic in Hermes.

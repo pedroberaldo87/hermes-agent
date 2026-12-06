@@ -917,6 +917,7 @@ def _filter_explicit_provider_rows(rows: list[dict], ctx: ConfigContext) -> list
     """Keep only rows backed by explicit user configuration — ``list_authenticated_providers`` also
     discovers ambient credentials (e.g. another CLI's login token) Desktop chat pickers must not show."""
     from hermes_cli.auth import is_provider_explicitly_configured
+    from hermes_cli.auth_codex import shared_codex_singleton_present
 
     current_slug = str(ctx.current_provider or "").strip().lower()
 
@@ -937,6 +938,7 @@ def _filter_explicit_provider_rows(rows: list[dict], ctx: ConfigContext) -> list
             (slug == "anthropic" and _anthropic_oauth_credentials_present())
             or _external_process_signed_in(slug)
             or is_provider_explicitly_configured(slug)
+            or (slug == "openai-codex" and shared_codex_singleton_present())
         )
 
     return [row for row in rows
