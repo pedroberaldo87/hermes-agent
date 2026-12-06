@@ -630,6 +630,44 @@ def _refresh_grant_fingerprint(refresh_token: Any) -> str:
     return hashlib.sha256(_stripped(refresh_token).encode("utf-8")).hexdigest()
 
 
+def codex_grant_was_rejected(refresh_token: Any) -> bool:
+    return bool(refresh_token and _refresh_grant_fingerprint(refresh_token) in _TERMINALLY_REJECTED_CODEX_GRANTS)
+
+
+def _codex_pool_entry_usable(entry: dict[str, Any], is_suppressed: Callable[[str, str], bool]) -> bool:
+    """Exclude unusable Codex grants from the explicit-provider filter."""
+    return (entry.get("last_status") != "dead"
+            and not codex_grant_was_rejected(entry.get("refresh_token"))
+            and not (entry.get("source") == "device_code" and is_suppressed("openai-codex", "device_code")))
+
+
+def shared_codex_singleton_present() -> bool:
+    """Read only the Hermes root grant inherited by this profile; never seed a pool or refresh."""
+    from hermes_cli.auth import (
+        _global_auth_file_path, _load_auth_store, _load_global_auth_store, _nonempty_str, _provider_state_in,
+    )
+    provider = "openai-codex"
+    if _global_auth_file_path() is None:
+        return False
+    try:
+        local = _load_auth_store()
+        if _provider_state_in(local, provider) is not None:
+            return False  # A profile-owned singleton shadows root.
+        root = _load_global_auth_store()
+        for store in (local, root):
+            if (store.get("credential_pool", {}).get(provider)
+                    or "device_code" in store.get("suppressed_sources", {}).get(provider, ())):
+                return False  # Never override a pool verdict or undo logout.
+    except (OSError, AttributeError, TypeError):
+        return False
+    tokens = (_provider_state_in(root, provider) or {}).get("tokens")
+    if not isinstance(tokens, dict) or not all(_nonempty_str(tokens.get(k)) for k in ("access_token", "refresh_token")):
+        return False
+    exp = _decode_jwt_claims(tokens["access_token"]).get("exp")
+    return (isinstance(exp, (float, int)) and exp > time.time() and exp < float("inf")
+            and not codex_grant_was_rejected(tokens["refresh_token"]))
+
+
 def _resolve_rejected_grant(
         dead_access: str, pool_fallback: Callable[..., Optional[dict[str, Any]]]) -> Optional[dict[str, Any]]:
     """What a terminal singleton refresh rejection leads to, without re-sending the rejected token:
