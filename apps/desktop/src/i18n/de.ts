@@ -4097,6 +4097,7 @@ export const deOverrides = {
     pinned: 'Angepinnt',
     resizePinned: 'Größe von Angepinnt ändern (Doppelklick zum Zurücksetzen)',
     resizeGroupChats: 'Größe von Gruppenchats ändern (Doppelklick zum Zurücksetzen)',
+    compactSidebar: 'Nach oben ziehen, um die Seitenleiste zu verdichten (Doppelklick zum Zurücksetzen)',
     hidePinnedDetails: 'Profil und Gateway ausblenden',
     showPinnedDetails: 'Profil und Gateway einblenden',
     sessions: 'Sessions',

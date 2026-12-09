@@ -3554,6 +3554,7 @@ export const zhOverrides = {
     pinned: '已置顶',
     resizePinned: '调整置顶区域大小（双击重置）',
     resizeGroupChats: '调整群聊高度（双击重置）',
+    compactSidebar: '向上拖动以压缩侧边栏（双击重置）',
     hidePinnedDetails: '隐藏配置档和网关',
     showPinnedDetails: '显示配置档和网关',
     sessions: '会话',

@@ -2700,6 +2700,7 @@ export const jaOverrides = {
     pinned: 'ピン留め',
     resizePinned: 'ピン留めのサイズを変更（ダブルクリックでリセット）',
     resizeGroupChats: 'グループチャットのサイズを変更（ダブルクリックでリセット）',
+    compactSidebar: '上にドラッグしてサイドバーを詰める（ダブルクリックでリセット）',
     hidePinnedDetails: 'プロファイルとゲートウェイを隠す',
     showPinnedDetails: 'プロファイルとゲートウェイを表示',
     sessions: 'セッション',

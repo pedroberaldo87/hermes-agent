@@ -3127,6 +3127,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
     pinned: string
     resizePinned: string
     resizeGroupChats: string
+    compactSidebar: string
     hidePinnedDetails: string
     showPinnedDetails: string
     sessions: string

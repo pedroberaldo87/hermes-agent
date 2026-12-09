@@ -25,6 +25,7 @@ import { recordIaAction } from '@/store/ia-metrics'
 
 import { FocusedSessionList } from './focused-session-list'
 import { byChatActivity, type TurnActivity } from './portal/agent-chat-order'
+import { PinnedCompactHandle } from './portal/pinned-compact-handle'
 import { PortalSectionHeader } from './portal/portal-section-header'
 import { SectionResizeHandle } from './portal/section-resize'
 
@@ -142,6 +143,7 @@ export function SimplifiedPinnedSessions({ turnActivity, ...props }: PinnedSessi
         }}
         open={pinsOpen}
       />
+      <PinnedCompactHandle label={t.sidebar.compactSidebar} />
       {pinsOpen && (
         <FadeScroll className="portal-section-scroll" maxHeight="none">
           <FocusedSessionList
