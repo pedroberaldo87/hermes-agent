@@ -2497,6 +2497,7 @@ export const jaOverrides = {
     results: '結果',
     pinned: 'ピン留め',
     resizePinned: 'ピン留めのサイズを変更（ダブルクリックでリセット）',
+    compactSidebar: '上にドラッグしてサイドバーを詰める（ダブルクリックでリセット）',
     hidePinnedDetails: 'プロファイルとゲートウェイを隠す',
     showPinnedDetails: 'プロファイルとゲートウェイを表示',
     sessions: 'セッション',

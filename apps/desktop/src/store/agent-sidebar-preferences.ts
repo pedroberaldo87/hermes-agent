@@ -67,6 +67,17 @@ export const $portalPinnedSectionHeight = persistentAtom<null | number>(
   Codecs.json(sanitizePinnedHeight)
 )
 
+/** Keeps a sidebar compaction amount between 0 (stock) and 1 (fully packed). */
+export const clampSidebarCompact = (value: number): number => Math.min(1, Math.max(0, value))
+
+/** Redesign-only: how tightly the strip under Pinned's caption packs the sidebar above it, from 0
+ *  (stock) to 1. Independent of Pinned's height, which the Agents divider owns. */
+export const $portalSidebarCompact = persistentAtom<number>(
+  'hermes.desktop.portalSidebar.compact.global.v1',
+  0,
+  Codecs.json(value => (typeof value === 'number' && Number.isFinite(value) ? clampSidebarCompact(value) : 0))
+)
+
 /** Redesign-only: whether Pinned rows show their agent and machine (`Hermes · Max`) beside the
  *  age. On by default; only an explicit 'false' hides them, so a stray stored value never does,
  *  and the default encodes as removal. */

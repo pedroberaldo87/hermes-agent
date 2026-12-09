@@ -18,6 +18,7 @@ import {
 import { recordIaAction } from '@/store/ia-metrics'
 
 import { FocusedSessionList } from './focused-session-list'
+import { PinnedCompactHandle } from './portal/pinned-compact-handle'
 import { PortalSectionHeader } from './portal/portal-section-header'
 
 const KEY_STEP_PX = 16
@@ -341,6 +342,7 @@ export function SimplifiedPinnedSessions(props: ComponentProps<typeof FocusedSes
         }}
         open={pinsOpen}
       />
+      <PinnedCompactHandle label={t.sidebar.compactSidebar} />
       {pinsOpen && (
         <FadeScroll className="portal-section-scroll" maxHeight="none">
           <FocusedSessionList {...props} agentDetails={showDetails} showAgent />

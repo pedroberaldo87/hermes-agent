@@ -475,6 +475,92 @@
   }
 }
 
+/* Compaction strip under Pinned's caption (PinnedCompactHandle). Dragging it up writes
+   --sidebar-compact (0..1) and data-sidebar-compact on the column; only the chrome above Pinned (head,
+   New chat, search, filters and the gaps between them) packs by that amount. Section captions and rows
+   (Pinned, Agents, Load more) keep their size, and so do the conversation and Pinned's height. */
+.portal-sidebar .portal-pinned-compact {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  height: 0;
+  cursor: row-resize;
+  -webkit-app-region: no-drag;
+}
+
+.portal-sidebar .portal-pinned-compact::before {
+  position: absolute;
+  inset-inline: 0;
+  top: -0.25rem;
+  height: 0.5rem;
+  content: '';
+}
+
+.portal-sidebar .portal-pinned-compact::after {
+  position: absolute;
+  inset-inline: var(--portal-sidebar-bleed, 0.75rem);
+  top: 0;
+  height: 1px;
+  background: var(--ui-stroke-tertiary);
+  content: '';
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .portal-sidebar .portal-pinned-compact::after {
+    transition: opacity var(--portal-motion-fast) var(--portal-ease);
+  }
+}
+
+.portal-sidebar .portal-pinned-compact:is(:hover, :active, :focus-visible)::after {
+  opacity: 1;
+}
+
+.portal-sidebar .portal-pinned-compact:focus-visible {
+  outline: none;
+}
+
+.portal-sidebar-content[data-sidebar-compact] {
+  --divider-compact: var(--sidebar-compact, 0);
+  --divider-chrome-gap: max(0.25rem, calc(var(--portal-sidebar-actions-gap) - 0.75rem * var(--divider-compact)));
+  --divider-ui-size: min(
+    var(--portal-type-ui-size),
+    max(0.75rem, calc(var(--portal-type-ui-size) * (1 - 0.16 * var(--divider-compact))))
+  );
+
+  gap: var(--divider-chrome-gap);
+}
+
+.portal-sidebar-content[data-sidebar-compact] > .portal-sidebar-head {
+  padding-block: max(0px, calc(var(--portal-sidebar-head-top) - 1.5rem * var(--divider-compact)))
+    max(0px, calc(var(--portal-sidebar-head-bottom) - 1.5rem * var(--divider-compact) - var(--divider-chrome-gap)));
+}
+
+.portal-sidebar-content[data-sidebar-compact] .portal-sidebar-wordmark {
+  /* Derive the compacted size first: scripts/check_desktop_design_tokens.py rejects calc() in font-size
+     and rem lengths in line-height. */
+  --divider-wordmark-size: calc(var(--portal-sidebar-wordmark-size) - 0.5rem * var(--divider-compact));
+  --divider-wordmark-line: calc(var(--portal-sidebar-wordmark-line) - 0.5rem * var(--divider-compact));
+
+  font-size: var(--divider-wordmark-size);
+  line-height: var(--divider-wordmark-line);
+}
+
+.portal-sidebar-content[data-sidebar-compact] :is(.portal-new-session > button, .portal-sidebar-search input) {
+  font-size: var(--divider-ui-size);
+}
+
+.portal-sidebar-content[data-sidebar-compact] > .portal-sidebar-filter-bar {
+  padding-block: calc(var(--portal-sidebar-chats-pad) * (1 - 0.35 * var(--divider-compact)));
+}
+
+@media (pointer: fine) {
+  .portal-sidebar-content[data-sidebar-compact] :is(.portal-new-session, .portal-sidebar-search) {
+    min-height: min(var(--portal-row-panel), max(1.75rem, calc(var(--portal-row-panel) - 0.625rem * var(--divider-compact))));
+  }
+}
+
 /* An empty Pinned (HADESK-132): the section stands down, but its drop target stays mounted — out of
    flow, so it costs no space — and comes out only while a session drag is in flight, so a chat can
    still be dropped onto Pinned (HADESK-58). The shelf keeps ONE block size whether or not its
