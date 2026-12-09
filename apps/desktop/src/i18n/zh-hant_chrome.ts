@@ -102,6 +102,7 @@ export const zhHantChrome = {
     results: '結果',
     pinned: '已釘選',
     resizePinned: '調整釘選區大小（按兩下重設）',
+    compactSidebar: '向上拖曳以壓縮側邊欄（按兩下重設）',
     hidePinnedDetails: '隱藏設定檔與閘道',
     showPinnedDetails: '顯示設定檔與閘道',
     sessions: '工作階段',
