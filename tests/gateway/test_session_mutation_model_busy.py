@@ -307,7 +307,8 @@ async def test_a_refused_deferred_pick_names_the_reason_and_the_committed_model(
     store, db, authority, owner, ref = _owner(tmp_path, monkeypatch, handle)
     switch = model_switch.switch_model
     monkeypatch.setattr(model_switch, 'switch_model', lambda **k: model_switch.ModelSwitchResult(
-        success=False, new_model='', target_provider='') if k['raw_input'] == 'gone' else switch(**k))
+        success=False, new_model='', target_provider='', error_message='Fixture: usage limit reached.')
+        if k['raw_input'] == 'gone' else switch(**k))
     stream = authority.sessions[ref.session_id].event_stream
     publish = stream.publish
     monkeypatch.setattr(stream, 'publish', lambda sid, payload, **k: (
@@ -321,7 +322,10 @@ async def test_a_refused_deferred_pick_names_the_reason_and_the_committed_model(
         def refused():
             return [p for t, p in events if t == 'session.updated' and p.get('status') == 'refused']
         await async_wait_until(lambda: refused(), timeout=10, what='the refusal was announced')
+        # The resolver's reason rides along, so the viewer that showed "applies from your next
+        # message" can say why it did not (not just the code).
         assert refused()[0].items() >= {'operation': 'model', 'reason': 'model_resolution_failed',
+                                     'detail': 'Fixture: usage limit reached.',
                                      'target_model': 'gone', 'model': 'frozen'}.items()
     finally:
         release.set()

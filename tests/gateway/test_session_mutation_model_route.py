@@ -219,6 +219,41 @@ async def test_a_route_that_cannot_authenticate_does_not_block_switching_away(ho
 
 
 @pytest.mark.asyncio
+async def test_a_refused_pick_names_why_and_a_quota_never_reads_as_not_connected(home, endpoints, monkeypatch):
+    """The resolver's reason reaches the client in ``error.data.detail`` instead of the bare
+    ``model_resolution_failed`` (#141826, #160497); a quota refusal leaves the login valid, so it
+    leads with the cause and never says the provider is not connected (#117482)."""
+    from hermes_cli import runtime_provider
+    from hermes_cli.auth_constants import AuthError
+    (_, url), _ = endpoints
+    _configure(home, 'original', url, 'key-a')
+    resolve = runtime_provider.resolve_runtime_provider
+
+    def exhausted(**kwargs):
+        if kwargs.get('requested') == 'deepseek':
+            raise AuthError('Fixture quota exhausted (429); retry after 60s. Credentials are still valid.',
+                            provider='deepseek', code='codex_rate_limited', relogin_required=False)
+        return resolve(**kwargs)
+    store, runner, authority, owner = _owner(home)
+    _bind_resolver(runner)
+    try:
+        live = await _create(owner, authority, home, 'bare')
+        sid = next(sid for sid, value in authority.sessions.items() if value is live)
+        monkeypatch.setattr(runtime_provider, 'resolve_runtime_provider', exhausted)
+
+        response = await _pick(owner, authority, sid, {'model': 'picked', 'provider': 'deepseek'})
+
+        error = response.get('error', {})
+        assert error.get('message') == 'model_resolution_failed', response
+        detail = error.get('data', {}).get('detail') or ''
+        assert 'Fixture quota exhausted (429)' in detail, response
+        assert 'not connected' not in detail, detail
+    finally:
+        await owner.close()
+        store.close_all_db_handles()
+
+
+@pytest.mark.asyncio
 async def test_a_stopped_local_runtime_does_not_block_switching_away(home, endpoints, monkeypatch):
     """#146253: a session whose route is a managed local model with the server off raised ValueError
     out of ``session.mutate`` — only AuthError was caught — so the client got ``internal error`` and

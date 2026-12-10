@@ -1,3 +1,5 @@
+import { JsonRpcGatewayError } from '@hermes/shared'
+
 import { translateNow } from '@/i18n'
 import { surfaceModelSwitchConfirm } from '@/lib/guarded-model-switch'
 import { modelOptionsQueryKey } from '@/lib/model-options'
@@ -50,6 +52,15 @@ function queuedPickScope(ownSource: boolean, event: GatewayEventContext['event']
   return event.connectionId ? composerScopeForOwner(event.connectionId, event.profile ?? '') : null
 }
 
+// The event carries the resolver's reason as `detail` (quota, missing login): shaped as the refusal an
+// idle pick gets, so the toast names it the same way (gatewayRefusalDetail) instead of the bare code.
+function refusalError(update: Record<string, unknown>): Error {
+  const reason = String(update.reason ?? 'refused')
+  const detail = typeof update.detail === 'string' ? update.detail : undefined
+
+  return detail ? new JsonRpcGatewayError(reason, { code: 4001, data: { detail, reason } }) : new Error(reason)
+}
+
 export function handleDeferredPickEvent(ctx: GatewayEventContext): boolean {
   const { deps, event, payload, sessionId, fromActiveSource } = ctx
   const update = payload as Record<string, unknown> | undefined
@@ -76,7 +87,7 @@ export function handleDeferredPickEvent(ctx: GatewayEventContext): boolean {
     }
 
     invalidate()
-    notifyError(new Error(String(update.reason ?? 'refused')), translateNow('desktop.modelSwitchFailed'))
+    notifyError(refusalError(update), translateNow('desktop.modelSwitchFailed'))
 
     return true
   }

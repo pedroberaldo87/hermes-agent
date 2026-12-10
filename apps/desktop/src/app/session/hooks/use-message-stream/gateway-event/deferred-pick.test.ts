@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { gatewayRefusalDetail } from '@/lib/gateway-rpc'
 import { $currentModel, $currentProvider, setCurrentModelTransient, setCurrentProviderTransient } from '@/store/session'
 
 import { handleDeferredPickEvent } from './deferred-pick'
@@ -51,6 +52,15 @@ describe('handleDeferredPickEvent', () => {
     expect(notifyError).toHaveBeenCalledWith(expect.objectContaining({ message: 'model_resolution_failed' }), 'Model switch failed')
     expect(states.s).toMatchObject({ model: 'frozen', provider: 'openrouter' })
     expect([$currentModel.get(), $currentProvider.get()]).toEqual(['frozen', 'openrouter'])
+  })
+
+  it('a refused next-turn pick shows the reason the gateway named, not just the code', () => {
+    const { ctx } = context({ detail: 'Fixture: usage limit reached.', model: 'frozen', operation: 'model',
+      reason: 'model_resolution_failed', session_id: 's', status: 'refused', target_model: 'picked' })
+
+    expect(handleDeferredPickEvent(ctx)).toBe(true)
+    const [error] = notifyError.mock.calls[0] ?? []
+    expect(gatewayRefusalDetail(error)).toBe('Fixture: usage limit reached.')
   })
 
   it('asks for a guarded next-turn pick instead of dropping it', () => {

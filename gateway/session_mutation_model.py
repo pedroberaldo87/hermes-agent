@@ -77,7 +77,9 @@ async def prepare_model(authority, live, payload, prepared):
         is_global=False, user_providers=resolution.get('providers'),
         custom_providers=get_compatible_custom_providers(resolution))
     if not result.success:
-        raise AuthorityRefusal('model_resolution_failed')
+        # The resolver already says why (quota, missing login, unknown model): the client shows it
+        # and the refusal log line quotes it, instead of the bare code (#141826, #160497).
+        raise AuthorityRefusal('model_resolution_failed', detail=result.error_message or None)
     # The configured default is the user's own choice: a reset is never held behind a cost ask.
     refusal = None if reset else await _selection_guard_refusal(
         authority, live, payload, prepared['snapshot'], current, result)
