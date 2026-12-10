@@ -2713,6 +2713,8 @@ export const ruOverrides = {
     results: 'Результаты',
     pinned: 'Закреплённые',
     resizePinned: 'Изменить размер закреплённых (двойной щелчок — сброс)',
+    hidePinnedDetails: 'Скрыть профиль и шлюз',
+    showPinnedDetails: 'Показать профиль и шлюз',
     sessions: 'Сеансы',
     terminal: 'Терминал',
     files: 'Файлы',
