@@ -2476,6 +2476,7 @@ export const jaOverrides = {
     noMatch: query => `"${query}" に一致するセッションがありません。`,
     results: '結果',
     pinned: 'ピン留め',
+    resizePinned: 'ピン留めのサイズを変更（ダブルクリックでリセット）',
     sessions: 'セッション',
     terminal: 'ターミナル',
     files: 'ファイル',
