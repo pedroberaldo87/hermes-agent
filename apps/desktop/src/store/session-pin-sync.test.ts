@@ -59,6 +59,19 @@ const remote = (connectionId: string): HermesConnection =>
     wsUrl: 'ws://x'
   }) as unknown as HermesConnection
 
+// The local gateway. `setConnection(null)` does not rescope the connection-scoped
+// stores (a null descriptor pauses the sync), so a test that ran on a remote
+// gateway would leave its scope active for the next one; a real local
+// descriptor puts the scope back to the one the tests below assume.
+const local = (): HermesConnection =>
+  ({
+    baseUrl: 'http://127.0.0.1:9120',
+    mode: 'local',
+    profile: 'default',
+    token: 't',
+    wsUrl: 'ws://x'
+  }) as unknown as HermesConnection
+
 const flush = () => Promise.resolve()
 
 beforeAll(() => {
@@ -79,7 +92,7 @@ beforeEach(() => {
   $portalNoProjectPreviewSessions.set({})
   $primaryGatewayRoute.set({ connectionId: null, mode: null })
   $removedSessionIds.set(new Set())
-  setConnection(null)
+  setConnection(local())
   // The mirror/pending/unconfirmed maps are module-global, so one test's
   // bookkeeping would otherwise suppress the next test's PATCH (or fence out
   // its page). Same reset the gateway switch uses.
