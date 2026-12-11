@@ -142,6 +142,14 @@ export function activeConnectionScopeSuffix(): string {
   return activeSuffix
 }
 
+/** The gateway-wide suffix (no profile) the scoped stores were last loaded
+ *  under. It trails `$connection` while `setConnection` notifies its
+ *  listeners, so a consumer that pairs a scoped store with the published
+ *  connection compares the two before acting. */
+export function activeGatewayScopeSuffix(): string {
+  return activeGatewaySuffix
+}
+
 /** Observe gateway-identity changes (fires BEFORE scoped atoms that
  *  follow the connection reload, so pin-sync bookkeeping can reset).
  *  Profile-only switches do not fire: pin state is gateway-wide. */

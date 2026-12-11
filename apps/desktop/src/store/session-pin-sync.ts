@@ -25,7 +25,7 @@ import { atom, batch } from 'nanostores'
 
 import { ambientOwnerConnectionId } from '@/api/client'
 import { setSessionPinnedRemote } from '@/hermes'
-import { onConnectionScopeChange } from '@/lib/connection-scoped'
+import { activeGatewayScopeSuffix, connectionScopeSuffix, onConnectionScopeChange } from '@/lib/connection-scoped'
 import { $primaryGatewayRoute } from '@/store/gateway-primary-route'
 import { $pinnedSessionIds, pinSession, unpinSession } from '@/store/layout'
 import { $activeGatewayProfile, normalizeProfileKey } from '@/store/profile'
@@ -398,6 +398,16 @@ function reconcile(): void {
 function reconcileInner(): void {
   // Config/session REST is only reachable through the Electron bridge.
   if (!window.hermesDesktop) {
+    return
+  }
+
+  // `setConnection` publishes the new connection before the pin set follows
+  // it, and a listener can repaint the session slices in that gap. A pass
+  // there reads the previous scope's pin set against the new connection's
+  // rows: every stale id in it whose chat loads is PATCHed pinned=true, so a
+  // chat unpinned on this gateway came back each time the window reconnected.
+  // The rescope reloads the pin set, which reconciles again in the new scope.
+  if (connectionScopeSuffix($connection.get(), false) !== activeGatewayScopeSuffix()) {
     return
   }
 
