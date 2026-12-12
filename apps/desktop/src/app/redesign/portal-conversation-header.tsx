@@ -23,6 +23,7 @@ import {
   activateTreePane,
   closeTabPane,
   displayedPaneInGroup,
+  isSessionStripPane,
   moveTreePanes,
   noteActiveTreeGroup
 } from '@/components/pane-shell/tree/store'
@@ -75,6 +76,7 @@ import {
   type PortalConversationZones,
   visibleConversationGroups
 } from './portal-zone-stripless'
+import { PromptPinToggle } from './prompt-pin-toggle'
 
 export function usePortalConversation(paneId: string) {
   const portal = usePortalShell()
@@ -383,14 +385,16 @@ function chatBarTools(advanced: boolean, compact: boolean) {
   const chats = compact ? [] : [PortalChatsToggle]
 
   return advanced
-    ? [...chats, PortalTerminalToggle, PortalSidePanelToggle, PortalViewMenu]
+    ? [...chats, PortalTerminalToggle, PortalSidePanelToggle, PromptPinToggle, PortalViewMenu]
     : [...chats, PortalSidePanelToggle]
 }
 
-function ChatBarTools({ advanced }: { advanced: boolean }) {
+function ChatBarTools({ advanced, pin = false }: { advanced: boolean; pin?: boolean }) {
   const compact = useStore($widthClass) === 'compact'
 
-  return chatBarTools(advanced, compact).map(Tool => <Tool key={Tool.name} />)
+  return chatBarTools(advanced, compact)
+    .filter(Tool => pin || Tool !== PromptPinToggle)
+    .map(Tool => <Tool key={Tool.name} />)
 }
 
 /** The room of the chat's controls while a tool or plugin tab is in front, so no tab moves from under the
@@ -562,7 +566,7 @@ export function PortalConversationHeader({ paneId }: { paneId: string }) {
 
   return (
     <div className="portal-chat-bar-tools" data-slot="portal-chat-bar-tools">
-      <ChatBarTools advanced />
+      <ChatBarTools advanced pin={isSessionStripPane(paneId)} />
     </div>
   )
 }
