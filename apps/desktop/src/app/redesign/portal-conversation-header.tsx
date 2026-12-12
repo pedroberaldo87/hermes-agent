@@ -21,6 +21,7 @@ import {
   activateTreePane,
   closeTabPane,
   displayedPaneInGroup,
+  isSessionStripPane,
   moveTreePanes,
   noteActiveTreeGroup
 } from '@/components/pane-shell/tree/store'
@@ -69,6 +70,7 @@ import {
   type PortalConversationZones,
   visibleConversationGroups
 } from './portal-zone-stripless'
+import { PromptPinToggle } from './prompt-pin-toggle'
 
 export function usePortalConversation(paneId: string) {
   const portal = usePortalShell()
@@ -493,6 +495,7 @@ export function PortalConversationHeader({ paneId }: { paneId: string }) {
     <div className="portal-chat-bar-tools" data-slot="portal-chat-bar-tools">
       <PortalChatsToggle />
       <PortalSidePanelToggle />
+      {isSessionStripPane(paneId) && <PromptPinToggle />}
       <PortalViewMenu />
     </div>
   )
