@@ -460,7 +460,11 @@ function openStoredSessionFromWiring(
   }
 
   if (ownerRoute) {
-    requestSessionResume(sessionId, ownerRoute)
+    // A refused open (same id already on screen for another machine) must leave no
+    // request behind: the route would resume the chat in front on this owner.
+    if (sessionOwnerOpenable(sessionId, ownerRoute)) {
+      requestSessionResume(sessionId, ownerRoute)
+    }
   } else {
     forgetSessionOwnerHintsForSession(sessionId)
     requestSessionResume(sessionId)

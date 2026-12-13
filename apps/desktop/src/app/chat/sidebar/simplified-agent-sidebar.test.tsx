@@ -1106,13 +1106,11 @@ describe('Portal sidebar', () => {
   })
 
   it('starts a separate chat from an agent row without opening its canonical chat or settings', () => {
-    mount()
-    fireEvent.click(
-      within(screen.getByRole('group', { name: /^Research ·/ })).getByRole('button', {
-        name: 'New chat with this agent: Research'
-      })
-    )
-    expect(newSessionInProfile).toHaveBeenCalledWith('research')
+    const split = vi.fn()
+    mount({ onNewSessionSplit: split })
+    const row = within(screen.getByRole('group', { name: /^Research ·/ }))
+    fireEvent.click(row.getByRole('button', { name: 'New chat with this agent: Research' }))
+    expect(split).toHaveBeenCalledExactlyOnceWith('center', expect.objectContaining({ profile: 'research' }))
     expect(screen.getByTestId('route').textContent).toBe('')
     expect(openRosterBot).not.toHaveBeenCalled()
   })

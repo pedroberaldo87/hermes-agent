@@ -75,7 +75,11 @@ export function sidebarAllowsFocusedTabFallback(): boolean {
 
 /** The sidebar owns pointer focus by click time; the remembered chat, not the
  *  hovered strip, is the destination. A single chat strip still spends main. */
-export function focusSidebarSession(storedSessionId: string, scope: SessionTileWorkspaceScope): 'main' | 'tile' | null {
+export function focusSidebarSession(
+  storedSessionId: string,
+  scope: SessionTileWorkspaceScope,
+  keepsTab: (previous: SessionTile) => boolean = () => false
+): 'main' | 'tile' | null {
   const focused = focusOpenSession(storedSessionId, scope)
 
   if (focused) {
@@ -118,7 +122,7 @@ export function focusSidebarSession(storedSessionId: string, scope: SessionTileW
     return null
   }
 
-  if (!keepSessionTab(previous)) {
+  if (!keepSessionTab(previous) && !keepsTab(previous)) {
     replaceSessionSlot(tiles, previous, next)
   }
 

@@ -20,10 +20,10 @@ import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { type DesktopActionVia } from '@/store/desktop-metrics'
 import {
-  $sidebarOrdering,
+  $portalOrdering,
   $sidebarShowArchived,
   $sidebarStatusFilter,
-  setSidebarOrdering,
+  setPortalOrdering,
   setSidebarShowArchived,
   type SidebarOrdering,
   toggleSidebarStatusFilter
@@ -35,7 +35,7 @@ import {
   applySidebarHideMessagingChange
 } from '@/store/sidebar-messaging'
 
-import { effectivePortalOrdering, isPortalFilterViewCustomized } from './portal-session-filter'
+import { isPortalFilterViewCustomized } from './portal-session-filter'
 
 interface FilterOption<T extends string = string> {
   dot?: string
@@ -60,14 +60,14 @@ export function resetPortalSidebarFilters(via?: DesktopActionVia): void {
   setSidebarShowArchived(false)
   applySidebarHideMessagingChange(false, via)
 
-  if (effectivePortalOrdering($sidebarOrdering.get()) !== 'updated') {
-    setSidebarOrdering('updated')
+  if ($portalOrdering.get() !== 'updated') {
+    setPortalOrdering('updated')
   }
 }
 
 /** Whether the sidebar's filter & sort view differs from its default, i.e. the list is narrowed or reordered. */
 export function usePortalFilterCustomized(): boolean {
-  const ordering = effectivePortalOrdering(useStore($sidebarOrdering))
+  const ordering = useStore($portalOrdering)
   const statusFilter = useStore($sidebarStatusFilter)
   const showArchived = useStore($sidebarShowArchived)
   const hideMessaging = useStore($sidebarEffectiveHideMessaging)
@@ -80,7 +80,7 @@ export function usePortalFilterCustomized(): boolean {
 export function PortalFilterMenu() {
   const { t } = useI18n()
   const f = t.sidebar.filter
-  const ordering = effectivePortalOrdering(useStore($sidebarOrdering))
+  const ordering = useStore($portalOrdering)
   const statusFilter = useStore($sidebarStatusFilter)
   const showArchived = useStore($sidebarShowArchived)
   const messagingEligible = useStore($sidebarMessagingEligible)
@@ -90,6 +90,7 @@ export function PortalFilterMenu() {
   const orderings: FilterOption<SidebarOrdering>[] = [
     { icon: 'clock', id: 'updated', label: f.updated },
     { icon: 'add', id: 'created', label: f.created },
+    { icon: 'list-ordered', id: 'manual', label: f.manual },
     { icon: 'pulse', id: 'status', label: f.status },
     { icon: 'symbol-numeric', id: 'tokens', label: f.tokens }
   ]
@@ -123,7 +124,7 @@ export function PortalFilterMenu() {
         <DropdownMenuGroup>
           <DropdownMenuLabel>{f.ordering}</DropdownMenuLabel>
           <DropdownMenuRadioGroup
-            onValueChange={value => setSidebarOrdering(value as SidebarOrdering)}
+            onValueChange={value => setPortalOrdering(value as SidebarOrdering)}
             value={ordering}
           >
             {orderings.map(option => (
@@ -201,7 +202,7 @@ export function PortalFilterMenu() {
 export function PortalActiveFilterBar() {
   const { t } = useI18n()
   const f = t.sidebar.filter
-  const ordering = effectivePortalOrdering(useStore($sidebarOrdering))
+  const ordering = useStore($portalOrdering)
   const statusFilter = useStore($sidebarStatusFilter)
   const showArchived = useStore($sidebarShowArchived)
   const messagingEligible = useStore($sidebarMessagingEligible)

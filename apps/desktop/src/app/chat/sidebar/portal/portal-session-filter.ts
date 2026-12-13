@@ -4,11 +4,13 @@ import type { AgentChatOrder } from '@/store/agent-sidebar-preferences'
 import type { SidebarOrdering } from '@/store/layout'
 import { type SessionDotState, sessionStatusBucket, type SessionStatusBucket, sessionStatusRank } from '@/store/session-dot-state'
 
-import { chatActivity, orderAgentChats, type TurnActivity } from './agent-chat-order'
+import { orderAgentChats, type TurnActivity } from './agent-chat-order'
 
-/** Classic's `manual` ordering tracks Classic's flat-list drag ids; Redesign treats it as `updated`. */
-export function effectivePortalOrdering(ordering: SidebarOrdering): SidebarOrdering {
-  return ordering === 'manual' ? 'updated' : ordering
+/** Sort and display use the same timestamp, in epoch seconds. Zero means unknown. */
+export function portalRowTime(row: SessionInfo, ordering: SidebarOrdering): number {
+  const created = row.started_at || 0
+
+  return ordering === 'created' ? created : row.last_active || created
 }
 
 const STATUS_BUCKETS: Record<SessionStatusBucket, true> = {
@@ -42,7 +44,7 @@ export function isPortalFilterViewCustomized(
 ): boolean {
   return (
     hasPortalSessionFilter(statusFilter, showArchived, hideMessaging) ||
-    effectivePortalOrdering(ordering) !== 'updated'
+    ordering !== 'updated'
   )
 }
 function effectiveDotState(
@@ -79,8 +81,9 @@ function sortKeyOf(
   dotStates: Readonly<Record<string, SessionDotState>>
 ): null | ((row: SessionInfo) => number) {
   switch (ordering) {
+    case 'updated':
     case 'created':
-      return row => -(row.started_at ?? 0)
+      return row => -portalRowTime(row, ordering)
 
     case 'status':
       return row => sessionStatusRank(effectiveDotState(row, dotStates))
@@ -93,7 +96,8 @@ function sortKeyOf(
   }
 }
 
-/** Order one agent's (or Pinned's) sessions by the active sort key; `updated`/`manual` preserve drag order.
+/** Order one agent's (or Pinned's) sessions by the active sort key. An explicit drag arrangement keeps
+ *  the legacy overlay in `updated`; views use `sortPortalSessionsForView`.
  *  Unsent drafts (provisional "Untitled chat" rows) are not chats: they lead the list in arrival
  *  order under every sort key, so neither a drag arrangement nor a token/status rank sinks them.
  *  Archived chats reach a list only through a search with the Archived filter off: search still
@@ -109,9 +113,28 @@ export function sortPortalSessions(
   const drafts = rows.filter(row => row.provisional)
   const chats = rows.filter(row => !row.provisional)
   const rank = sortKeyOf(ordering, dotStates)
-  const sorted = rank
-    ? chats.sort((a, b) => rank(a) - rank(b) || chatActivity(b) - chatActivity(a))
-    : orderAgentChats(chats, manualOrder, turnActivity)
+  const tie = ordering === 'updated' ? 'created' : 'updated'
+  // With live turn activity the rows already arrive in the sidebar's turn order (`byChatActivity`),
+  // which holds a chat in place while its tools write; `updated` must not re-sort them by last write.
+  const keepArrival = ordering === 'updated' && turnActivity !== undefined
+
+  const sorted =
+    !rank || (ordering === 'updated' && manualOrder?.ids.length)
+      ? orderAgentChats(chats, manualOrder, turnActivity, { keepPositions: ordering === 'manual' })
+      : keepArrival
+        ? chats
+        : chats.sort((a, b) => rank(a) - rank(b) || portalRowTime(b, tie) - portalRowTime(a, tie))
 
   return [...drafts, ...sorted.filter(row => !row.archived), ...sorted.filter(row => row.archived)]
+}
+
+/** Automatic views never receive the saved drag order; Manual keeps it for the next switch back. */
+export function sortPortalSessionsForView(
+  rows: readonly SessionInfo[],
+  ordering: SidebarOrdering,
+  dotStates: Readonly<Record<string, SessionDotState>>,
+  savedOrder?: AgentChatOrder,
+  turnActivity?: TurnActivity
+): SessionInfo[] {
+  return sortPortalSessions(rows, ordering, dotStates, ordering === 'manual' ? savedOrder : undefined, turnActivity)
 }

@@ -63,10 +63,13 @@ it('shows a truncated name in full beside the row, not over the row above', () =
 })
 
 it('only opens on click and preserves the exact gateway and target profile', () => {
-  render(<SimplifiedBotChatRow agent={agent} />)
+  const reveal = vi.fn()
+  render(<SimplifiedBotChatRow agent={agent} agentExpanded={false} onRevealAgent={reveal} />)
   expect(openRosterBot).not.toHaveBeenCalled()
   const row = screen.getByRole('button', { name: 'Alpha' })
   fireEvent.click(row)
+  expect(reveal).not.toHaveBeenCalled()
+  expect(row.hasAttribute('aria-expanded')).toBe(false)
   expect(openRosterBot).toHaveBeenCalledWith(
     expect.objectContaining({
       name: 'alpha',

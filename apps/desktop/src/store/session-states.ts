@@ -138,7 +138,7 @@ import {
   runtimeSessionOwner,
   sessionEventScopeFor
 } from './session-runtime-owners'
-import { loadTilesByProfile, TILES_KEY } from './session-states/saved-tiles'
+import { loadTilesByProfile, loadWindowTiles, TILES_KEY } from './session-states/saved-tiles'
 import {
   ownerProfileKey,
   sameSessionOwner,
@@ -1144,7 +1144,7 @@ export const $draftSessionIds = computed([$runtimeStatus, $sessions], (states, s
 // visible set. The redesign lists every backend's chats in one sidebar, so its
 // tabs belong to the window: each tile resumes on its own owner, and opening
 // another machine's chat (which moves the active gateway) keeps the strip.
-const tilesByProfile = loadTilesByProfile()
+const tilesByProfile = loadWindowTiles($sessionListSpansProfiles.get())
 // Rail switches move the gateway profile; $activeProfile stays on the primary backend.
 const profileKey = () => normalizeProfileKey($activeGatewayProfile.get())
 
@@ -2170,8 +2170,8 @@ export function focusOpenSession(
   // whichever segment id they were opened with. An exact-id test right after
   // a rotation said "not open" for a conversation that IS on screen, and
   // callers opened the same chat in a second tab. Match any id of the
-  // lineage instead, and front the tile under ITS key.
-  const aliases = lineageAliases(storedSessionId, $sessions.get())
+  // lineage, in every listed slice (a pinned cron chat rotates too), and front the tile under ITS key.
+  const aliases = lineageAliases(storedSessionId, ownerLookupSessionRows())
   const tile = $sessionTiles.get().find(t => aliases.includes(t.storedSessionId))
 
   if (tile) {

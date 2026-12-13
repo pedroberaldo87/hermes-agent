@@ -13,7 +13,12 @@ import {
   setAgentChatOrder,
   setProjectChatExpansion
 } from '@/store/agent-sidebar-preferences'
-import { $sessionsLimit, $sidebarFiltersActive, SIDEBAR_SESSIONS_PAGE_SIZE } from '@/store/layout'
+import {
+  $sessionsLimit,
+  $sidebarFiltersActive,
+  setPortalOrdering,
+  SIDEBAR_SESSIONS_PAGE_SIZE
+} from '@/store/layout'
 import {
   type AgentPortalProjects,
   mergePortalProjectView,
@@ -35,7 +40,7 @@ import { arrangeAgentChats, orderProjectChats } from './agent-chat-order'
 import { bucketAgentSessions } from './agent-session-buckets'
 import { PortalAgentProjects, type RenderProjectChats } from './portal-agent-projects'
 import { countPortalTopLevelClusters } from './portal-branch-groups'
-import { filterPortalSessions, sortPortalSessions } from './portal-session-filter'
+import { filterPortalSessions, sortPortalSessionsForView } from './portal-session-filter'
 import { titleMatchesFirst } from './search-title-rank'
 
 type Sidebar = ReturnType<typeof useAgentSidebar>
@@ -264,7 +269,7 @@ export const AgentSessions = memo(function AgentSessions({
   const listedSessions = searching
     ? sessions
     : sessions.filter(row => !list.pinnedIds.has(sessionRowKey(row)))
-  const sorted = sortPortalSessions(listedSessions, ordering, dotStates, chatOrder, turnActivity)
+  const sorted = sortPortalSessionsForView(listedSessions, ordering, dotStates, chatOrder, turnActivity)
   const ordered = searching ? titleMatchesFirst(sorted, titleQuery) : sorted
   const allAgentSessionsById = new Map(
     sessions.filter(row => !row.provisional).map(row => [row.id, row])
@@ -315,7 +320,7 @@ export const AgentSessions = memo(function AgentSessions({
         searching
       })
       const projectRows = orderProjectChats(view.sessions, turnActivity)
-      const sortedProjectSessions = sortPortalSessions(projectRows, ordering, dotStates, chatOrder, turnActivity)
+      const sortedProjectSessions = sortPortalSessionsForView(projectRows, ordering, dotStates, chatOrder, turnActivity)
       sessionsByProject.set(project.id, [...(draftsByProject.get(project.id) ?? []), ...sortedProjectSessions])
       projectCounts.set(project.id, view.count)
       projectHasMore.set(project.id, view.hasMore)
@@ -376,7 +381,10 @@ export const AgentSessions = memo(function AgentSessions({
         })}
         onReorder={
           ordering === 'updated' || ordering === 'manual'
-            ? rows => setAgentChatOrder(owner, arrangeAgentChats(rows))
+            ? rows => {
+                setAgentChatOrder(owner, arrangeAgentChats(rows))
+                setPortalOrdering('manual')
+              }
             : undefined
         }
         sessions={looseSessions}

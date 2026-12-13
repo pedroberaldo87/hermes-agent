@@ -5,10 +5,44 @@ import { readWindowJson } from '@/lib/window-storage'
 
 import { normalizeProfileKey } from '../profile'
 import { parseTileList, type StoredTile } from '../session-tile-identity'
-import { BOTS_TILE_BUCKET, WINDOW_TILE_BUCKET } from '../session-tile-window'
+import { BOTS_TILE_BUCKET, savedTiles, WINDOW_TILE_BUCKET } from '../session-tile-window'
+import { isBrowserWindow, isSecondaryWindow } from '../windows'
 
 export const TILES_KEY = 'hermes.desktop.sessionTiles.v2'
 const LEGACY_TILES_KEY = 'hermes.desktop.sessionTiles.v1'
+const PORTAL_TILES_KEY = 'hermes.desktop.portalSessionTiles.v1'
+
+/** One-time read of the tab strip an earlier local build kept apart (`portalSessionTiles.v1`). It is
+ *  newer than the per-backend buckets that build stopped updating, so it replaces them. */
+export function adoptPortalTiles(): void {
+  const saved = readJson<{ tiles?: unknown }>(PORTAL_TILES_KEY)
+
+  if (!saved || !Array.isArray(saved.tiles)) {
+    return
+  }
+
+  const buckets = readJson<Record<string, unknown>>(TILES_KEY) ?? {}
+  const bots = Object.values(buckets).flatMap(parseTileList).filter(tile => tile.workspaceMode === 'bots')
+  const tiles = parseTileList(saved.tiles).filter(tile => tile.workspaceMode !== 'bots')
+
+  writeJson(
+    TILES_KEY,
+    savedTiles({
+      ...(tiles.length ? { [WINDOW_TILE_BUCKET]: tiles } : {}),
+      ...(bots.length ? { [BOTS_TILE_BUCKET]: bots } : {})
+    })
+  )
+  writeJson(PORTAL_TILES_KEY, null)
+}
+
+/** The strip this window launches with; the main window of the one-sidebar layout adopts the old one first. */
+export function loadWindowTiles(spansProfiles: boolean): Record<string, StoredTile[]> {
+  if (spansProfiles && !isSecondaryWindow() && !isBrowserWindow()) {
+    adoptPortalTiles()
+  }
+
+  return loadTilesByProfile()
+}
 
 export function loadTilesByProfile(parsed = readWindowJson<unknown>(TILES_KEY)): Record<string, StoredTile[]> {
   const byProfile: Record<string, StoredTile[]> = Object.create(null)

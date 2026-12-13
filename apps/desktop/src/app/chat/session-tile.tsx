@@ -81,6 +81,7 @@ import {
 } from '@/store/session-rename'
 import { requestForSessionProfile, type SessionOwnerRoute } from '@/store/session-request-router'
 import { sessionRowForOwner, sessionRowMatchesOwner } from '@/store/session-row-owner'
+import { rememberedTabTitle, rememberTabTitle } from '@/store/session-tab-title-cache'
 import {
   $sessionStates,
   $sessionTileDelegateRevision,
@@ -1129,11 +1130,14 @@ export function startTileBackendIdentityGuard(activeConnection = () => $connecti
  *  would let the registered name already match the row that lands on send —
  *  skipping the re-register that hands the tab back to this string. */
 export function tileTitle(storedSessionId: string, stored = tileStoredRow(storedSessionId)): string {
-  const explicit = $sessionTiles.get().find(tile => tile.storedSessionId === storedSessionId)?.workspaceTabTitle
+  const tile = $sessionTiles.get().find(candidate => candidate.storedSessionId === storedSessionId)
+  const explicit = tile?.workspaceTabTitle
 
   if (!stored) {
-    if (explicit) {
-      return explicit
+    const known = explicit || rememberedTabTitle(tile?.ownerRoute, storedSessionId)
+
+    if (known) {
+      return known
     }
 
     return $portalShell.get() ? runtimeTranslations().sidebar.row.untitledPlaceholder : NEW_SESSION_TITLE
@@ -1145,6 +1149,8 @@ export function tileTitle(storedSessionId: string, stored = tileStoredRow(stored
   if ($portalShell.get() && !stored.title?.trim() && !stored.preview?.trim()) {
     return runtimeTranslations().sidebar.row.untitledPlaceholder
   }
+
+  rememberTabTitle(tile?.ownerRoute, storedSessionId, stored.title?.trim() ? sessionTitle(stored) : undefined)
 
   // Classic: a blank stub (the owner row a "+" draft gets at creation, #102792)
   // names nothing, so the tab reads as the new session it is, not as "Untitled

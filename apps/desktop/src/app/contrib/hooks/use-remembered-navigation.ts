@@ -8,6 +8,7 @@ import { getSession } from '@/hermes'
 import { browserDraftOwnerFromHash } from '@/lib/browser-session-url'
 import { useStoresSelector } from '@/lib/use-session-slice'
 import { cloudMachineAsleep } from '@/store/cloud-machine-sleep'
+import { claimFocusedChatRestore } from '@/store/connections'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $fleetRoster } from '@/store/fleet-roster'
 import {
@@ -133,6 +134,7 @@ function tryRestoreFocusedChat({ navigate, sessions }: ColdStartRestoreContext, 
     return false
   }
 
+  claimFocusedChatRestore()
   // The click path's owner pinning (openStoredSessionFromWiring): the resume
   // dials this row's backend, never the active profile's.
   setSessionOwnerHint(chat.id, ownerRoute)

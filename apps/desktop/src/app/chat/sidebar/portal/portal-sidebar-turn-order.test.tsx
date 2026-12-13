@@ -18,7 +18,7 @@ import {
   setAgentChatOrder,
   setProjectChatExpansion
 } from '@/store/agent-sidebar-preferences'
-import { $pinnedSessionIds, setSidebarOrdering } from '@/store/layout'
+import { $pinnedSessionIds, setPortalOrdering, setSidebarOrdering } from '@/store/layout'
 import { patchPortalProjectSessionRow } from '@/store/portal-project-delta'
 import {
   $portalAgentProjects,
@@ -184,15 +184,17 @@ it('keeps Updated stable after every individual delta and across batches, then r
 it('respects a drag during work without suppressing explicit sorts or the next send', () => {
   const arranged = ['second', 'first', 'question', 'fourth', 'fifth']
   setAgentChatOrder(owner, { at: now * 1000, ids: arranged })
+  // A drag is the Manual order; Updated and the other sorts never apply it.
+  setPortalOrdering('manual')
   const { titles } = mount()
   expect(titles()).toEqual(arranged)
   act(() => $sessions.set($sessions.get().map(row => (row.id === 'fourth' ? { ...row, last_active: now + 1 } : row))))
   expect.soft(titles()).toEqual(arranged)
-  act(() => setSidebarOrdering('created'))
+  act(() => setPortalOrdering('created'))
   expect(titles()).toEqual(ids.toReversed())
-  act(() => setSidebarOrdering('status'))
+  act(() => setPortalOrdering('status'))
   expect(titles()[0]).toBe('question')
-  act(() => setSidebarOrdering('updated'))
+  act(() => setPortalOrdering('updated'))
   act(() => $sessionStates.set({ ...$sessionStates.get(), fifth: createClientSessionState('fifth') }))
   act(() => {
     touchSessionActivity('fifth', { at: now + 2 })

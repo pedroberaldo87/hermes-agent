@@ -47,6 +47,7 @@ import { coarseElapsed } from '@/lib/time'
 import { useStoreSelector, useStoresSelector } from '@/lib/use-session-slice'
 import { recordIaAction } from '@/store/ia-metrics'
 import { $interfaceMode, type InterfaceMode } from '@/store/interface-mode'
+import { $portalOrdering } from '@/store/layout'
 import { $newChatShown } from '@/store/launch-restore'
 import { useListedChats } from '@/store/mark-all-read'
 import { $portalRunningChats } from '@/store/portal-running-chats'
@@ -84,6 +85,7 @@ import {
 import { PortalRowMark } from './portal/portal-live-mark'
 import type { PortalWorktreeTag, PortalWorktreeTags } from './portal/portal-project-worktree-tags'
 import { buildRowStatusSegments, rowRunningStatusText, useTitleRevealMask } from './portal/portal-row-indicator'
+import { portalRowTime } from './portal/portal-session-filter'
 import {
   $subagentPopoverTarget,
   isSubagentPopoverEligible,
@@ -530,10 +532,10 @@ function BranchArrow({ branchParent }: { branchParent?: SessionInfo | null }) {
 }
 
 /** A chat with no date (an older gateway's) has no age to show, and `toISOString` throws on it. */
-function formatRowAge(row: SessionInfo, now: number, t: Translations): { absolute?: string; age: string; iso?: string } {
-  const timestamp = new Date((row.last_active || row.started_at) * 1000)
+function formatRowAge(seconds: number, now: number, t: Translations): { absolute?: string; age: string; iso?: string } {
+  const timestamp = new Date(seconds * 1000)
 
-  if (Number.isNaN(timestamp.getTime())) {
+  if (!seconds || Number.isNaN(timestamp.getTime())) {
     return { age: '' }
   }
 
@@ -597,7 +599,8 @@ function SessionRowTrailingMeta({
   showAgent
 }: SessionRowTrailingMetaProps) {
   const { t } = useI18n()
-  const { absolute, age, iso } = formatRowAge(row, now, t)
+  const ordering = useStore($portalOrdering)
+  const { absolute, age, iso } = formatRowAge(portalRowTime(row, ordering), now, t)
   const live = hasLiveTurn(dotState)
   const segments = buildRowStatusSegments(dotState, activeSubagents, mode, age, t.sidebar.row)
   const profile =
@@ -1408,7 +1411,8 @@ export function SimplifiedSessionList({
 
   const allClusters = groupPortalBranches(sessions, {
     contextSessions,
-    preserveOrder: props.preserveRootOrder ?? Boolean(props.searching),
+    // A recent branch belongs under its parent; it must not promote the parent's older date.
+    preserveOrder: props.preserveRootOrder ?? true,
     searching: Boolean(props.searching)
   })
 

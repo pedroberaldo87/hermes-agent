@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { RootTooltipProvider } from '@/components/ui/tooltip'
 import { en } from '@/i18n/en'
 import {
+  $portalOrdering,
   $sidebarOrdering,
+  setPortalOrdering,
   $sidebarShowArchived,
   $sidebarStatusFilter,
   setSidebarOrdering,
@@ -18,7 +20,7 @@ import { stubMenuDomApis } from '@/test/jsdom'
 import { makeSessionInfo } from '@/test/session-info'
 
 import { PortalActiveFilterBar, PortalFilterMenu, resetPortalSidebarFilters } from './portal-filter-menu'
-import { filterPortalSessions, sortPortalSessions } from './portal-session-filter'
+import { filterPortalSessions, sortPortalSessionsForView } from './portal-session-filter'
 
 beforeEach(() => {
   stubMenuDomApis()
@@ -73,12 +75,12 @@ describe('portal-session-filter (HADESK-247)', () => {
     ])
   })
 
-  it('sorts sessions by created, status and tokens while preserving drag order on updated', () => {
-    expect(sortPortalSessions([s1, s2, s3], 'created', dots).map(s => s.id)).toEqual(['s2', 's1', 's3'])
-    expect(sortPortalSessions([s1, s2, s3], 'status', dots).map(s => s.id)).toEqual(['s3', 's2', 's1'])
-    expect(sortPortalSessions([s1, s2, s3], 'tokens', dots).map(s => s.id)).toEqual(['s2', 's1', 's3'])
+  it('sorts sessions by created, status and tokens while preserving drag order in Manual', () => {
+    expect(sortPortalSessionsForView([s1, s2, s3], 'created', dots).map(s => s.id)).toEqual(['s2', 's1', 's3'])
+    expect(sortPortalSessionsForView([s1, s2, s3], 'status', dots).map(s => s.id)).toEqual(['s3', 's2', 's1'])
+    expect(sortPortalSessionsForView([s1, s2, s3], 'tokens', dots).map(s => s.id)).toEqual(['s2', 's1', 's3'])
     expect(
-      sortPortalSessions([s1, s2, s3], 'updated', dots, { at: 500_000, ids: ['s3', 's1', 's2'] }).map(s => s.id)
+      sortPortalSessionsForView([s1, s2, s3], 'manual', dots, { at: 500_000, ids: ['s3', 's1', 's2'] }).map(s => s.id)
     ).toEqual(['s3', 's1', 's2'])
   })
 })
@@ -98,7 +100,8 @@ describe('PortalFilterMenu & PortalActiveFilterBar (HADESK-247)', () => {
 
     openMenu()
     fireEvent.click(await screen.findByRole('menuitemradio', { name: en.sidebar.filter.created }))
-    expect($sidebarOrdering.get()).toBe('created')
+    expect($portalOrdering.get()).toBe('created')
+    expect($sidebarOrdering.get()).toBe('updated')
 
     fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: en.sidebar.filter.unread }))
     expect($sidebarStatusFilter.get()).toEqual(['unread'])
@@ -111,7 +114,7 @@ describe('PortalFilterMenu & PortalActiveFilterBar (HADESK-247)', () => {
     expect(bar.textContent).toContain(en.sidebar.filter.unread)
     expect(bar.textContent).toContain(en.sidebar.filter.created)
     fireEvent.click(screen.getByRole('button', { name: en.sidebar.filter.resetToDefaults }))
-    expect($sidebarOrdering.get()).toBe('updated')
+    expect($portalOrdering.get()).toBe('updated')
     expect($sidebarStatusFilter.get()).toEqual([])
     expect($sidebarShowArchived.get()).toBe(false)
     expect(toggle.getAttribute('data-active')).toBeNull()
@@ -119,7 +122,7 @@ describe('PortalFilterMenu & PortalActiveFilterBar (HADESK-247)', () => {
   })
 
   it('keeps reset reachable from the active bar even when set externally', () => {
-    setSidebarOrdering('tokens')
+    setPortalOrdering('tokens')
     setSidebarShowArchived(true)
 
     render(
@@ -131,8 +134,23 @@ describe('PortalFilterMenu & PortalActiveFilterBar (HADESK-247)', () => {
 
     expect(screen.getByRole('button', { name: en.sidebar.filter.filters }).getAttribute('data-active')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: en.sidebar.filter.resetToDefaults }))
-    expect($sidebarOrdering.get()).toBe('updated')
+    expect($portalOrdering.get()).toBe('updated')
     expect($sidebarShowArchived.get()).toBe(false)
+  })
+
+  it('F8 can select Created and reset without discarding Classic manual mode', async () => {
+    setSidebarOrdering('manual')
+    render(
+      <RootTooltipProvider>
+        <PortalFilterMenu />
+      </RootTooltipProvider>
+    )
+    openMenu()
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: en.sidebar.filter.created }))
+    expect($portalOrdering.get()).toBe('created')
+    expect($sidebarOrdering.get()).toBe('manual')
+    resetPortalSidebarFilters()
+    expect($sidebarOrdering.get()).toBe('manual')
   })
 
   it('treats Classic manual ordering as default updated in Redesign without showing a phantom bar or wiping it on reset', () => {

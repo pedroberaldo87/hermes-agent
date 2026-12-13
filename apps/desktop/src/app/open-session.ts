@@ -18,8 +18,10 @@
  *     the bridge has no session-window support.
  */
 import type { WorkspaceMode } from '@/contrib/types'
+import { translateNow } from '@/i18n'
 import { clearStaleBrowserProfileSearch, sessionRouteOwnerForWindow } from '@/lib/browser-session-url'
 import { primaryConnectionForProfile } from '@/store/gateway-shared-route'
+import { notify } from '@/store/notifications'
 import type { ClosedPageChat } from '@/store/preview-closed-page'
 import { normalizeProfileKey } from '@/store/profile'
 import {
@@ -38,12 +40,14 @@ import { noteUserSessionOpen } from '@/store/session-open-intent'
 import { canOpenSessionOwner } from '@/store/session-owner-open'
 import {
   isSessionOwnerRoute,
+  sessionOwnerMatchesRoute,
   type SessionOwnerScope,
   type SessionProfileRoute
 } from '@/store/session-request-router'
 import { ownsClosed, sessionRowForOwner } from '@/store/session-row-owner'
 import {
   $botChatScopes,
+  $sessionTiles,
   focusedSessionNeedsRoute,
   focusedSessionWorkspaceScope,
   focusOpenSession,
@@ -58,7 +62,7 @@ import { $sessionListSpansProfiles } from '@/store/shell-policy'
 import { canOpenSessionWindow, openSessionInNewWindow } from '@/store/windows'
 import type { SessionInfo } from '@/types/hermes'
 
-import { openInFocusedSessionTab } from './chat/focused-tab-open'
+import { openInFocusedSessionTab, tileOnOtherMachine } from './chat/focused-tab-open'
 import { $workspaceIsPage, sessionRoute } from './routes'
 import { noteSessionVisit } from './shell/session-history'
 
@@ -167,12 +171,19 @@ export function openSessionFromPicker(
   // use-route-resume's `explicitlyRequested` branch bypasses its
   // already-active skip and re-runs resumeSession (which re-fronts the
   // surface and re-focuses the composer through its normal path).
-  requestSessionResume(storedSessionId)
+  // The picked row names its machine; the same id may exist on another one.
+  const ownerRoute = workspaceScope.workspaceMode === 'bots' ? undefined : sessionOwnerRouteFromRow(session)
+
+  if (ownerRoute && !canOpenSessionOwner(storedSessionId, ownerRoute)) {
+    return
+  }
+
+  requestSessionResume(storedSessionId, ownerRoute)
 
   const pickerIntent = workspaceScope.workspaceMode === 'bots' ? 'stack' : 'focused-tab'
   const resolved = intent === 'in-place' ? pickerIntent : intent
 
-  openSession(storedSessionId, navigate, resolved, workspaceScope)
+  openSession(storedSessionId, navigate, resolved, ownerRoute ? { ...workspaceScope, ownerRoute } : workspaceScope)
 }
 
 /**
@@ -239,6 +250,26 @@ export function openChatOfClosedPage(page: ClosedPageChat, navigate: OpenSession
   return true
 }
 
+/** A door that names only the id (⌘K, the switcher, a ref) with that id listed on two machines and
+ *  none of them on screen: picking one would be a guess. */
+function ambiguousAcrossMachines(storedSessionId: string, scope: OpenSessionWorkspaceScope): boolean {
+  if (scope.ownerRoute || scope.workspaceMode !== 'sessions' || !$sessionListSpansProfiles.get()) {
+    return false
+  }
+
+  const machines = new Set(
+    ownerLookupSessionRows()
+      .filter(row => sessionMatchesStoredId(row, storedSessionId))
+      .flatMap(row => row.connection_id?.trim() || [])
+  )
+
+  return (
+    machines.size > 1 &&
+    $selectedStoredSessionId.get() !== storedSessionId &&
+    !$sessionTiles.get().some(tile => tile.storedSessionId === storedSessionId)
+  )
+}
+
 export function openSession(
   storedSessionId: string,
   navigate: OpenSessionNavigate,
@@ -267,6 +298,27 @@ export function openSession(
 
   if (!canOpenSessionOwner(storedSessionId, workspaceScope.ownerRoute)) {
     return
+  }
+
+  if (ambiguousAcrossMachines(storedSessionId, workspaceScope)) {
+    notify({
+      kind: 'error',
+      title: translateNow('desktop.sessionOwnerConflictTitle'),
+      message: translateNow('desktop.sessionOwnerConflictBody')
+    })
+
+    return
+  }
+
+  // A compression alias of this chat on screen for another machine is the same refusal.
+  const owner = workspaceScope.ownerRoute
+
+  if (owner) {
+    const own = ownerLookupSessionRows().filter(row => sessionOwnerMatchesRoute(sessionOwnerRouteFromRow(row), owner))
+
+    if (lineageAliases(storedSessionId, own).some(alias => !canOpenSessionOwner(alias, owner))) {
+      return
+    }
   }
 
   // Any explicit open/focus means the user has seen the finished-turn marker.
@@ -356,7 +408,7 @@ export function openSession(
     return
   }
 
-  openInPlace(storedSessionId, navigate, workspaceScope, focusBefore, resolved)
+  openInPlace(storedSessionId, navigate, workspaceScope, focusBefore, resolved, intent === 'stack')
 }
 
 /** Jump to the session already on screen, or replace the focused session tab.
@@ -366,23 +418,30 @@ function openInPlace(
   navigate: OpenSessionNavigate,
   workspaceScope: OpenSessionWorkspaceScope,
   focusBefore: null | string,
-  intent: 'focused-tab' | 'in-place' | 'sidebar'
+  intent: 'focused-tab' | 'in-place' | 'sidebar',
+  fromStack: boolean
 ): void {
   // Sidebar gets first refusal: Portal can target the last chat split even
   // though the sidebar owns pointer focus by the time the click reaches here.
-  const focus = intent === 'sidebar' ? focusSidebarSession : focusOpenSession
-  let destination = focus(storedSessionId, workspaceScope)
+  let destination =
+    intent === 'sidebar'
+      ? focusSidebarSession(storedSessionId, workspaceScope, previous =>
+          tileOnOtherMachine(previous, storedSessionId, workspaceScope)
+        )
+      : focusOpenSession(storedSessionId, workspaceScope)
 
   // A Bot scope never claims a main hit, so don't replace a tile with the
   // chat main already holds. The fallback below fronts that chat.
-  if (
-    !destination &&
-    (intent !== 'in-place' || workspaceScope.workspaceMode === 'bots') &&
-    (intent !== 'sidebar' || sidebarAllowsFocusedTabFallback()) &&
-    !lineageAliases(storedSessionId, $sessions.get()).includes($selectedStoredSessionId.get() ?? '') &&
-    openInFocusedSessionTab(storedSessionId, workspaceScope)
-  ) {
-    destination = 'tile'
+  if (!destination && !lineageAliases(storedSessionId, $sessions.get()).includes($selectedStoredSessionId.get() ?? '')) {
+    const takesTab =
+      (intent !== 'in-place' || workspaceScope.workspaceMode === 'bots') &&
+      (intent !== 'sidebar' || sidebarAllowsFocusedTabFallback())
+
+    // Where the focused tab is not up for grabs, another machine's chat still
+    // opens beside it. A `stack` open on a blank main keeps going to main.
+    if ((takesTab || !fromStack) && openInFocusedSessionTab(storedSessionId, workspaceScope, !takesTab)) {
+      destination = 'tile'
+    }
   }
 
   noteSessionVisit(navigate, storedSessionId, workspaceScope, { before: focusBefore, focused: destination })

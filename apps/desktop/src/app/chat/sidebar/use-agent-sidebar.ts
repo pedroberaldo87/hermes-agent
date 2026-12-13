@@ -13,8 +13,8 @@ import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $fleetRoster } from '@/store/fleet-roster'
 import {
   $pinnedSessionIds,
+  $portalOrdering,
   $sessionsLimit,
-  $sidebarOrdering,
   $sidebarShowArchived,
   $sidebarStatusFilter
 } from '@/store/layout'
@@ -56,7 +56,6 @@ import { byChatActivity, type TurnActivity } from './portal/agent-chat-order'
 import { fullWindowConnections, messagingPageOwners } from './portal/agent-paging'
 import { isDelegatedSubagent } from './portal/portal-branch-groups'
 import {
-  effectivePortalOrdering,
   filterPortalSessions,
   hasPortalSessionFilter,
   narrowingStatusFilter
@@ -218,7 +217,7 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
   const messagingTruncated = useStore($messagingTruncated)
   const messagingTotals = useStore($messagingPlatformTotals)
   const messagingProfile = sidebarProfileForScope(useStore($sessionListProfileScope))
-  const ordering = useStore($sidebarOrdering)
+  const ordering = useStore($portalOrdering)
   const statusFilter = useStore($sidebarStatusFilter)
   const showArchived = useStore($sidebarShowArchived)
   const messagingEligible = useStore($sidebarMessagingEligible)
@@ -272,7 +271,7 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
   const isSearching = Boolean(trimmedQuery)
   const liveActivity = useSidebarTurnActivity(owner)
   const turnActivity =
-    effectivePortalOrdering(ordering) === 'updated' && !isSearching && !showArchived ? liveActivity : undefined
+    ordering === 'updated' && !isSearching && !showArchived ? liveActivity : undefined
 
   // The open-route guard below is fed by the pins that already fold these install ids (HADESK-1258).
 

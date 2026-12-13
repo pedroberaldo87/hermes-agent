@@ -1,13 +1,21 @@
+import { LOCAL_CONNECTION_ID } from '@hermes/shared'
+
+import { mainChatOccupied } from '@/app/open-session'
+import { ambientResumeConnectionId } from '@/app/session/hooks/use-session-actions/resume-owner'
 import { findGroupOfPane } from '@/components/pane-shell/tree/model'
 import { $layoutTree, focusedSessionTabAnchor } from '@/components/pane-shell/tree/store'
 import type { AgentProfileRoute } from '@/store/profile'
+import { $activeSessionId, $connection, $selectedStoredSessionId } from '@/store/session'
 import { TILE_PANE_PREFIX } from '@/store/session-focus'
+import { isSessionOwnerRoute, type SessionOwnerRoute } from '@/store/session-request-router'
 import {
   $sessionTiles,
   closeSessionTile,
   discardSessionTile,
   focusOpenSession,
+  knownOwnerForSession,
   openSessionTile,
+  runtimeSessionOwner,
   type SessionTile,
   type SessionTileWorkspaceScope,
   type TileDock
@@ -62,6 +70,43 @@ function retireReplacedTab(replaced: SessionTile): void {
   }
 }
 
+function exactOwner(storedSessionId: null | string, runtimeId?: null | string): SessionOwnerRoute | undefined {
+  const live = runtimeSessionOwner(runtimeId)
+  const owner = isSessionOwnerRoute(live) ? live : knownOwnerForSession(storedSessionId)
+
+  return isSessionOwnerRoute(owner) ? owner : undefined
+}
+
+/** An untagged row belongs to the connection that serves the list, as on resume. */
+function clickedOwner(storedSessionId: string, scope: SessionTileWorkspaceScope): SessionOwnerRoute | undefined {
+  const owner = scope.ownerRoute ?? knownOwnerForSession(storedSessionId)
+
+  if (isSessionOwnerRoute(owner)) {
+    return owner
+  }
+
+  const connectionId = ambientResumeConnectionId()
+
+  return connectionId && owner ? { connectionId, profile: owner } : undefined
+}
+
+function crossesMachines(source?: SessionOwnerRoute, target?: SessionOwnerRoute): boolean {
+  const connection = $connection.get()
+  const ambient = connection?.connectionId || (connection?.mode === 'local' ? LOCAL_CONNECTION_ID : undefined)
+  const from = source?.connectionId || ambient
+  const to = target?.connectionId || ambient
+
+  return Boolean(from && to && from !== to)
+}
+
+/** Would loading `storedSessionId` into `tile`'s slot swap one machine's chat for another's? */
+export function tileOnOtherMachine(tile: SessionTile, storedSessionId: string, scope: SessionTileWorkspaceScope): boolean {
+  return crossesMachines(
+    tile.ownerRoute ?? exactOwner(tile.storedSessionId, tile.runtimeId),
+    clickedOwner(storedSessionId, scope)
+  )
+}
+
 /**
  * A plain click on a session while a session TAB is the focused tab loads the
  * session into that tab, like a link opened in the current browser tab. Routing
@@ -72,19 +117,46 @@ function retireReplacedTab(replaced: SessionTile): void {
  * The new tab takes the focused tab's slot and is opened BEFORE the old one
  * closes, so a lone tab's zone never empties and collapses under the click.
  *
- * False when the focused tab is main or not a session tab: the caller keeps
- * loading the session into main.
+ * A chat of ANOTHER machine replaces nothing: it opens right after the focused
+ * tab (or main, when main holds a chat), which stays as it is.
+ * `onlyAcrossMachines` limits the door to that case.
+ *
+ * False when the caller should keep loading the session into main.
  */
-export function openInFocusedSessionTab(storedSessionId: string, workspaceScope: SessionTileWorkspaceScope): boolean {
+export function openInFocusedSessionTab(
+  storedSessionId: string,
+  workspaceScope: SessionTileWorkspaceScope,
+  onlyAcrossMachines = false
+): boolean {
   const slot = focusedSessionTabSlot()
+  const mainId = $selectedStoredSessionId.get()
+  const main = !slot && mainChatOccupied($activeSessionId.get(), mainId) ? focusedMainSlot() : null
 
-  if (!slot) {
+  if (!slot && !main) {
     return false
   }
 
-  openSessionTile(storedSessionId, 'center', slot.paneId, slot.before, workspaceScope)
-  retireReplacedTab(slot.replaced)
-  focusOpenSession(storedSessionId, workspaceScope)
+  const target = clickedOwner(storedSessionId, workspaceScope)
+
+  const crosses = slot
+    ? tileOnOtherMachine(slot.replaced, storedSessionId, workspaceScope)
+    : crossesMachines(exactOwner(mainId, $activeSessionId.get()), target)
+
+  if (!crosses && (!slot || onlyAcrossMachines)) {
+    return false
+  }
+
+  // Pin the new tab to its machine: an untagged row carries no route of its own.
+  const scope =
+    crosses && target && !workspaceScope.ownerRoute ? { ...workspaceScope, ownerRoute: target } : workspaceScope
+
+  openSessionTile(storedSessionId, 'center', slot?.paneId ?? MAIN_PANE, slot ? slot.before : main?.before, scope)
+
+  if (slot && !crosses) {
+    retireReplacedTab(slot.replaced)
+  }
+
+  focusOpenSession(storedSessionId, scope)
 
   return true
 }

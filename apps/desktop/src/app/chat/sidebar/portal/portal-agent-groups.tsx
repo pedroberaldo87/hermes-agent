@@ -257,6 +257,7 @@ interface AgentHeadingVerbs {
   onPointerDownCapture: (event: PointerEvent<HTMLDivElement>) => void
   onMove: (delta: -1 | 1) => void
   onNewChat: (event?: { ctrlKey?: boolean; metaKey?: boolean }) => void
+  onPlus: (event?: { ctrlKey?: boolean; metaKey?: boolean }) => void
   onNewChatDrag: (event: PointerEvent<HTMLButtonElement>) => void
   onOpen: () => void
   onToggle: () => void
@@ -384,9 +385,15 @@ const AgentCardHeading = memo(function AgentCardHeading({
         </svg>
         <SimplifiedBotChatRow
           agent={agent}
+          agentExpanded={open}
           ariaLabel={rollup.spoken ? `${agent.label}, ${rollup.spoken}` : undefined}
           count={bareCount}
           fallbackSummary={summary}
+          onRevealAgent={() => {
+            if (!open && !forcedOpen) {
+              verbs.onToggle()
+            }
+          }}
           summary={rollup.line}
         />
         <PortalAgentMenu
@@ -403,7 +410,7 @@ const AgentCardHeading = memo(function AgentCardHeading({
           <AgentNewChatButton
             agent={agent}
             aria-label={`${c.newChat}: ${agent.label}`}
-            onClick={verbs.onNewChat}
+            onClick={verbs.onPlus}
             onPointerDown={splittable ? verbs.onNewChatDrag : undefined}
           />
         </Tip>
@@ -462,14 +469,17 @@ const AgentCard = memo(function AgentCard({
 }: AgentCardProps) {
   const key = agentKey(agent)
   const index = run.keys.indexOf(key)
-  const startNewChat = (event?: { ctrlKey?: boolean; metaKey?: boolean }) => {
+  const botMode = useBotModeLoaded()
+
+  const startNewChat = (event?: { ctrlKey?: boolean; metaKey?: boolean }, groupPlus = false) => {
     clearPendingPortalProjectNewChat()
     recordAction('session.new', 'click')
     recordIaAction('ia.new_session.agent_row')
 
-    // Classic's rule: once main holds a chat, the card's "+" stacks a fresh tab
-    // instead of replacing it; ⌘/⌃-click always stacks (HADESK-437).
-    if (newChatOpensNewTab(event) && splittable) {
+    // The card's "+" is an explicit tab creation even when main is blank (Bot Mode off).
+    // The agent menus keep Classic's rule: a tab once main holds a chat, and on ⌘/⌃-click
+    // (HADESK-437).
+    if (((groupPlus && !botMode) || newChatOpensNewTab(event)) && splittable) {
       list.onNewSessionSplit('center', newSessionSplitTarget(agent))
 
       return
@@ -493,6 +503,7 @@ const AgentCard = memo(function AgentCard({
       }
     },
     onNewChat: startNewChat,
+    onPlus: event => startNewChat(event, true),
     // Agent's New chat is a drag source too (HADESK-418): drop it on a chat zone's
     // strip/edge/center to create that agent's chat exactly there. The drag session owns the
     // gesture — a sub-threshold release stays the click above, and an engaged drag suppresses that

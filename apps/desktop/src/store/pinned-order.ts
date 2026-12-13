@@ -1,6 +1,6 @@
 import { atom } from 'nanostores'
 
-import { persistStringArray, readKey, storedStringArray } from '@/lib/storage'
+import { persistStringArray, readKey, storedStringArray, writeKey } from '@/lib/storage'
 
 import { $pinnedSessionIds, savedPinLists } from './pinned-sessions'
 
@@ -137,4 +137,25 @@ export function inPinnedOrder<Row extends PinnedRow>(rows: readonly Row[], order
     .map(row => ({ at: slot(row), row }))
     .sort((a, b) => a.at - b.at)
     .map(entry => entry.row)
+}
+
+// One-time read of the Portal pin order an earlier local build kept as [connection, profile, pin id].
+const PORTAL_PIN_ORDER_KEY = 'hermes.desktop.portalSidebar.pinOrder.v1'
+const portalPinOrder = storedStringArray(PORTAL_PIN_ORDER_KEY)
+
+if (portalPinOrder.length) {
+  arrangePinnedChats([
+    ...new Set(
+      portalPinOrder.flatMap(key => {
+        try {
+          const id: unknown = JSON.parse(key)?.[2]
+
+          return typeof id === 'string' ? [id] : []
+        } catch {
+          return []
+        }
+      })
+    )
+  ])
+  writeKey(PORTAL_PIN_ORDER_KEY, null)
 }
