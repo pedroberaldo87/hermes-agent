@@ -48,6 +48,7 @@ import {
   $selectedStoredSessionId,
   $sessions,
   sessionMatchesStoredId,
+  sessionTitleReceiptTarget,
   setCurrentCwd,
   setSessions,
   workspaceCwdForNewSession
@@ -61,6 +62,7 @@ import {
   takeSessionRemovalOwners,
   tombstoneRowIds
 } from '@/store/session-removal'
+import type { SessionOwnerRoute } from '@/store/session-request-router'
 import type { ProjectInfo, ProjectsPayload } from '@/types/hermes'
 
 import { recordFeatureUse } from './desktop-metrics'
@@ -754,14 +756,19 @@ export async function fetchProjectSessions(
 // only where a live twin exists, so a snapshot-only row in the entered
 // project kept the stale title until a profile switch (#123337). Patch every
 // cached copy by lineage id, then re-pull the authoritative tree.
-export function applyRenamedSessionTitle(sessionId: string, title: string | null): void {
+export function applyRenamedSessionTitle(sessionId: string, title: string | null, ownerRoute?: SessionOwnerRoute): void {
+  const target = sessionTitleReceiptTarget(sessionId, ownerRoute)
+  if (!target) {
+    void refreshProjectTree()
+    return
+  }
   const next = title?.trim() || null
 
   const tree = $projectTree.get()
   let changed = false
 
   const renamedTree = tree.map(project => {
-    const renamed = renameProjectSessions(project, sessionId, next)
+    const renamed = renameProjectSessions(project, target.matches, next)
 
     changed ||= renamed !== project
 
@@ -781,21 +788,23 @@ export function applyRenamedSessionTitle(sessionId: string, title: string | null
  *  drill-in doesn't refetch on a no-op (#77591). */
 function renameProjectSessions(
   project: SidebarProjectTree,
-  sessionId: string,
+  matches: (session: SessionInfo) => boolean,
   next: string | null
 ): SidebarProjectTree {
   let changed = false
-
-  const rename = (sessions: SessionInfo[]): SessionInfo[] =>
-    sessions.map(session => {
-      if (!sessionMatchesStoredId(session, sessionId) || session.title === next) {
+  const rename = (sessions: SessionInfo[]): SessionInfo[] => {
+    let rowsChanged = false
+    const rows = sessions.map(session => {
+      if (!matches(session) || session.title === next) {
         return session
       }
 
-      changed = true
-
+      rowsChanged = true
       return { ...session, title: next }
     })
+    changed ||= rowsChanged
+    return rowsChanged ? rows : sessions
+  }
 
   const repos = project.repos.map(repo => {
     let repoChanged = false

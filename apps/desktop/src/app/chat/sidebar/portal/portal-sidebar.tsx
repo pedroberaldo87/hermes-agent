@@ -25,7 +25,7 @@ import {
   setAgentChatOrder
 } from '@/store/agent-sidebar-preferences'
 import { $activeConnectionId } from '@/store/connections'
-import { setPinnedSessionOrder } from '@/store/layout'
+import { setPortalOrdering } from '@/store/layout'
 import { $portalDensity } from '@/store/portal-density'
 import {
   $pendingPortalProjectForNewChat,
@@ -50,7 +50,7 @@ import {
 import { portalProjectSessionsEntry } from '@/store/portal-projects-local'
 import { $activeGatewayProfile, $newChatProfile } from '@/store/profile'
 import { refreshProjectTree, scanAndRecordRepos } from '@/store/projects'
-import { $gatewayState, $selectedStoredSessionId, knownSessionOwner, sessionPinId } from '@/store/session'
+import { $gatewayState, $selectedStoredSessionId, knownSessionOwner } from '@/store/session'
 import { $removedSessionIds } from '@/store/session-removal'
 import { $archivedSessions } from '@/store/sidebar-archive'
 import { $sidebarSnapshotRefreshing } from '@/store/sidebar-snapshot'
@@ -89,7 +89,7 @@ import {
 } from './portal-group-chats'
 import { PortalPinnedEmpty } from './portal-pinned-empty'
 import { PortalSectionHeader } from './portal-section-header'
-import { filterPortalSessions, sortPortalSessions } from './portal-session-filter'
+import { filterPortalSessions, sortPortalSessionsForView } from './portal-session-filter'
 import { PortalSidebarHead, PortalSidebarSearchField, usePortalSidebarSearch } from './portal-sidebar-head'
 import { PortalSidebarLiveRegion } from './portal-sidebar-live-region'
 import { PortalSubagentPopoverHost } from './portal-subagent-popover'
@@ -493,6 +493,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
     loadingMore,
     loadMore,
     resumePinned,
+    reorderPins,
     ordering,
     turnActivity,
     statusFilter,
@@ -741,17 +742,9 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
             <SimplifiedPinnedSessions
               {...shared}
               agentLabel={pinnedAgentLabel}
-              onReorder={
-                ordering === 'updated' || ordering === 'manual'
-                  ? rows => setPinnedSessionOrder(rows.map(row => sessionPinId(row)))
-                  : undefined
-              }
+              onReorder={reorderPins}
               onResumeSession={resumePinned}
-              sessions={
-                ordering === 'updated' || ordering === 'manual'
-                  ? pinned
-                  : sortPortalSessions(pinned, ordering, dotStates)
-              }
+              sessions={ordering === 'manual' ? pinned : sortPortalSessionsForView(pinned, ordering, dotStates)}
             />
           ) : (
             !searching && !statusOrArchivedFiltering && <PortalPinnedShelf />
@@ -781,7 +774,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
               const listedSessions = searching
                 ? sessions
                 : sessions.filter(row => !shared.pinnedIds.has(sessionRowKey(row)))
-              const ordered = sortPortalSessions(listedSessions, ordering, dotStates, chatOrder[key], turnActivity)
+              const ordered = sortPortalSessionsForView(listedSessions, ordering, dotStates, chatOrder[key], turnActivity)
               const backendSupportsProjectId = ownerSupportsProjectMembership(owner, sessions, backendSupport)
               const resolvedMap = resolvedProjectsByAgent.get(agentKey(agent))
               const backendOwnerMap = backendOwnersByAgent.get(agentKey(agent))
@@ -834,7 +827,14 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
                     searching
                   })
                   const projectRows = orderProjectPage(view.sessions, allAgentSessionsById, turnActivity)
-                  const sortedProjectSessions = sortPortalSessions(projectRows, ordering, dotStates, chatOrder[key], turnActivity)
+
+                  const sortedProjectSessions = sortPortalSessionsForView(
+                    projectRows,
+                    ordering,
+                    dotStates,
+                    chatOrder[key],
+                    turnActivity
+                  )
                   sessionsByProject.set(project.id, [...(draftsByProject.get(project.id) ?? []), ...sortedProjectSessions])
                   projectCounts.set(project.id, view.count)
                   projectHasMore.set(project.id, view.hasMore)
@@ -921,7 +921,10 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
                     }}
                     onReorder={
                       ordering === 'updated' || ordering === 'manual'
-                        ? rows => setAgentChatOrder(owner, arrangeAgentChats(rows))
+                        ? rows => {
+                            setAgentChatOrder(owner, arrangeAgentChats(rows))
+                            setPortalOrdering('manual')
+                          }
                         : undefined
                     }
                     sessions={looseSessions}

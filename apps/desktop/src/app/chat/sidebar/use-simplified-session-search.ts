@@ -1,11 +1,12 @@
 import { useStore } from '@nanostores/react'
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 
 import { capabilityScoped, getApiRequestConnection, hermesApi } from '@/api/client'
 import type { SessionInfo, SessionSearchResponse } from '@/hermes'
 import { CANONICAL_CHAT_TITLE } from '@/plugins/hermes-bots/canonical-chat'
 import { $fleetRoster } from '@/store/fleet-roster'
 import { $profiles } from '@/store/profile'
+import { beginPortalSearch } from '@/store/session'
 
 import { searchResultToSession } from './search-result-to-session'
 import { sessionRowKey, useAmbientOwnerConnectionId } from './simplified-session-identity'
@@ -26,7 +27,9 @@ export function useSimplifiedSessionSearch(query: string) {
     // Activity each hit explicitly reported, by row key; excludes the mapper's start-time/clock fallback.
     reportedActivity: new Map<string, number>(),
     pending: false,
-    failed: false
+    failed: false,
+    // Some scope did not answer; the rest did. Not an error to show, but the hits are not exhaustive.
+    partial: false
   })
   // An untagged capability scope rides the ambient request; this is the connection that request
   // actually lands on. The same backend reached through an explicit `local` pin (a profile row's
@@ -87,15 +90,17 @@ export function useSimplifiedSessionSearch(query: string) {
   }
 
   const scopeKey = JSON.stringify([...scopes.values()])
-  useEffect(() => {
+  // Withdraw the preceding query's evidence before a click can reach the new list.
+  useLayoutEffect(() => {
     let cancelled = false
-    setState({ rows: [], reportedActivity: new Map(), pending: Boolean(query), failed: false })
+    setState({ rows: [], reportedActivity: new Map(), pending: Boolean(query), failed: false, partial: false })
 
     if (!query) {
       return
     }
 
     const targets: SearchScope[] = JSON.parse(scopeKey)
+    const search = beginPortalSearch()
     // Stamped once: a connection switch mid-flight must not relabel rows that answer the old one.
     const ambientStamp = getApiRequestConnection() ?? undefined
 
@@ -121,7 +126,8 @@ export function useSimplifiedSessionSearch(query: string) {
             .map(hit => ({
               connectionId,
               profile: (hit.profile ?? '').trim() || scope.profile,
-              row: searchResultToSession(hit),
+              // An undated result is not a chat created at the instant of this search.
+              row: searchResultToSession({ ...hit, session_started: hit.session_started ?? 0 }),
               reported: hit.last_active
             }))
         })
@@ -149,17 +155,29 @@ export function useSimplifiedSessionSearch(query: string) {
           }
         }
 
+        // A partial answer is not authoritative for the offline scope, so only a full one is published as answered.
+        const anyRejected = results.some(result => result.status === 'rejected')
+        const matches = [...rows.values()]
+
+        const answered = anyRejected
+          ? undefined
+          : new Set(targets.map(scope => scope.connectionId ?? ambientStamp ?? ''))
+
+        search.publish(matches, answered)
+
         setState({
-          rows: [...rows.values()],
+          rows: matches,
           reportedActivity,
           pending: false,
-          failed: results.length > 0 && results.every(result => result.status === 'rejected')
+          failed: results.length > 0 && results.every(result => result.status === 'rejected'),
+          partial: anyRejected
         })
       }
     }, 200)
 
     return () => {
       cancelled = true
+      search.dispose()
       window.clearTimeout(timer)
     }
   }, [ambientConnection, query, scopeKey])

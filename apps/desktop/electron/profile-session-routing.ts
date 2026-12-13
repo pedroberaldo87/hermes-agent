@@ -106,6 +106,10 @@ export function tagPrimarySessionRows(
     return data
   }
 
+  return stampMissingSessionOwner(data, owner)
+}
+
+function stampMissingSessionOwner(data: unknown, owner: string): unknown {
   for (const row of rowsOf(data)) {
     if (row && typeof row === 'object') {
       const session = row as Record<string, unknown>
@@ -496,6 +500,20 @@ export function hasPinnedRegistrySessionSource(
   )
 }
 
+/** Fall back to a complete direct read when the pinned source isn't served by
+ * the aggregate. The remote primary is not pooled: require its descriptor,
+ * not the saved preference, to establish that it answers the request. */
+export async function coversPinnedRegistrySessionSource(
+  connectionId: string | null,
+  profile: string | undefined,
+  sources: readonly PinnedRegistrySessionSource[],
+  baseCoversLocal: boolean,
+  resolvePrimary: () => Promise<unknown>
+): Promise<boolean> {
+  return hasPinnedRegistrySessionSource(connectionId, profile, sources, baseCoversLocal) ||
+    Boolean(connectionId && connectionId === await primaryAggregateConnectionId(resolvePrimary))
+}
+
 /** include the local registry source when the primary aggregate is remote */
 export function shouldIncludeLocalRegistrySessionSource(
   connectionId: string | null | undefined,
@@ -687,12 +705,12 @@ export async function fetchRegistrySessionRows(
       rows.push(session)
     }
 
-    answered?.add(connectionId)
   }
 
-  // Each backend's own list, labelled with the profile it runs as.
-  const readEachBackend = (source: RegistrySessionSource) =>
-    Promise.all(
+  // Keep healthy profiles' rows even when another profile didn't answer; only
+  // the complete set can vouch that a missing row is absent on this gateway.
+  const readEachBackend = async (source: RegistrySessionSource) => {
+    const complete = await Promise.all(
       source.backends.map(async ({ descriptor, profileLabel }) => {
         const params = new URLSearchParams(searchParams)
         params.delete('profile')
@@ -702,8 +720,13 @@ export async function fetchRegistrySessionRows(
           recordTotals(read.first, source.connectionId, profileLabel || 'default')
           tag(read.rows, source.connectionId, profileLabel || 'default')
         }
+        return Boolean(read && !errorsOf(read.first)?.length)
       })
     )
+    if (complete.length && complete.every(Boolean)) {
+      answered?.add(source.connectionId)
+    }
+  }
 
   await Promise.all(
     sources.map(async source => {
@@ -732,6 +755,9 @@ export async function fetchRegistrySessionRows(
       if (aggregate) {
         recordTotals(aggregate.first, source.connectionId, null)
         tag(aggregate.rows, source.connectionId, null)
+        if (!errorsOf(aggregate.first)?.length) {
+          answered?.add(source.connectionId)
+        }
 
         return
       }
@@ -752,6 +778,9 @@ export async function fetchRegistrySessionRows(
       if (read) {
         recordTotals(read.first, source.connectionId, 'default')
         tag(read.rows, source.connectionId, null)
+        if (!errorsOf(read.first)?.length) {
+          answered?.add(source.connectionId)
+        }
       }
     })
   )
@@ -759,21 +788,32 @@ export async function fetchRegistrySessionRows(
   return rows
 }
 
-/** Splice registry-gateway rows into an already-merged unified list: dedupe by
- *  profile + session id (a v1 remote-override splice may already carry a row), keep the
- *  recency sort, and extend the per-profile totals so truncation flags stay
- *  honest. Mutates and returns `merged`/`profileTotals` the way the v1 splice
- *  does. */
+/** Keep the primary row when a registry scan repeats its conversation, but never
+ *  treat the same profile/root on two different gateways as the same conversation. */
 export function spliceRegistrySessionRows(
   merged: unknown[],
   registryRows: unknown[],
-  profileTotals: Record<string, number>
+  profileTotals: Record<string, number>,
+  primaryOwner?: string | null
 ): { added: number } {
-  const seen = new Set(merged.map(profileSessionId).filter((id): id is string => id !== null))
+  const conversation = (row: unknown, fallback?: string | null) => {
+    const id = sessionId(row)
+    if (!id) {
+      return null
+    }
+    const session = row as { connection_id?: unknown; profile?: unknown; _lineage_root_id?: unknown }
+    const label = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+    return JSON.stringify([
+      label(session.connection_id) || fallback || '',
+      label(session.profile) || 'default',
+      label(session._lineage_root_id) || id
+    ])
+  }
+  const seen = new Set(merged.map(row => conversation(row, primaryOwner)).filter((id): id is string => id !== null))
   let added = 0
 
   for (const row of registryRows) {
-    const id = profileSessionId(row)
+    const id = conversation(row)
 
     if (id && seen.has(id)) {
       continue
@@ -798,8 +838,8 @@ export function spliceRegistrySessionRows(
 }
 
 /**
- * The saved gateways a unified session answer holds no rows from: every saved connection other than
- * this machine that did not answer, because it is not connected (a sidebar refresh never dials) or
+ * The saved gateways a unified session answer holds no rows from: every saved connection
+ * that did not answer, because it is not connected (a sidebar refresh never dials) or
  * its read failed. The renderer keeps those gateways' rows until an answer covers them. A gateway
  * that answered with no rows is covered; a removed one is not saved, so its rows go.
  */
@@ -807,7 +847,7 @@ export function uncoveredRegistryConnections(
   saved: readonly { id: string; kind?: string }[] | undefined,
   answered: ReadonlySet<string>
 ): string[] {
-  return (saved ?? []).filter(({ id, kind }) => kind !== 'local' && id !== 'local' && !answered.has(id)).map(({ id }) => id)
+  return (saved ?? []).filter(({ id }) => !answered.has(id)).map(({ id }) => id)
 }
 
 /** An all-profiles session answer that read no saved gateway itself (the local fast path, a pinned
@@ -819,7 +859,8 @@ export function withUncoveredConnections(
   saved: readonly { id: string; kind?: string }[] | undefined,
   pinned: null | string | undefined
 ): unknown {
-  const others = uncoveredRegistryConnections(saved, new Set())
+  const owner = pinned || 'local'
+  const others = uncoveredRegistryConnections(saved, pinned ? new Set() : new Set([owner]))
 
   if (!others.length || !isAllProfilesSessionListRequest(request?.method, request?.path) || !response || typeof response !== 'object') {
     return response
@@ -827,7 +868,7 @@ export function withUncoveredConnections(
 
   // A pinned gateway that is the only one saved still names its coverage (an empty list), so the
   // renderer records the rows it just answered with.
-  const uncovered = others.filter(id => id !== pinned)
+  const uncovered = others.filter(id => id !== owner)
 
   const answer = response as Record<string, { uncovered_connections?: string[] } | undefined>
   const slices = 'recents' in answer ? [answer.recents, answer.cron, answer.messaging] : [answer]
@@ -847,6 +888,8 @@ export function withUncoveredConnections(
 export interface RegistryBackendIdentity {
   /** install_id of the backend the primary aggregate read; absent when unknown. */
   primaryBackendId?: null | string
+  /** Registry owner of untagged primary rows, if known. */
+  primaryConnectionId?: null | string
   /** Profiles whose primary-side rows came from somewhere other than the primary backend
    *  (per-profile remote overrides), so their backend is unknown. */
   unknownPrimaryProfiles?: Iterable<string>
@@ -979,7 +1022,7 @@ export async function mergeRegistrySessionRows(
   const reportedTotals = new Map<string, number>()
   const registryRows = await fetchRegistrySessionRows(sources, searchParams, getJson, reportedTotals, answered)
   const before = merged.length
-  spliceRegistrySessionRows(merged, registryRows, profileTotals)
+  spliceRegistrySessionRows(merged, registryRows, profileTotals, identity.primaryConnectionId)
 
   const backendIds = new Map<string, string>()
 
@@ -1897,16 +1940,18 @@ export async function primaryAggregateConnectionId(resolve: () => Promise<unknow
   }
 }
 
-/** Tag the primary aggregate's rows for a window pinned to another gateway, when the primary's
- *  owner is known (see `primaryAggregateConnectionId`). Returns that owner. */
+/** A remote aggregate can arrive before the renderer publishes its connection. A bare row would
+ *  then acquire the local fallback. Stamp the answer before merging it with any other source. */
 export async function tagPrimaryAggregateRows(
   data: unknown,
   resolve: () => Promise<unknown>,
-  pinnedConnectionId: string
+  pinnedConnectionId: string | null
 ): Promise<null | string> {
   const owner = await primaryAggregateConnectionId(resolve)
 
-  if (owner) {
+  if (owner && owner !== 'local') {
+    stampMissingSessionOwner(data, owner)
+  } else if (owner) {
     tagPrimarySessionRows(data, owner, pinnedConnectionId)
   }
 

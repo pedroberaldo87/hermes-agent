@@ -6,10 +6,20 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { I18nProvider } from '@/i18n'
 import * as Gateway from '@/store/gateway'
 import { $inboxItems, $inboxLoaded } from '@/store/inbox'
+import { $activeGatewayProfile } from '@/store/profile'
+import { $cronRunReadOnlyVerdicts, hasCronRunVerdict, isCronRunReadOnly } from '@/store/read-only-transcript'
+import {
+  $connection,
+  $sessionResumeRequest,
+  _resetSessionOwnerHintsForTests,
+  getSessionOwnerHints,
+  requestSessionResume,
+  setSessionOwnerHint
+} from '@/store/session'
 import { providePortalPresentation } from '@/store/shell-presentation'
 import { $shellChoice } from '@/store/shell-variant'
 
-import { CRON_ROUTE } from '../routes'
+import { CRON_ROUTE, sessionRoute } from '../routes'
 
 import { InboxView } from './index'
 
@@ -25,6 +35,11 @@ afterEach(() => {
   $shellChoice.set(null)
   $inboxItems.set([])
   $inboxLoaded.set(false)
+  $connection.set(null)
+  $activeGatewayProfile.set('default')
+  $cronRunReadOnlyVerdicts.set(new Map())
+  $sessionResumeRequest.set(null)
+  _resetSessionOwnerHintsForTests({ storage: true })
   vi.mocked(Gateway.requestGatewayForAgent).mockResolvedValue({ items: [], unread_count: 0 })
 })
 
@@ -112,4 +127,59 @@ it('renders each inbox item on the shared card surface with unread status and pr
   expect(screen.getByText('Morning Release Watch')).toBeTruthy()
   expect(screen.getByText('Checked release assets and open PRs.')).toBeTruthy()
   expect(screen.getByText('Running')).toBeTruthy()
+})
+
+const inboxOwner = { connectionId: 'air', profile: 'research' }
+
+async function renderScopedRun(sessionId: string) {
+  $connection.set({ connectionId: 'air', mode: 'remote', profile: 'research' } as never)
+  $activeGatewayProfile.set('research')
+  vi.mocked(Gateway.requestGatewayForAgent).mockResolvedValueOnce({
+    items: [
+      {
+        delivered_at: 1_800_000_000,
+        job_id: 'job-1',
+        job_name: 'Routine result',
+        preview: '',
+        running: true,
+        session_id: sessionId,
+        unread: true
+      }
+    ],
+    unread_count: 1
+  })
+  await renderInbox(true)
+}
+
+it.each([
+  { connectionId: 'max', profile: 'research' },
+  { connectionId: 'air', profile: 'default' }
+])(
+  'keeps a refused Inbox open from touching main when the stored ID belongs to $connectionId/$profile',
+  async owner => {
+    setSessionOwnerHint('shared-run', owner)
+    requestSessionResume('pending-main')
+    const queued = $sessionResumeRequest.get()
+    await renderScopedRun('shared-run')
+
+    fireEvent.click(screen.getByRole('button', { name: /Routine result/ }))
+    expect.soft(screen.getByLabelText('path').textContent).toBe('/inbox')
+    expect.soft($sessionResumeRequest.get()).toBe(queued)
+    expect.soft(getSessionOwnerHints('shared-run')).toEqual([expect.objectContaining(owner)])
+    expect.soft(hasCronRunVerdict('shared-run')).toBe(false)
+    expect(Gateway.requestGatewayForAgent).toHaveBeenCalledWith('air', 'research', 'inbox.read', {
+      read: true,
+      session_id: 'shared-run'
+    })
+  }
+)
+
+it('opens an admitted run into main with its Inbox owner and its read-only verdict', async () => {
+  setSessionOwnerHint('owned-run', inboxOwner)
+  await renderScopedRun('owned-run')
+
+  fireEvent.click(screen.getByRole('button', { name: /Routine result/ }))
+  expect(screen.getByLabelText('path').textContent).toBe(sessionRoute('owned-run'))
+  expect($sessionResumeRequest.get()).toMatchObject({ ownerRoute: inboxOwner, sessionId: 'owned-run' })
+  expect(isCronRunReadOnly('owned-run')).toBe(true)
 })

@@ -14,7 +14,7 @@ import {
   useState
 } from 'react'
 
-import { $apiRequestScope } from '@/api/client'
+import { $apiRequestScope, ambientOwnerConnectionId } from '@/api/client'
 import { sessionDotLabel } from '@/app/chat/session-status-dot'
 import { PlatformSourceGlyph } from '@/app/messaging/platform-icon'
 import { openSession, type OpenSessionNavigate } from '@/app/open-session'
@@ -43,18 +43,20 @@ import { coarseElapsed } from '@/lib/time'
 import { useStoreSelector, useStoresSelector } from '@/lib/use-session-slice'
 import { recordIaAction } from '@/store/ia-metrics'
 import { $interfaceMode, type InterfaceMode } from '@/store/interface-mode'
+import { $portalOrdering } from '@/store/layout'
 import { $activeGatewayProfile, defaultAgentDisplayName } from '@/store/profile'
 import { $projectOwnerBySessionId, $projects } from '@/store/projects'
-import { $activeSessionId, $freshDraftReady, $messages, knownSessionOwner, ownerLookupSessionRows, sessionPinId } from '@/store/session'
+import { $activeSessionId, $freshDraftReady, $messages, knownSessionOwner, ownerLookupSessionRows, portalOpenEvidence, sessionPinId } from '@/store/session'
 import { $sessionColorById, $sessionColorOverrides, sessionColorFor } from '@/store/session-color'
 import { $sessionDotStateById, hasLiveTurn, type SessionDotState } from '@/store/session-dot-state'
 import { $focusedSessionIsTile, $focusedTreePaneId } from '@/store/session-focus'
-import { canOpenSessionOwner } from '@/store/session-owner-open'
+import { canOpenSessionOwner, reportSessionOwnerConflict } from '@/store/session-owner-open'
 import { sessionOwnerRouteFromRow } from '@/store/session-request-router'
 import { $sessionTiles, runtimeSessionOwner } from '@/store/session-states'
 import { $sessionSubagentSummaryById } from '@/store/session-subagent-summary'
 import { $unreadWriteGuard, guardedUnread } from '@/store/session-unread-remote'
 import { recordMessagingSourceTooltipShown } from '@/store/sidebar-messaging'
+import { canOpenSessionWindow } from '@/store/windows'
 
 import { PIN_DROP_SELECTOR, startSessionDrag, UNPIN_DROP_SELECTOR } from '../session-drag'
 
@@ -76,6 +78,7 @@ import {
 import { PortalRowMark } from './portal/portal-live-mark'
 import type { PortalWorktreeTag, PortalWorktreeTags } from './portal/portal-project-worktree-tags'
 import { buildRowStatusSegments, rowRunningStatusText, useTitleRevealMask } from './portal/portal-row-indicator'
+import { portalRowTime } from './portal/portal-session-filter'
 import {
   $subagentPopoverTarget,
   isSubagentPopoverEligible,
@@ -309,6 +312,7 @@ function storedRowClickMutations(
 
 /** Provisional drafts only front their own tab; stored chats keep the classic shortcuts. */
 function activateSessionRow(input: {
+  ambiguous: boolean
   event: MouseEvent<HTMLElement>
   navigate: OpenSessionNavigate
   onArchive?: () => void
@@ -345,12 +349,24 @@ function activateSessionRow(input: {
     return
   }
 
+  // Only a genuine pop-out has its own bare-id caches. The fallback tab does not.
+  if (input.ambiguous && input.surface === 'search' && !(action === 'newWindow' && canOpenSessionWindow())) {
+    // Profile-only lists can still resume a bare row by profile. A collision
+    // across gateways cannot share this window's caches, even for a row click.
+    const ambient = ambientOwnerConnectionId() || 'local'
+    const connection = input.row.connection_id?.trim() || ambient
+    if (portalOpenEvidence().rows.some(row => row.id === input.row.id &&
+        (row.connection_id?.trim() || ambient) !== connection)) {
+      reportSessionOwnerConflict()
+      return
+    }
+  }
   if (action === 'newTab' || action === 'newWindow') {
     openSession(input.row.id, input.navigate, action === 'newWindow' ? 'window' : 'tab', {
       workspaceMode: 'sessions',
       ownerRoute: sessionOwnerRouteFromRow(input.row)
     })
-  } else if (canOpenSessionOwner(input.row.id, sessionOwnerRouteFromRow(input.row))) {
+  } else if (canOpenSessionOwner(input.row.id, sessionOwnerRouteFromRow(input.row), 'preview')) {
     input.onResumeSession(input.row.id, input.row)
   }
 }
@@ -466,8 +482,9 @@ function BranchArrow({ branchParent }: { branchParent?: SessionInfo | null }) {
   )
 }
 
-function formatRowAge(row: SessionInfo, now: number, t: Translations): { absolute: string; age: string; iso: string } {
-  const timestamp = new Date((row.last_active || row.started_at) * 1000)
+function formatRowAge(seconds: number, now: number, t: Translations): { absolute: string; age: string; iso: string } {
+  if (!seconds) {return { absolute: '', age: '', iso: '' }}
+  const timestamp = new Date(seconds * 1000)
   const { unit, value } = coarseElapsed(now - timestamp.getTime())
   const units = { day: t.sidebar.row.ageDay, hour: t.sidebar.row.ageHour, minute: t.sidebar.row.ageMin }
   const age = unit === 'second' ? t.sidebar.row.ageNow : `${value}${units[unit]}`
@@ -528,7 +545,7 @@ function SessionRowTrailingMeta({
   showAgent
 }: SessionRowTrailingMetaProps) {
   const { t } = useI18n()
-  const { absolute, age, iso } = formatRowAge(row, now, t)
+  const { absolute, age, iso } = formatRowAge(portalRowTime(row, useStore($portalOrdering)), now, t)
   const live = hasLiveTurn(dotState)
   const segments = buildRowStatusSegments(dotState, activeSubagents, mode, age, t.sidebar.row)
   const profile =
@@ -560,7 +577,7 @@ function SessionRowTrailingMeta({
       )}
       {!showAgent && pinned && <span aria-label={t.sidebar.pinned} className="sr-only" role="img" />}
       {messagingSource && <SessionSourceBadge source={messagingSource} />}
-      {live ? (
+      {live || !iso ? (
         label
       ) : (
         <time aria-label={`${age}, ${absolute}`} dateTime={iso} title={absolute}>
@@ -789,6 +806,7 @@ function StoredSessionRow({
       data-working={liveTurn ? 'true' : undefined}
       onClick={event =>
         activateSessionRow({
+          ambiguous,
           event,
           navigate,
           ...storedRowClickMutations(ambiguous, actions.onArchive, pin.click),
@@ -1186,7 +1204,8 @@ export function SimplifiedSessionList({
 
   const allClusters = groupPortalBranches(sessions, {
     contextSessions: props.contextSessions,
-    preserveOrder: Boolean(props.showAgent || props.searching),
+    // A recent branch belongs under its parent; it must not promote the parent's older date.
+    preserveOrder: true,
     searching: Boolean(props.searching)
   })
 

@@ -443,6 +443,30 @@ describe('useRouteResume', () => {
     expect(markSelectionRestore).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps a restored tile in front when the process starts on / before its remembered main resume', async () => {
+    const intent = await import('@/store/session-open-intent')
+    const resumeSession = vi.fn(async () => undefined)
+    const props = {
+      activeSessionId: null, activeSessionIdRef: { current: null }, creatingSessionRef: { current: false },
+      currentView: 'chat', freshDraftReady: false, gatewayState: 'open', resumeSession,
+      runtimeIdByStoredSessionIdRef: { current: new Map() }, selectedStoredSessionId: null,
+      selectedStoredSessionIdRef: { current: null }, startFreshSessionDraft: vi.fn()
+    }
+    vi.mocked(markSelectionRestore).mockClear()
+    const { rerender } = render(<RouteResumeHarness {...props} locationPathname="/" routedSessionId={null} />)
+    expect(props.startFreshSessionDraft).toHaveBeenCalledOnce()
+    intent.rememberBootSelection('stored-main')
+    rerender(<RouteResumeHarness {...props} locationPathname="/stored-main" routedSessionId="stored-main" />)
+    expect(resumeSession).toHaveBeenCalledWith('stored-main', true)
+    expect(markSelectionRestore).toHaveBeenCalledTimes(1)
+    intent.rememberBootSelection('late-main')
+    intent.noteUserSessionOpen()
+    rerender(<RouteResumeHarness {...props} locationPathname="/late-main" routedSessionId="late-main" />)
+    expect(resumeSession).toHaveBeenCalledWith('late-main', true)
+    expect(markSelectionRestore).toHaveBeenCalledTimes(1)
+    intent._resetUserSessionOpenForTests()
+  })
+
   it('resumes the selected route again when the gateway reconnects', () => {
     const resumeSession = vi.fn(async () => undefined)
     const startFreshSessionDraft = vi.fn()

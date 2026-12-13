@@ -8,7 +8,7 @@ import { $cronSessions, $messagingSessions, $sessions, $unlistedSessionOwnerRows
 import { $removedSessionIds, tombstoneSessions, untombstoneSessions } from '@/store/session-removal'
 import type { SessionInfo } from '@/types/hermes'
 
-import { cachedSessionRow, resolveStoredSession } from './utils'
+import { cachedSessionRow, probeStoredSession, resolveStoredSession } from './utils'
 
 vi.mock('@/hermes', async importActual => ({
   ...(await importActual<typeof HermesModule>()),
@@ -52,6 +52,54 @@ describe('resolveStoredSession profile ownership', () => {
 
     expect(resolved?.profile).toBe('default')
     expect(mockGetSession).not.toHaveBeenCalled()
+  })
+
+  it('probes an incomplete cached root on the exact owner and keeps a late listed continuation', async () => {
+    const owner = { connectionId: 'air', profile: 'default' }
+    const root = session({ id: 'root', connection_id: 'air', profile: 'default', title: null })
+    const continuation = session({
+      ...root, id: 'tip', _lineage_root_id: 'root', _lineage_ids: ['root', 'tip'], title: 'Manual', pinned: true
+    })
+    const otherMachine = session({ ...root, connection_id: 'max', title: 'Max twin' })
+    const otherProfile = session({ ...root, profile: 'meta', title: 'Other profile twin' })
+    $sessions.set([root, otherMachine, otherProfile])
+    let deliver!: (value: SessionInfo) => void
+    mockGetSession.mockReturnValueOnce(new Promise(resolve => { deliver = resolve }))
+
+    const pending = probeStoredSession('root', owner)
+    expect(mockGetSession).toHaveBeenCalledExactlyOnceWith('root', owner)
+    $sessions.set([continuation, otherMachine, otherProfile])
+    deliver({ ...root, pinned: 1 } as unknown as SessionInfo)
+
+    await expect(pending).resolves.toEqual({ status: 'found', session: continuation })
+    expect($sessions.get()).toEqual([continuation, otherMachine, otherProfile])
+    await expect(probeStoredSession('root', owner)).resolves.toEqual({ status: 'found', session: continuation })
+    expect(mockGetSession).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([{ connection_id: 'max' }, { profile: 'meta' }])('rejects conflicting exact-owner detail %o', async conflict => {
+    const owner = { connectionId: 'air', profile: 'default' }
+    mockGetSession.mockResolvedValueOnce(session({ id: 'root', ...conflict }))
+
+    await expect(probeStoredSession('root', owner)).resolves.toEqual({ status: 'inconclusive' })
+    expect(mockGetSession).toHaveBeenCalledExactlyOnceWith('root', owner)
+    expect($sessions.get()).toEqual([])
+  })
+
+  it('publishes a by-id insert without removing same-id twins from other owners', async () => {
+    const scope = { connectionId: 'air', profile: 'default' }
+    const onMax = session({ id: 'root', connection_id: 'max', profile: 'default' })
+    const onMeta = session({ id: 'root', connection_id: 'air', profile: 'meta' })
+    $sessions.set([onMax, onMeta])
+
+    await expect(probeStoredSession('root')).resolves.toEqual({ status: 'inconclusive' })
+    expect(mockGetSession).not.toHaveBeenCalled()
+
+    mockGetSession.mockResolvedValueOnce(session({ id: 'root', title: null, pinned: true }))
+    const result = await probeStoredSession('root', scope)
+    expect(result).toMatchObject({ status: 'found', session: { connection_id: 'air', profile: 'default', pinned: true } })
+    expect(mockGetSession).toHaveBeenCalledExactlyOnceWith('root', scope)
+    expect($sessions.get().slice(1)).toEqual([onMax, onMeta])
   })
 
   it.each([

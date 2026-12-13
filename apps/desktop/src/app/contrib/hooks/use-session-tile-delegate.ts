@@ -1,12 +1,12 @@
 import { useEffect } from 'react'
 
+import { assertTileOwnerRouteAvailable, captureTileResumeTarget } from '@/app/chat/session-tile-resume'
 import {
   extendRefreshPageToOverlap,
   graftRefreshedTailOntoBackfill,
   olderPageReader
 } from '@/app/chat/transcript-backfill'
 import {
-  fetchStoredTranscriptAcrossBackends,
   getLatestSessionMessages,
   getSession,
   type ProfileScope,
@@ -19,27 +19,31 @@ import {
   rearmRunningToolTail,
   toChatMessages
 } from '@/lib/chat-messages'
-import { markReasoningEffortPending } from '@/lib/chat-runtime'
+import { createClientSessionState, markReasoningEffortPending } from '@/lib/chat-runtime'
 import { type GuardedModelSwitchResult, surfaceModelSwitchConfirm } from '@/lib/guarded-model-switch'
+import { $connectionsRegistry, hasRegistryTopology } from '@/store/connection-registry-state'
 import { noteSentMessage } from '@/store/ia-first-result'
 import { noteDesktopChatSession } from '@/store/native-notifications'
 import { notify } from '@/store/notifications'
 import {
+  clearStoredTranscriptReadOnly,
   isReadOnlyRuntimeId,
-  isStoredTranscriptReadOnly,
-  readOnlyRuntimeIdFor,
-  resumeWithStoredTranscriptFallback
+  isStoredTranscriptReadOnly
 } from '@/store/read-only-transcript'
-import { knownSessionOwner, ownerLookupSessionRows } from '@/store/session'
-import { assertSessionOwnerResolved } from '@/store/session-owner-resolution'
+import { $activeSessionId, knownSessionOwner, ownerLookupSessionRows, sessionMatchesStoredId } from '@/store/session'
+import { assertSessionOwnerResolved, SessionOwnerResolutionError } from '@/store/session-owner-resolution'
 import {
+  isSessionOwnerRoute,
   profileScopeForSessionOwner,
   requestForSessionProfile,
+  sessionOwnerMatchesRoute,
+  sessionOwnerRouteFromRow,
   type SessionOwnerScope
 } from '@/store/session-request-router'
 import {
   $sessionTiles,
   publishSessionState,
+  runtimeSessionOwner,
   type SessionTileDelegate,
   sessionTileOwnerRoute,
   setSessionTileDelegate
@@ -76,6 +80,122 @@ import type { ClientSessionState } from '../../types'
 import type { GatewayRequester } from '../types'
 
 type SessionStateCache = ReturnType<typeof useSessionStateCache>
+
+type ExactTileOwner = Extract<SessionOwnerScope, { connectionId: string }>
+type ResumeTarget = ReturnType<typeof captureTileResumeTarget>
+type TileResumeFlights = Map<string, { isCurrent: () => boolean; key: string; ownerKey: string }>
+
+function eligibleTileCache(
+  storedSessionId: string, existing: string | undefined, exactOwner: ExactTileOwner | undefined,
+  states: ReadonlyMap<string, ClientSessionState>
+) {
+  const cachedCandidate = existing ? states.get(existing) : undefined
+  return !exactOwner || sessionOwnerMatchesRoute(cachedCandidate?.owner ?? runtimeSessionOwner(existing), exactOwner) ||
+    (!cachedCandidate?.owner && !runtimeSessionOwner(existing) &&
+      $sessionTiles.get().some(tile => tile.storedSessionId === storedSessionId && tile.runtimeId === existing))
+    ? cachedCandidate : undefined
+}
+
+async function resumeOnOwner({
+  owner, storedSessionId, authoritativeSnapshot, target, requestGateway, resumeFlights, nextIsolatedFlight
+}: {
+  owner: SessionOwnerScope
+  storedSessionId: string
+  authoritativeSnapshot: boolean
+  target: ResumeTarget
+  requestGateway: GatewayRequester
+  resumeFlights: TileResumeFlights
+  nextIsolatedFlight: () => number
+}) {
+  const requestResume = () => {
+    target.assertCurrent()
+    return requestForSessionProfile<SessionResumeResult>(owner, requestGateway, 'session.resume', {
+      session_id: storedSessionId,
+      cols: 96,
+      omit_messages: !authoritativeSnapshot,
+      ...(owner ? { profile: typeof owner === 'string' ? owner : owner.profile } : {})
+    })
+  }
+  const flight = resumeFlights.get(storedSessionId)
+  // The shared flight predates owner/profile collisions and tile lifetimes.
+  // A fresh tile must never join a flight we already know is foreign/stale.
+  const ownerKey = JSON.stringify(owner ?? null)
+  const flightKey = flight && (!flight.isCurrent() || flight.ownerKey !== ownerKey)
+    ? `tile:${nextIsolatedFlight()}:${storedSessionId}` : (flight?.key ?? storedSessionId)
+  const currentFlight = { isCurrent: target.isCurrent, key: flightKey, ownerKey }
+  resumeFlights.set(storedSessionId, currentFlight)
+  try {
+    return await singleFlightSessionResume(flightKey, requestResume, {
+      requiresMessages: authoritativeSnapshot, scope: profileScopeForSessionOwner(owner)
+    })
+  } finally {
+    if (resumeFlights.get(storedSessionId) === currentFlight) {
+      resumeFlights.delete(storedSessionId)
+    }
+  }
+}
+
+function assertUnoccupiedTileRuntime(
+  runtimeId: string, storedSessionId: string, exactOwner: ExactTileOwner | undefined,
+  states: ReadonlyMap<string, ClientSessionState>
+) {
+  const occupyingState = states.get(runtimeId)
+  const occupyingOwner = occupyingState?.owner ?? runtimeSessionOwner(runtimeId)
+  if (exactOwner && occupyingOwner && !sessionOwnerMatchesRoute(occupyingOwner, exactOwner) &&
+      ($activeSessionId.get() === runtimeId || $sessionTiles.get().some(tile => tile.runtimeId === runtimeId))) {
+    throw new SessionOwnerResolutionError(storedSessionId, 'session.resume')
+  }
+}
+
+function matchingResumeBaseline(
+  runtimeBaseline: ClientSessionState | undefined, runtimeId: string, storedSessionId: string,
+  exactOwner: ExactTileOwner | undefined
+) {
+  const runtimeOwner = runtimeBaseline?.owner ?? runtimeSessionOwner(runtimeId)
+  return runtimeBaseline?.storedSessionId === storedSessionId &&
+    (!exactOwner || sessionOwnerMatchesRoute(runtimeOwner, exactOwner)) ? runtimeBaseline : undefined
+}
+
+async function refreshWarmTile({
+  prefetchPromise, cached, storedSessionId, restScope, target, sessionStateByRuntimeIdRef,
+  existing, updateSessionState
+}: {
+  prefetchPromise: Promise<SessionMessagesResponse | null>
+  cached: ClientSessionState
+  storedSessionId: string
+  restScope: ReturnType<typeof tileRestScope>
+  target: ResumeTarget
+  sessionStateByRuntimeIdRef: SessionStateCache['sessionStateByRuntimeIdRef']
+  existing: string
+  updateSessionState: SessionStateCache['updateSessionState']
+}) {
+  const prefetch = await prefetchPromise
+
+  // A long turn can push every rendered row off the newest page; read
+  // older pages until they overlap so the graft keeps earlier history.
+  const prefetched = await extendRefreshPageToOverlap(
+    toChatMessages(prefetch?.messages ?? []),
+    cached.messages,
+    olderPageReader(storedSessionId, restScope, prefetch)
+  )
+
+  target.assertCurrent()
+  // The overlap reads await; drop the page if the tile was rebound.
+  if (sessionStateByRuntimeIdRef.current.get(existing)?.storedSessionId !== storedSessionId) {
+    return
+  }
+
+  // Deltas and completion may land while REST is in flight.
+  updateSessionState(
+    existing,
+    state => {
+      const merged = mergeTileTranscript(state.messages, prefetched, state.streamId ?? cached.streamId)
+
+      return chatMessageArraysEquivalent(state.messages, merged) ? state : { ...state, messages: merged }
+    },
+    storedSessionId
+  )
+}
 
 /** Runtime a stored session is bound to: the primary reverse lookup, else a retained tile. */
 function boundTileRuntimeId(
@@ -341,6 +461,9 @@ export function useSessionTileDelegate({
     // (sleep/wake, backend restart). The cache maps stored -> runtime, so walk
     // it backwards to find the durable id this runtime belongs to.
     const storedSessionIdForRuntime = (runtimeId: string): null | string => {
+      const tile = $sessionTiles.get().find(candidate => candidate.runtimeId === runtimeId)
+      if (tile?.ownerRoute) {return tile.storedSessionId}
+
       const cached = sessionStateByRuntimeIdRef.current.get(runtimeId)?.storedSessionId
 
       if (cached) {
@@ -370,13 +493,29 @@ export function useSessionTileDelegate({
     // row's owner (exact when connection-tagged, else the hint / profile) →
     // the async cross-profile probe (exact when the resolved row is tagged).
     const ownerForStoredSession = async (storedSessionId: string): Promise<SessionOwnerScope> => {
-      const owner =
-        sessionTileOwnerRoute(storedSessionId) ??
-        knownSessionOwner(ownerLookupSessionRows(), storedSessionId) ??
-        (await resolveSessionOwner(storedSessionId))
-
+      const tileOwner = sessionTileOwnerRoute(storedSessionId)
+      const rows = ownerLookupSessionRows()
+      let owner: SessionOwnerScope = tileOwner ?? knownSessionOwner(rows, storedSessionId)
+      if (!tileOwner && isSessionOwnerRoute(owner)) {
+        const expected = owner
+        if (rows.some(row => {
+          const rowOwner = sessionOwnerRouteFromRow(row)
+          return rowOwner && sessionMatchesStoredId(row, storedSessionId) && !sessionOwnerMatchesRoute(rowOwner, expected)
+        })) {throw new SessionOwnerResolutionError(storedSessionId, 'session')}
+      }
+      if (!isSessionOwnerRoute(owner) && hasRegistryTopology() &&
+          (!owner || ($connectionsRegistry.get()?.connections.length ?? 2) > 1)) {
+        // An unscoped by-id lookup cannot establish which machine owned a tile.
+        throw new SessionOwnerResolutionError(storedSessionId, 'session')
+      }
+      owner ??= await resolveSessionOwner(storedSessionId)
+      if (isSessionOwnerRoute(owner)) {assertTileOwnerRouteAvailable(storedSessionId, owner)}
+      assertSessionOwnerResolved(owner, { method: 'session', sessionId: storedSessionId })
       return owner
     }
+
+    const resumeFlights: TileResumeFlights = new Map()
+    let isolatedFlight = 0
 
     const requestForStoredSession = async <T>(
       storedSessionId: string,
@@ -384,9 +523,19 @@ export function useSessionTileDelegate({
       params: Record<string, unknown>,
       timeoutMs?: number
     ): Promise<T> => {
-      const owner = await ownerForStoredSession(storedSessionId)
-
-      return requestForSessionProfile<T>(owner, requestGateway, method, params, timeoutMs)
+      const target = captureTileResumeTarget(storedSessionId)
+      try {
+        const owner = await ownerForStoredSession(storedSessionId)
+        target.assertCurrent()
+        const runtimeOwner = typeof params.session_id === 'string' ? runtimeSessionOwner(params.session_id) : undefined
+        if (method !== 'session.resume' && isSessionOwnerRoute(runtimeOwner) && isSessionOwnerRoute(owner) &&
+            !sessionOwnerMatchesRoute(runtimeOwner, owner)) {
+          throw new SessionOwnerResolutionError(storedSessionId, method)
+        }
+        return await requestForSessionProfile<T>(owner, requestGateway, method, params, timeoutMs)
+      } finally {
+        target.stop()
+      }
     }
 
     setSessionTileDelegate(trackDesktopChats({
@@ -541,209 +690,169 @@ export function useSessionTileDelegate({
         )
       },
       resumeTile: async (storedSessionId, options) => {
-        // A retained tile can still own its runtime after the primary view drops
-        // its reverse lookup. Reconnect invalidates both bindings.
-        const existing = boundTileRuntimeId(runtimeIdByStoredSessionIdRef, storedSessionId)
+        const target = captureTileResumeTarget(storedSessionId)
+        try {
+          // A retained tile can still own its runtime after the primary view drops
+          // its reverse lookup. Reconnect invalidates both bindings.
+          const existing = boundTileRuntimeId(runtimeIdByStoredSessionIdRef, storedSessionId)
 
-        const cached = existing ? sessionStateByRuntimeIdRef.current.get(existing) : undefined
-        const resumeRequestBaselineMessages = cached?.messages ?? []
-        const refreshTranscript = options?.refreshTranscript === true
-        const authoritativeSnapshot = options?.authoritativeSnapshot === true
+          const owner = await ownerForStoredSession(storedSessionId)
+          target.assertCurrent()
+          const exactOwner = isSessionOwnerRoute(owner) ? owner : undefined
+          if (exactOwner) {target.watchOwnerSocket(exactOwner)}
+          const cached = eligibleTileCache(storedSessionId, existing, exactOwner, sessionStateByRuntimeIdRef.current)
+          const resumeRequestBaselineMessages = cached?.messages ?? []
+          const refreshTranscript = options?.refreshTranscript === true
+          const authoritativeSnapshot = options?.authoritativeSnapshot === true
 
-        // Warm path: reuse a live binding — but only when it still carries a
-        // transcript (or is mid-turn, where messages legitimately stream in).
-        // A binding whose cached state has no messages is either a released
-        // transcript or a stale pre-reconnect survivor; reusing it painted the
-        // post-sleep/wake tile permanently empty. Fall through to a real
-        // resume instead — it's idempotent for a genuinely live session.
-        //
-        // Explicit reopen (`refreshTranscript`) must still REST-merge: the
-        // warm snapshot is whatever the tile last painted, and cron bot-chat
-        // deliveries that landed while the panel's WS was down never arrive
-        // as realtime events (#96183).
-        if (existing && isWarmTileState(cached, storedSessionId) && !refreshTranscript && !authoritativeSnapshot) {
-          publishSessionState(existing, cached)
+          // Warm path: reuse a live binding — but only when it still carries a
+          // transcript (or is mid-turn, where messages legitimately stream in).
+          // A binding whose cached state has no messages is either a released
+          // transcript or a stale pre-reconnect survivor; reusing it painted the
+          // post-sleep/wake tile permanently empty. Fall through to a real
+          // resume instead — it's idempotent for a genuinely live session.
+          //
+          // Explicit reopen (`refreshTranscript`) must still REST-merge: the
+          // warm snapshot is whatever the tile last painted, and cron bot-chat
+          // deliveries that landed while the panel's WS was down never arrive
+          // as realtime events (#96183).
+          if (existing && isWarmTileState(cached, storedSessionId) && !refreshTranscript && !authoritativeSnapshot) {
+            publishSessionState(existing, cached)
 
-          return existing
-        }
-
-        // Resolve the owning profile before binding a runtime. A tile can open a
-        // session from any profile, not just the active one; resuming (or
-        // reading messages) without a profile lets the gateway fall back to the
-        // launch-profile DB and fork the conversation into the wrong profile —
-        // the same cross-profile bleed the recovery resumes had (#67603).
-        const owner = await ownerForStoredSession(storedSessionId)
-
-        const restScope = tileRestScope(owner)
-
-        const prefetchPromise = authoritativeSnapshot
-          ? Promise.resolve(null)
-          : getLatestSessionMessages(storedSessionId, restScope).catch(() => null)
-
-        if (!authoritativeSnapshot && existing && isWarmTileState(cached, storedSessionId)) {
-          const prefetch = await prefetchPromise
-
-          // A long turn can push every rendered row off the newest page; read
-          // older pages until they overlap so the graft keeps earlier history.
-          const prefetched = await extendRefreshPageToOverlap(
-            toChatMessages(prefetch?.messages ?? []),
-            cached.messages,
-            olderPageReader(storedSessionId, restScope, prefetch)
-          )
-
-          // The overlap reads await; drop the page if the tile was rebound.
-          if (sessionStateByRuntimeIdRef.current.get(existing)?.storedSessionId !== storedSessionId) {
             return existing
           }
 
-          // Deltas and completion may land while REST is in flight.
-          updateSessionState(
-            existing,
-            state => {
-              const merged = mergeTileTranscript(state.messages, prefetched, state.streamId ?? cached.streamId)
+          // Resolve the owning profile before binding a runtime. A tile can open a
+          // session from any profile, not just the active one; resuming (or
+          // reading messages) without a profile lets the gateway fall back to the
+          // launch-profile DB and fork the conversation into the wrong profile —
+          // the same cross-profile bleed the recovery resumes had (#67603).
+          const restScope = tileRestScope(owner)
 
-              return chatMessageArraysEquivalent(state.messages, merged) ? state : { ...state, messages: merged }
+          const prefetchPromise = authoritativeSnapshot
+            ? Promise.resolve(null)
+            : getLatestSessionMessages(storedSessionId, restScope).catch(() => null)
+
+          if (!authoritativeSnapshot && existing && isWarmTileState(cached, storedSessionId)) {
+            await refreshWarmTile({
+              prefetchPromise, cached, storedSessionId, restScope, target, sessionStateByRuntimeIdRef,
+              existing, updateSessionState
+            })
+            return existing
+          }
+
+          const statesAtResumeStart = new Map(sessionStateByRuntimeIdRef.current)
+          const resumed = await resumeOnOwner({
+            owner, storedSessionId, authoritativeSnapshot, target, requestGateway, resumeFlights,
+            nextIsolatedFlight: () => ++isolatedFlight
+          })
+          target.assertCurrent()
+          const prefetch = await prefetchPromise
+          target.assertCurrent()
+          const runtimeId = resumed?.session_id
+
+          if (!runtimeId) {
+            throw new Error('resume returned no session id')
+          }
+
+          const baseline = cached ?? matchingResumeBaseline(statesAtResumeStart.get(runtimeId), runtimeId, storedSessionId, exactOwner)
+          const refreshedTranscript = await refreshedTileTranscript(
+            resumed,
+            prefetch,
+            baseline,
+            resumeRequestBaselineMessages,
+            storedSessionId,
+            restScope
+          )
+
+          target.assertCurrent()
+          const currentBinding = boundTileRuntimeId(runtimeIdByStoredSessionIdRef, storedSessionId)
+
+          // Another resume/rebind won while this request was in flight. Do not
+          // publish the older response into the runtime the tile now owns.
+          if (currentBinding && currentBinding !== existing && currentBinding !== runtimeId) {
+            return currentBinding
+          }
+
+          assertUnoccupiedTileRuntime(runtimeId, storedSessionId, exactOwner, sessionStateByRuntimeIdRef.current)
+          const info = resumed?.info
+
+          clearStoredTranscriptReadOnly(storedSessionId)
+          updateSessionState(
+            runtimeId,
+            currentState => {
+              const previousOwner = currentState.owner ?? runtimeSessionOwner(runtimeId)
+              const state = exactOwner && previousOwner && !sessionOwnerMatchesRoute(previousOwner, exactOwner)
+                ? createClientSessionState(storedSessionId) : currentState
+              const baselineState = baseline
+              const baselineMessages = baselineState?.messages ?? resumeRequestBaselineMessages
+              const previousMessages = state.messages.length > 0 ? state.messages : baselineMessages
+              const busyChangedWhileResuming = busyChangedDuringResume(state, baselineState)
+              const running = resolveResumedBusy(resumed.running ?? info?.running, busyChangedWhileResuming)
+              const messages = resolveResumedTileMessages({
+                authoritativeSnapshot,
+                baselineMessages,
+                cachedStreamId: baselineState?.streamId,
+                prefetchedMessages: refreshedTranscript ?? toChatMessages(resumed.messages ?? []),
+                previousMessages,
+                resumedMessages: toChatMessages(resumed.messages ?? []),
+                resumeRequestBaselineMessages,
+                running,
+                stateStreamId: state.streamId
+              })
+              const resumedTurnStartedAt =
+                typeof resumed.turn_started_at === 'number' && resumed.turn_started_at > 0
+                  ? resumed.turn_started_at * 1000
+                  : null
+
+              return {
+                // The deferred build reports the session's own effort later (#79807).
+                ...markReasoningEffortPending(state),
+                ...tileResumeRuntimeFields(info, state, runtimeId, owner),
+                awaitingResponse: running && !resumed.inflight?.assistant,
+                busy: running,
+                turnLive: running,
+                turnStartedAt: running ? (resumedTurnStartedAt ?? state.turnStartedAt ?? Date.now()) : null,
+                ...(running ? {} : { streamId: null }),
+                messages: running ? rearmRunningToolTail(messages) : messages
+              }
             },
             storedSessionId
           )
 
-          return existing
+          return runtimeId
+        } finally {
+          target.stop()
         }
-
-        const statesAtResumeStart = new Map(sessionStateByRuntimeIdRef.current)
-
-        // #94724 no-owner recovery: dispatching the resume through the same
-        // fail-closed gate as the window's RPC dispatcher keeps an unknown
-        // owner off the ambient socket, and the wrapper opens the stored
-        // transcript read-only instead of dead-ending the tile — the id-only
-        // REST read routes no live session at all.
-        const outcome = await resumeWithStoredTranscriptFallback(
-          storedSessionId,
-          () => {
-            assertSessionOwnerResolved(owner, { method: 'session.resume', sessionId: storedSessionId })
-
-            return singleFlightSessionResume(
-              storedSessionId,
-              () =>
-                requestForSessionProfile<SessionResumeResult>(owner, requestGateway, 'session.resume', {
-                  session_id: storedSessionId,
-                  cols: 96,
-                  omit_messages: !authoritativeSnapshot,
-                  ...(owner ? { profile: typeof owner === 'string' ? owner : owner.profile } : {})
-                }),
-              { requiresMessages: authoritativeSnapshot, scope: owner }
-            )
-          },
-          async () => {
-            const stored =
-              (await prefetchPromise) ??
-              (await getLatestSessionMessages(storedSessionId, restScope).catch(() => null)) ??
-              (await fetchStoredTranscriptAcrossBackends(storedSessionId))
-
-            if (!stored) {
-              throw new Error('stored transcript unavailable on every reachable backend')
-            }
-
-            return stored
-          }
-        )
-
-        const prefetch = await prefetchPromise
-
-        if (outcome.mode === 'read-only') {
-          const readOnlyId = readOnlyRuntimeIdFor(storedSessionId)
-
-          updateSessionState(
-            readOnlyId,
-            state => ({
-              ...state,
-              busy: false,
-              awaitingResponse: false,
-              messages: state.messages.length > 0 ? state.messages : toChatMessages(outcome.transcript?.messages ?? [])
-            }),
-            storedSessionId
-          )
-
-          notify({
-            kind: 'info',
-            title: translateNow('desktop.readOnlyTranscriptTitle'),
-            message: translateNow('desktop.readOnlyTranscriptBody')
-          })
-
-          return readOnlyId
-        }
-
-        const resumed = outcome.resumed
-
-        const runtimeId = resumed?.session_id
-
-        if (!runtimeId) {
-          throw new Error('resume returned no session id')
-        }
-
-        const refreshedTranscript = await refreshedTileTranscript(
-          resumed,
-          prefetch,
-          cached ?? statesAtResumeStart.get(runtimeId),
-          resumeRequestBaselineMessages,
-          storedSessionId,
-          restScope
-        )
-
-        const currentBinding = boundTileRuntimeId(runtimeIdByStoredSessionIdRef, storedSessionId)
-
-        // Another resume/rebind won while this request was in flight. Do not
-        // publish the older response into the runtime the tile now owns.
-        if (currentBinding && currentBinding !== existing && currentBinding !== runtimeId) {
-          return currentBinding
-        }
-
-        const info = resumed?.info
-
-        updateSessionState(
-          runtimeId,
-          state => {
-            const baselineState = cached ?? statesAtResumeStart.get(runtimeId)
-            const baselineMessages = baselineState?.messages ?? resumeRequestBaselineMessages
-            const previousMessages = state.messages.length > 0 ? state.messages : baselineMessages
-            const busyChangedWhileResuming = busyChangedDuringResume(state, baselineState)
-            const running = resolveResumedBusy(resumed.running ?? info?.running, busyChangedWhileResuming)
-            const messages = resolveResumedTileMessages({
-              authoritativeSnapshot,
-              baselineMessages,
-              cachedStreamId: baselineState?.streamId,
-              prefetchedMessages: refreshedTranscript ?? toChatMessages(resumed.messages ?? []),
-              previousMessages,
-              resumedMessages: toChatMessages(resumed.messages ?? []),
-              resumeRequestBaselineMessages,
-              running,
-              stateStreamId: state.streamId
-            })
-            const resumedTurnStartedAt =
-              typeof resumed.turn_started_at === 'number' && resumed.turn_started_at > 0
-                ? resumed.turn_started_at * 1000
-                : null
-
-            return {
-              // The deferred build reports the session's own effort later (#79807).
-              ...markReasoningEffortPending(state),
-              ...tileResumeRuntimeFields(info, state, runtimeId, owner),
-              awaitingResponse: running && !resumed.inflight?.assistant,
-              busy: running,
-              turnLive: running,
-              turnStartedAt: running ? (resumedTurnStartedAt ?? state.turnStartedAt ?? Date.now()) : null,
-              ...(running ? {} : { streamId: null }),
-              messages: running ? rearmRunningToolTail(messages) : messages
-            }
-          },
-          storedSessionId
-        )
-
-        return runtimeId
       },
       submitToSession: async (runtimeId, text) => {
         const storedSessionId = storedSessionIdForRuntime(runtimeId)
 
+        const explicitOwner = storedSessionId ? sessionTileOwnerRoute(storedSessionId) : undefined
+        if (storedSessionId && explicitOwner) {
+          const target = captureTileResumeTarget(storedSessionId)
+          try {
+            if (!isReadOnlyRuntimeId(runtimeId)) {
+              await refreshCronRunWriteGate(storedSessionId, id => {
+                assertTileOwnerRouteAvailable(storedSessionId, explicitOwner)
+                return getSession(id, profileScopeForSessionOwner(explicitOwner))
+              })
+            }
+            target.assertCurrent()
+            if (isReadOnlyRuntimeId(runtimeId) || isStoredTranscriptReadOnly(storedSessionId)) {
+              notify({ kind: 'info', message: translateNow('desktop.readOnlyTranscriptSendBlocked') })
+              return { runtimeSessionId: runtimeId, storedSessionId: null }
+            }
+            // Reconnect cannot prove prompt admission. Do not replay a write or
+            // borrow a recovered runtime from the shared, bare-id cache.
+            await requestForStoredSession(storedSessionId, 'prompt.submit', { session_id: runtimeId, text },
+              PROMPT_SUBMIT_REQUEST_TIMEOUT_MS)
+            noteSentMessage($sessionTiles.get().find(tile => tile.runtimeId === runtimeId)?.workspaceMode ?? 'sessions')
+            return { runtimeSessionId: runtimeId, storedSessionId }
+          } finally {
+            target.stop()
+          }
+        }
         // A cron run's write gate is re-evaluated against its authoritative
         // row before the send (#88443) — the same gate as the primary chat's
         // `submit`, so a verdict never latches and a restored tile is gated.

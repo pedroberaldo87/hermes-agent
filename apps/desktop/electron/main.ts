@@ -78,7 +78,7 @@ import {
 } from './backend-claim'
 import { createBackendConnectionState } from './backend-connection-state'
 import { assertDescriptorStillOwned, forgetFailedDescriptor, forgetStaleConnectionDescriptor, sameGatewayDescriptor } from './backend-descriptor-cache'
-import { BackendDialClaims } from './backend-dial-claim'
+import { BackendDialClaims, dialClaimScopeKey } from './backend-dial-claim'
 import { buildDesktopBackendEnv, POSIX_SANE_PATH_ENTRIES, profileBackendParentEnv } from './backend-env'
 import { isNousCloudAgentUrl, isReauthRequiredError, waitForHermesReady } from './backend-health'
 import { createBackendJsonFetcher } from './backend-json-fetch'
@@ -504,10 +504,10 @@ import {
   assembleSidebarSessionSlices,
   buildSidebarSessionSliceParams,
   composeUnifiedSessionResponse,
+  coversPinnedRegistrySessionSource,
   fetchPrimaryProfileSessions,
   fetchRemoteProfileSessions,
   findRemoteOwnerProfileForSession,
-  hasPinnedRegistrySessionSource,
   isAllProfilesSessionListRequest,
   isNotFoundApiError,
   isRemoteSessionRequestPath,
@@ -1843,7 +1843,7 @@ function registerMediaProtocol(): void {
     // reconnect dial for the same (connectionId, profile) scope; coalescing
     // here avoids bootstrapping a second SSH tunnel / remote dashboard.
     resolveRemoteConnection: ({ connectionId, profile }) =>
-      backendDialClaims.run(backendScopeKey(connectionId, profile), () =>
+      backendDialClaims.run(dialClaimScopeKey(connectionId, profile), () =>
         connectionId ? ensureRegistryBackend(connectionId, profile) : ensureBackend(profile)
       )
   })
@@ -8623,7 +8623,7 @@ async function ensureTerminalBackend(webContentsId: number) {
   // reconnect dial for the same (connectionId, profile) scope; coalescing
   // here avoids bootstrapping a second SSH tunnel / remote dashboard.
   if (windowRoute?.registryScoped && windowRoute.connectionId) {
-    return backendDialClaims.run(backendScopeKey(windowRoute.connectionId, windowRoute.profile), () =>
+    return backendDialClaims.run(dialClaimScopeKey(windowRoute.connectionId, windowRoute.profile), () =>
       ensureRegistryBackend(windowRoute.connectionId, windowRoute.profile)
     )
   }
@@ -13151,7 +13151,7 @@ async function connectDesktopProfileRoute(route: DesktopProfileRoute, sender?: E
   // both land here. The claim key mirrors ensureBackend()'s own profile
   // normalization so every spelling of the primary coalesces onto one dial.
   const inheritsPrimary = !route.connectionId && inherits
-  const scopeKey = primaryDialClaimKey(backendScopeKey(route.connectionId, route.profile), inheritsPrimary)
+  const scopeKey = primaryDialClaimKey(dialClaimScopeKey(route.connectionId, route.profile), inheritsPrimary)
 
   const connection = await backendDialClaims.run(scopeKey, () =>
     route.connectionId
@@ -14041,7 +14041,7 @@ async function enumerateRegistryAgentSources(registry = readDesktopConnectionsRe
             // bootstrapping a second SSH tunnel / remote dashboard.
             const descriptor: any = await withRosterEnumerationDeadline(
               Promise.resolve(
-                backendDialClaims.run(backendScopeKey(connection.id, null), () =>
+                backendDialClaims.run(dialClaimScopeKey(connection.id, null), () =>
                   launchedProfiles.rosterBackend(connection.kind, () => ensureRegistryBackend(connection.id, null))
                 )
               ),
@@ -14250,7 +14250,7 @@ ipcMain.handle('hermes:connections:update-all', async (_event, payload) => {
 
         // Claim-guarded (#90812): coalesce with a concurrent renderer dial
         // for the same connection instead of bootstrapping a second backend.
-        const descriptor: any = await backendDialClaims.run(backendScopeKey(connection.id, null), () =>
+        const descriptor: any = await backendDialClaims.run(dialClaimScopeKey(connection.id, null), () =>
           ensureRegistryBackend(connection.id, null)
         )
 
@@ -14683,7 +14683,8 @@ async function interceptSessionRequestForRemote(request, registryConnectionId = 
 
   const { pathname, searchParams } = parsed
 
-  if (method === 'GET' && pathname === '/api/profiles/sessions') {
+  const isList = pathname === '/api/profiles/sessions'
+  if (method === 'GET' && (isList || pathname === '/api/profiles/sessions/sidebar')) {
     const remoteProfiles = configuredRemoteProfileNames()
 
     const registrySources = await pooledRegistrySessionSources(
@@ -14694,48 +14695,20 @@ async function interceptSessionRequestForRemote(request, registryConnectionId = 
       return undefined // no remote profiles and no connected registry gateways → local fast path
     }
 
-    if (
-      !hasPinnedRegistrySessionSource(registryConnectionId, request?.profile, registrySources, !globalRemoteActive())
-    ) {
-      // Do not manufacture a partial all-gateways response while the selected
-      // registry backend is still dialing or has just gone idle. The caller
-      // falls back to the direct pinned route, which is slower but complete
-      // for the gateway the renderer actually selected.
+    if (!await coversPinnedRegistrySessionSource(registryConnectionId, request.profile, registrySources,
+      !globalRemoteActive(), globalRemoteSessions.aggregateBackend)) {
       return undefined
     }
 
-    const requested = (searchParams.get('profile') || 'all').trim() || 'all'
-
-    if (requested !== 'all') {
-      return profileHasRemoteOverride(requested) ? remoteSessionList(requested, searchParams) : undefined
+    if (isList) {
+      const requested = (searchParams.get('profile') || 'all').trim() || 'all'
+      if (requested !== 'all') {
+        return profileHasRemoteOverride(requested) ? remoteSessionList(requested, searchParams) : undefined
+      }
+      return mergeRemoteProfileSessions(searchParams, remoteProfiles, registrySources, registryConnectionId)
     }
 
-    return mergeRemoteProfileSessions(searchParams, remoteProfiles, registrySources, registryConnectionId)
-  }
-
-  // Batched sidebar slices. With no remote profiles the local batched endpoint
-  // (one DB open per profile) serves it directly — take the fast path. When
-  // remotes exist, fan the three slices back out to the per-slice
-  // /api/profiles/sessions path (which already merges remote rows correctly) and
-  // reassemble; local profiles fall back to three primary reads there, but
-  // remote correctness is preserved.
-  if (method === 'GET' && pathname === '/api/profiles/sessions/sidebar') {
-    const remoteProfiles = configuredRemoteProfileNames()
-
-    const registrySources = await pooledRegistrySessionSources(
-      shouldIncludeLocalRegistrySessionSource(registryConnectionId, !globalRemoteActive())
-    )
-
-    if (remoteProfiles.length === 0 && registrySources.length === 0) {
-      return undefined // local fast path → batched endpoint's single DB open
-    }
-
-    if (
-      !hasPinnedRegistrySessionSource(registryConnectionId, request?.profile, registrySources, !globalRemoteActive())
-    ) {
-      return undefined
-    }
-
+    // Merge each sidebar slice against the same source set and reassemble.
     const { recents: recentsSp, cron: cronSp, messaging: messagingSp } = buildSidebarSessionSliceParams(searchParams)
 
     const [recents, cron, messaging] = await Promise.all([
@@ -14915,7 +14888,7 @@ async function mergeRemoteProfileSessions(searchParams, remoteProfiles, registry
 
   // The gateway the primary aggregate read. A URL/cloud registry primary is served by the primary backend
   // (reuseMatchingPrimaryRemoteBackend), never as a pooled registry source: answered here unless the read failed.
-  const primaryOwner = pinned ? await tagPrimaryAggregateRows(base, globalRemoteSessions.aggregateBackend, pinned) : null
+  const primaryOwner = await tagPrimaryAggregateRows(base, globalRemoteSessions.aggregateBackend, pinned)
 
   // Over-fetch each remote from offset 0 (limit+offset rows) so the merged window
   // is correct for this page — mirrors the primary's per-profile over-fetch.
@@ -14959,7 +14932,11 @@ async function mergeRemoteProfileSessions(searchParams, remoteProfiles, registry
   if (registrySources.length) {
     const getRegistryJson = (descriptor, path) => fetchJsonForBackend(descriptor, path, { timeoutMs: 10_000 })
     // RT-42: count each backend (install_id) once; remote-override profiles are another backend.
-    const identity = { primaryBackendId: await primaryBackendInstallId(), unknownPrimaryProfiles: remoteProfiles }
+    const identity = {
+      primaryBackendId: await primaryBackendInstallId(),
+      primaryConnectionId: primaryOwner,
+      unknownPrimaryProfiles: remoteProfiles
+    }
     total += await mergeRegistrySessionRows(registrySources, remoteParams, getRegistryJson, merged, profileTotals, identity, answered)
   }
 
@@ -15050,7 +15027,7 @@ async function dispatchRegistryApiRequest(
     savedRow: () => readDesktopConnectionsRegistry().connections.find(c => c.id === registryConnectionId),
     ensure: () => request?.passive
       ? ensureRegistryBackend(registryConnectionId, routeProfile, '', { authHost, passive: true })
-      : backendDialClaims.run(`${backendScopeKey(registryConnectionId, routeProfile)}${authHost ? '#auth-host' : ''}`, () => ensureRegistryBackend(registryConnectionId, routeProfile, '', { authHost })),
+      : backendDialClaims.run(`${dialClaimScopeKey(registryConnectionId, routeProfile)}${authHost ? '#auth-host' : ''}`, () => ensureRegistryBackend(registryConnectionId, routeProfile, '', { authHost })),
     fetch: (current, currentPath) => fetchJsonForBackend(current, currentPath, { method: request?.method, body: request?.body,
       upload: request?.upload, timeoutMs: resolveTimeoutMs(request?.timeoutMs, DEFAULT_FETCH_TIMEOUT_MS) }),
     forget: failed => forgetRegistryLocalGatewayDescriptor(registryConnectionId, routeProfile, failed),
@@ -15188,6 +15165,16 @@ async function forwardHermesApiRequest(request, registryConnectionId) {
 
     connection = sent.connection
     response = sent.response
+    // No pooled sources yet: this fast path skipped mergeRemoteProfileSessions.
+    // Use the descriptor that served the read, not the active window or a saved preference.
+    if (connection.mode === 'remote' && isAllProfilesSessionListRequest(request.method, request.path)) {
+      const registry = readDesktopConnectionsRegistry()
+      const owner = resolvedConnectionId(registry, connection)
+      if (owner) {
+        tagRegistrySessionResponse(request.path, response, owner)
+        withUncoveredConnections(request, response, registry.connections, owner)
+      }
+    }
   } catch (error) {
     // A failed rename PATCH must not strand the app on the temporary primary:
     // restore the original active profile and restart its backend.
@@ -16163,7 +16150,7 @@ const terminalIpc = registerTerminalIpc({
   getSshConnectionState: scope => sshConnections.get(scope),
   gatewayTarget: owner => terminalGatewayTarget(owner, readDesktopConnectionsRegistry(), sshConnections),
   ensureGatewayBackend: owner =>
-    backendDialClaims.run(backendScopeKey(owner.connectionId, owner.profile), () =>
+    backendDialClaims.run(dialClaimScopeKey(owner.connectionId, owner.profile), () =>
       ensureRegistryBackend(owner.connectionId, owner.profile)
     )
 })

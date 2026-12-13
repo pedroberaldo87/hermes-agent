@@ -74,10 +74,12 @@ import {
 } from './bot-mode-fetch-scope'
 import {
   carriedRowsFromPrevious,
+  clearUnlistedPins,
   dropRemovalRaced,
   dropTombstoned,
   ownerScopedProfileErrors,
   reconcileCoveredSlicePage,
+  reconcilePinCoverage,
   recordListSliceRefreshCommit
 } from './session-list-refresh-coverage'
 
@@ -138,7 +140,7 @@ function publishMessagingRefresh(
 // for a chat the user has already navigated away from). `listProfile` is the
 // profile the page lists ('all' = the unified view). Pass `scope` to only
 // keep the active row when it belongs to the profile being paged.
-function sessionsToKeep(listProfile: string, scope?: string): Set<string> {
+function sessionsToKeep(listProfile: string, scope?: string, includePinHints = true): Set<string> {
   // A gateway PICK is a live activation: the outgoing backend keeps its socket
   // and its turns stay busy in the mirror (the fleet rail reports them there).
   // A scoped page belongs to the backend it was fetched from, so a row that is
@@ -154,7 +156,7 @@ function sessionsToKeep(listProfile: string, scope?: string): Set<string> {
 
   const keep = new Set<string>([
     ...$workingSessionIds.get().filter(local),
-    ...$pinnedSessionIds.get(),
+    ...(includePinHints ? $pinnedSessionIds.get() : []),
     ...getRecentlySettledSessionIds().filter(local)
   ])
 
@@ -406,6 +408,7 @@ export function useSessionListActions({ profileScope }: UseSessionListActionsArg
             incoming: page,
             previous: previousMessaging,
             slice: 'messaging',
+            startedAt: fetchStartedAt,
             uncoveredConnections: result.uncovered_connections
           })
         ),
@@ -475,8 +478,10 @@ export function useSessionListActions({ profileScope }: UseSessionListActionsArg
       let listServer: MessagingListServer | null = null
 
       let fetchConn: null | string = null
+      let fetchStartedAt = 0
 
       const fetchPage = () => {
+        fetchStartedAt = nextDeltaFenceTick()
         fetchConn = getApiRequestConnection()
         listServer = messagingListServerForFetch(sessionProfile, fetchConn)
 
@@ -523,6 +528,7 @@ export function useSessionListActions({ profileScope }: UseSessionListActionsArg
               errors: result.errors,
               incoming,
               previous: previousInPlatform,
+              startedAt: fetchStartedAt,
               uncoveredConnections: result.uncovered_connections
             }),
             sessionsToKeep(displayProfile)
@@ -696,6 +702,7 @@ export function useSessionListActions({ profileScope }: UseSessionListActionsArg
           )
           setSessionProfilesFailed(primaryRecentsErrors)
 
+          reconcilePinCoverage(sessionProfile, recents, recentsErrors, fetchStartedAt, fetchConn)
           // Drop rows the user just deleted/archived: a refresh can race an
           // in-flight mutation and the backend page still carries the doomed row.
           // Honoring the optimistic tombstone keeps the removal from flashing back
@@ -720,6 +727,7 @@ export function useSessionListActions({ profileScope }: UseSessionListActionsArg
                 previous,
                 previousOnScreen: prev,
                 slice: 'recents',
+                startedAt: fetchStartedAt,
                 uncoveredConnections: recents.uncovered_connections
               })
             )
@@ -728,7 +736,16 @@ export function useSessionListActions({ profileScope }: UseSessionListActionsArg
             // (a stale previous slice can still hold the doomed row through
             // the keep set once the tombstone prune has cleared membership).
             const merged = dropRemovalRaced(
-              mergeSessionPage(previous, incoming, sessionsToKeep(sessionProfile)),
+              clearUnlistedPins(
+                mergeSessionPage(
+                  previous,
+                  incoming,
+                  sessionsToKeep(sessionProfile, undefined, recents.uncovered_connections === undefined)
+                ),
+                incoming,
+                recents.uncovered_connections,
+                recentsErrors
+              ),
               removalSnapshot
             )
             carriedRecents = carriedRowsFromPrevious(previous, recents.sessions, merged)
@@ -801,6 +818,7 @@ export function useSessionListActions({ profileScope }: UseSessionListActionsArg
                   incoming: page,
                   previous: prev,
                   slice: 'cron',
+                  startedAt: fetchStartedAt,
                   uncoveredConnections: result.cron.uncovered_connections
                 })
               ),
@@ -837,6 +855,7 @@ export function useSessionListActions({ profileScope }: UseSessionListActionsArg
                 incoming: messagingPage,
                 previous: previousMessaging,
                 slice: 'messaging',
+                startedAt: fetchStartedAt,
                 uncoveredConnections: result.messaging.uncovered_connections
               })
             ),

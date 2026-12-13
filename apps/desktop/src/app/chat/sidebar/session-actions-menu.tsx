@@ -1058,13 +1058,13 @@ export function RenameSessionDialog({
         (profile ?? '').trim() || ownerLookupSessionRows().find(s => sessionMatchesStoredId(s, sessionId))?.profile || undefined
 
       const result = await renameSessionPreferringRpc(sessionId, next, targetProfile, ownerRoute)
-      const finalTitle = result.title || next || ''
+      const finalTitle = (result.title ?? next).trim() || null
       // One write, every list: patch the main store AND the project surfaces.
       // Bare-id patching only the recents slice left project-scoped rows
       // (overview previews, entered-project lanes) on the stale title until a
       // profile switch forced a refetch (#123337).
-      applySessionTitle(sessionId, finalTitle || null)
-      applyRenamedSessionTitle(sessionId, finalTitle || null)
+      applySessionTitle(sessionId, finalTitle, ownerRoute)
+      applyRenamedSessionTitle(sessionId, finalTitle, ownerRoute)
       notify({ durationMs: 2_000, kind: 'success', message: r.renamed })
       onOpenChange(false)
     } catch (err) {

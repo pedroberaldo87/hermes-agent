@@ -692,3 +692,11 @@ describe('sidebar snapshot write deduplication', () => {
     }
   })
 })
+
+it('decodes 1 and 0 as explicit pin states without filling in an absent flag', () => {
+  writeKey(localScope, JSON.stringify({ v: 1, savedAt: 0, rows: [
+    { ...row('yes'), pinned: 1 }, { ...row('no'), pinned: 0 }, { ...row('unknown'), pinned: undefined }
+  ] }))
+  expect(hydrateSidebarSnapshot(localScope)).toBe(3)
+  expect($sessions.get().map(chat => chat.pinned)).toEqual([true, false, undefined])
+})

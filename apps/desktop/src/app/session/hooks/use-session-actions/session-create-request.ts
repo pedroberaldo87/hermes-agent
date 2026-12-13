@@ -162,7 +162,8 @@ export async function desktopSessionCreateParams(
   capturedRoute = resolveNewChatOwnerRoute(),
   requestedProfile?: string,
   legacyProfileIntent = false,
-  includeComposerSelection = true
+  includeComposerSelection = true,
+  tile?: { cwdExplicit: boolean; retainedOwner: boolean }
 ): Promise<Record<string, unknown>> {
   // Treat Send as the linearization point for the user's sticky selection. The
   // profile handshake below can yield long enough for background config/model
@@ -190,7 +191,11 @@ export async function desktopSessionCreateParams(
     normalizeProfileKey($activeGatewayProfile.get())
 
   if (capturedRoute) {
-    await ensureGatewayAgent(capturedRoute.connectionId, profile)
+    // A targeted tab already has an exact transport and takes its own lease.
+    // Activating that owner here would replace the window's visible tab set.
+    if (!tile?.retainedOwner) {
+      await ensureGatewayAgent(capturedRoute.connectionId, profile)
+    }
   } else if (legacyProfileIntent) {
     await ensureGatewayProfile(profile, { forceLegacyRoute: true })
   } else {
@@ -203,7 +208,7 @@ export async function desktopSessionCreateParams(
     ...(cwd && { cwd }),
     // #52589: explicit provenance for the shipped cwd — an inherited app-global
     // workspace must not override the target profile's configured terminal.cwd.
-    ...(cwd && { cwd_explicit: $currentCwdExplicit.get() }),
+    ...(cwd && { cwd_explicit: tile?.cwdExplicit ?? $currentCwdExplicit.get() }),
     ...(profile ? { profile: capturedRoute?.targetProfile || profile } : {}),
     ...(includeComposerSelection
       ? {

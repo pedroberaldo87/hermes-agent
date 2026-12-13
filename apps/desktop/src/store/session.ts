@@ -27,8 +27,11 @@ import {
 } from '@/lib/storage'
 import type { SessionInfo, UsageStats } from '@/types/hermes'
 
+import { $connectionsRegistry } from './connection-registry-state'
+import { activePortalSearches } from './session-portal-search'
 import { $removedSessionIds, isSessionRemovalPending, tombstoneRowIds } from './session-removal'
 import type { SessionOwnerRoute, SessionOwnerScope } from './session-request-router'
+import { rekeyTabTitlesForProfile } from './session-tab-title-cache'
 import { clearUnreadOnOpen } from './session-unread-remote'
 
 type Updater<T> = T | ((current: T) => T)
@@ -180,6 +183,9 @@ export function migrateRememberedNavigationForProfile(oldProfile: string, newPro
 export function migrateSessionOwnerHintsForProfile(oldProfile: string, newProfile: string): void {
   const from = oldProfile.trim() || 'default'
   const to = newProfile.trim() || 'default'
+  if (from !== to) {
+    rekeyTabTitlesForProfile({ connectionId: 'local', profile: from }, to)
+  }
   let changed = false
 
   for (const [key, entry] of [...sessionOwnerHints]) {
@@ -945,43 +951,10 @@ export function touchSessionActivity(
   })
 }
 
-/** Patch a session's title across EVERY sidebar slice, matching the row by
- *  any id the conversation has answered to (`sessionMatchesStoredId`) — a
- *  compression tip, its root, and a middle segment all name the same chat.
- *  A rename writes one title; every surface that renders the row (recents,
- *  cron, messaging) must show it without waiting for a profile switch to
- *  force a refetch (#123337). Reference-stable per slice when nothing
- *  matched or the title is already current. */
-export function applySessionTitle(storedSessionId: string | null | undefined, title: string | null): void {
-  const id = storedSessionId?.trim()
-
-  if (!id) {
-    return
-  }
-
-  const next = title?.trim() || null
-
-  const patch = (rows: SessionInfo[]): SessionInfo[] => {
-    let changed = false
-
-    const mapped = rows.map(session => {
-      if (!sessionMatchesStoredId(session, id) || session.title === next) {
-        return session
-      }
-
-      changed = true
-
-      return { ...session, title: next }
-    })
-
-    return changed ? mapped : rows
-  }
-
-  setSessions(patch)
-  setCronSessions(patch)
-  setMessagingSessions(patch)
-  setUnlistedSessionOwnerRows(patch)
-}
+// The fresh-draft identity lives in store/composer.ts with the draft stash it
+// keys; re-exported here because session.ts is where new-chat lifecycles rotate
+// it (startFreshSessionDraft) and where most call sites already import from.
+export { $freshDraftKey, rotateFreshDraftKey } from './composer'
 
 export const $connection = atom<HermesConnection | null>(null)
 export const $gatewayState = atom<ConnectionState>('idle')
@@ -1133,6 +1106,23 @@ export function ownerLookupSessionRows(): SessionInfo[] {
   }
 
   return withUnlistedOwnerStubs([...$sessions.get(), ...cron, ...messaging], stubs)
+}
+
+export { beginPortalSearch } from './session-portal-search'
+
+export function portalOpenEvidence() {
+  const loaded = ownerLookupSessionRows()
+  const { revision, active } = activePortalSearches()
+  const hits = active.flatMap(search => search.rows)
+  const registered = $connectionsRegistry.get()?.connections
+  // Partial results can reveal a collision, never prove that an owner is unique.
+  // A missing roster entry sends no request, so Promise.allSettled alone isn't coverage.
+  return {
+    revision,
+    rows: hits.length ? [...loaded, ...hits] : loaded,
+    hits,
+    complete: active.every(({ answered }) => answered && registered?.every(entry => answered.has(entry.id)))
+  }
 }
 
 // Whether a profile's last session page was CAPPED by the request limit, keyed
@@ -1658,10 +1648,7 @@ export const markSessionRead = (storedSessionId: string | null | undefined) => {
 export const setMessages = (next: Updater<ChatMessage[]>) => updateAtom($messages, next)
 export const setFreshDraftReady = (next: Updater<boolean>) => updateAtom($freshDraftReady, next)
 
-// The fresh-draft identity lives in store/composer.ts with the draft stash it
-// keys; re-exported here because session.ts is where new-chat lifecycles rotate
-// it (startFreshSessionDraft) and where most call sites already import from.
-export { $freshDraftKey, rotateFreshDraftKey } from './composer'
+export { applySessionTitle, sessionTitleReceiptTarget, sessionTitleRowConnection, sessionTitleWasCleared } from './session-title-receipts'
 
 export const setResumeFailedSessionId = (next: Updater<string | null>) => updateAtom($resumeFailedSessionId, next)
 export const setResumeReattachSessionId = (next: Updater<string | null>) => updateAtom($resumeReattachSessionId, next)

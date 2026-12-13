@@ -69,6 +69,9 @@ interface SimplifiedBotChatRowProps {
    *  line ('' when there are none); `fallbackSummary` stays what a screen reader hears. */
   count?: string
   onOpen?: () => void
+  /** In Portal, the agent heading is a disclosure when Bot Mode is off. */
+  onRevealAgent?: () => void
+  agentExpanded?: boolean
 }
 
 export function SimplifiedBotChatRow({
@@ -78,13 +81,14 @@ export function SimplifiedBotChatRow({
   summary,
   fallbackSummary,
   count,
-  onOpen
+  onOpen,
+  onRevealAgent,
+  agentExpanded
 }: SimplifiedBotChatRowProps) {
   const pending = useStore($pendingBotOpen)
   const roster = useStore($lastRoster)
-  // An agent's own ongoing chat is Bot Mode's. With the plugin off the agent is still a profile:
-  // its name starts a new chat with it, as New chat does.
   const botMode = useBotModeLoaded()
+  const revealsAgent = !botMode && !onOpen && Boolean(onRevealAgent)
   const nameId = useId()
   const subtitleId = useId()
 
@@ -125,6 +129,7 @@ export function SimplifiedBotChatRow({
         {...botChatAriaProps(ariaLabel, nameId, subtitleId, Boolean(subtitle))}
         aria-busy={loading || undefined}
         aria-current={selected ? 'page' : undefined}
+        aria-expanded={revealsAgent ? agentExpanded : undefined}
         className="portal-agent-chat"
         data-appearance={appearance}
         disabled={loading}
@@ -136,6 +141,8 @@ export function SimplifiedBotChatRow({
           } else if (botMode) {
             // The toast names the agent as this row does, never by another name the roster holds.
             void openRosterBot(bot, { label: agent.label })
+          } else if (onRevealAgent) {
+            onRevealAgent()
           } else {
             startSimplifiedAgentSession(agent)
           }

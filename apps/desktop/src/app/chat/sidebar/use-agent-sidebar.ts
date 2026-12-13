@@ -11,10 +11,11 @@ import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $fleetRoster } from '@/store/fleet-roster'
 import {
   $pinnedSessionIds,
+  $portalOrdering,
   $sessionsLimit,
-  $sidebarOrdering,
   $sidebarShowArchived,
-  $sidebarStatusFilter
+  $sidebarStatusFilter,
+  setPortalOrdering
 } from '@/store/layout'
 import { notifyError } from '@/store/notifications'
 import { $portalNonExplicitShelfSessions, $portalProjectSessions } from '@/store/portal-projects'
@@ -47,19 +48,16 @@ import { markSessionUnread } from '@/store/session-unread-remote'
 import { $sessionWindows } from '@/store/session-windows'
 import { $archivedSessions, $archivedSessionsLoading, loadArchivedSessions } from '@/store/sidebar-archive'
 import { $sidebarEffectiveHideMessaging, $sidebarMessagingEligible } from '@/store/sidebar-messaging'
+import { $sidebarSnapshotRefreshing } from '@/store/sidebar-snapshot'
 
 import { byChatActivity } from './portal/agent-chat-order'
 import { fullWindowConnections, messagingPageOwners } from './portal/agent-paging'
 import { isDelegatedSubagent } from './portal/portal-branch-groups'
-import {
-  effectivePortalOrdering,
-  filterPortalSessions,
-  hasPortalSessionFilter,
-  narrowingStatusFilter
-} from './portal/portal-session-filter'
+import { $portalPinOrder, orderPortalPins, persistPortalPinOrder } from './portal/portal-pin-order'
+import { filterPortalSessions, hasPortalSessionFilter, narrowingStatusFilter } from './portal/portal-session-filter'
 import { openProvisionalChat, useProvisionalChats } from './provisional-chats'
 import { sessionOwnerKey, sessionRowKey, useAmbientOwnerConnectionId } from './simplified-session-identity'
-import { ambiguousSessionIds, onePinnedRowPerChat, simplifiedPins } from './simplified-session-model'
+import { ambiguousSessionIds, onePinnedRowPerChat, projectPortalPinCandidates, simplifiedPins } from './simplified-session-model'
 import { useIaSearchMetrics } from './use-ia-search-metrics'
 import { useSidebarTurnActivity } from './use-sidebar-turn-activity'
 import { agentKey, sessionAgentKey, type SimplifiedAgent, useSimplifiedAgents, useSimplifiedOwner } from './use-simplified-agents'
@@ -76,6 +74,8 @@ function withReportedActivity(row: SessionInfo, reportedActivity: ReadonlyMap<st
     ? { ...row, last_active: reported }
     : row
 }
+
+const pinCandidateKey = (row: SessionInfo, ambient?: string) => sessionOwnerKey(row, sessionPinId(row), ambient)
 
 /** Session ownership and writes for the normal agent sidebar. */
 const NO_DOT_STATES: Readonly<Record<string, SessionDotState>> = Object.freeze({})
@@ -98,6 +98,7 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
   const portalNonExplicitShelf = useStore($portalNonExplicitShelfSessions)
   const portalNoProjectPreview = useStore($portalNoProjectPreviewSessions)
   const pinIds = useStore($pinnedSessionIds)
+  const portalPinOrder = useStore($portalPinOrder)
   const unconfirmed = useStore($unconfirmedPinWrites)
   const loading = useStore($sessionsLoading)
   const archivedLoading = useStore($archivedSessionsLoading)
@@ -106,7 +107,7 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
   const messagingTruncated = useStore($messagingTruncated)
   const messagingTotals = useStore($messagingPlatformTotals)
   const messagingProfile = sidebarProfileForScope(useStore($sessionListProfileScope))
-  const ordering = useStore($sidebarOrdering)
+  const ordering = useStore($portalOrdering)
   const statusFilter = useStore($sidebarStatusFilter)
   const showArchived = useStore($sidebarShowArchived)
   const messagingEligible = useStore($sidebarMessagingEligible)
@@ -158,14 +159,15 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
 
   const [revealSession, setRevealSession] = useState<{ key: string } | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [previousUnpins, setPreviousUnpins] = useState<ReadonlySet<string>>(() => new Set())
 
   const trimmedQuery = query.trim()
   const isSearching = Boolean(trimmedQuery)
   const liveActivity = useSidebarTurnActivity(owner)
-  const turnActivity =
-    effectivePortalOrdering(ordering) === 'updated' && !isSearching && !showArchived ? liveActivity : undefined
+  const turnActivity = ordering === 'updated' && !isSearching && !showArchived ? liveActivity : undefined
 
-  const allCandidates = useMemo(() => {
+  const { allCandidates, pinCandidates, unpins } = useMemo(() => {
+    // Keep the raw routes for agent rows and the twin guard. Pin aliases collapse only in Pinned.
     const keyFor = (row: SessionInfo) => sessionRowKey(row, sessionPinId(row))
     const carriedRows = sidebarPortalCarriedRows(carried, owner)
     const liveConnectionIds = connectionsRegistry
@@ -209,18 +211,29 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
     // Older chats this window moved or pinned/running/loose-preview rows come first, so a loaded row for the same chat replaces them.
     const pinned = withPortalCarriedMembership(pinWrites.rows, carriedRows, keyFor)
 
-    return [
-      ...new Map(
-        [...noProjectPreviewRows, ...shelfRows, ...carriedRows, ...pinned, ...cron, ...messaging, ...sessions].map(
-          row => [keyFor(row), row]
-        )
-      ).values()
-    ]
-      .filter(
-        row => !row.hidden && !isDelegatedSubagent(row) && !removed.has(row.id) && !removed.has(sessionRowKey(row))
-      )
-      .sort(byChatActivity(turnActivity))
+    const listed = [...cron, ...messaging, ...sessions]
+    const candidates = [...noProjectPreviewRows, ...shelfRows, ...carriedRows, ...pinned, ...listed]
+    const visible = (row: SessionInfo) =>
+      !row.hidden && !isDelegatedSubagent(row) && !removed.has(row.id) && !removed.has(sessionRowKey(row))
+    // Only the pinned projection coalesces a bare and explicit spelling of one route.
+    const projected = projectPortalPinCandidates(
+      candidates,
+      shelfRows,
+      listed,
+      row => pinCandidateKey(row, ambientOwner),
+      row => visible(row) && !row.archived,
+      previousUnpins
+    )
+
+    return {
+      allCandidates: [...new Map(candidates.map(row => [keyFor(row), row])).values()]
+        .filter(visible)
+        .sort(byChatActivity(turnActivity)),
+      pinCandidates: projected.rows,
+      unpins: projected.unpins
+    }
   }, [
+    ambientOwner,
     carried,
     connectionsRegistry,
     portalNoProjectPreview,
@@ -232,8 +245,10 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
     cron,
     removed,
     turnActivity,
-    pinWrites.rows
+    pinWrites.rows,
+    previousUnpins
   ])
+  useEffect(() => setPreviousUnpins(unpins), [unpins])
 
   const all = useMemo(() => allCandidates.filter(row => !row.archived), [allCandidates])
 
@@ -329,19 +344,29 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
 
   // Search keystrokes re-render this hook; the pin bucket, its key set and owner collisions only move
   // when the sessions, pins or filters they read from do.
+  const refreshing = useStore($sidebarSnapshotRefreshing)
+  const refreshingOwners = useMemo(() => refreshing && connectionsRegistry
+    ? new Set(connectionsRegistry.connections.map(entry => entry.id))
+    : undefined, [connectionsRegistry, refreshing])
   const pinnedBase = useMemo(
     () =>
       showArchived
         ? []
         : filterPortalSessions(
-            simplifiedPins(all, pinIds, unconfirmed, pinWrites.value, ambientOwner),
+            // Storage hints must not make the unified shelf depend on the selected gateway.
+            simplifiedPins(pinCandidates, pinIds, unconfirmed, pinWrites.value, ambientOwner, false, refreshingOwners),
             statusFilter,
             dotStates,
             hideMessaging
           ),
-    [all, ambientOwner, dotStates, hideMessaging, pinIds, pinWrites.value, showArchived, statusFilter, unconfirmed]
+    [ambientOwner, dotStates, hideMessaging, pinCandidates, pinIds, pinWrites.value, refreshingOwners, showArchived, statusFilter, unconfirmed]
   )
-  const pinnedIds = useMemo(() => new Set(pinnedBase.map(row => sessionRowKey(row))), [pinnedBase])
+  const pinnedIds = useMemo(() => {
+    const pinnedConversations = new Set(pinnedBase.map(row => pinCandidateKey(row, ambientOwner)))
+    return new Set(
+      all.filter(row => pinnedConversations.has(pinCandidateKey(row, ambientOwner))).map(row => sessionRowKey(row))
+    )
+  }, [all, ambientOwner, pinnedBase])
   // Only a pinned main chat is held to one route, so the selection is read through the pins: opening
   // an unpinned chat leaves the pinned rows (and everything built on them) alone.
   const selectedPinnedId = useStoreSelector($selectedStoredSessionId, id =>
@@ -493,6 +518,13 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
       }
     }
 
+    const byInstall = new Map<string, string[]>()
+    for (const [connection, install] of ids) {
+      const aliases = byInstall.get(install) ?? []
+      aliases.push(connection)
+      byInstall.set(install, aliases)
+    }
+
     // Only an open chat (a tile or the main chat) is held to one route.
     const open = new Set(sessionTiles.map(tile => tile.storedSessionId))
 
@@ -501,6 +533,7 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
     }
 
     return {
+      aliasesOf: (connectionId: string) => byInstall.get(ids.get(connectionId) ?? '') ?? [],
       installIdOf: (connectionId: string) => ids.get(connectionId),
       // The click's own guard (simplified-session-list.tsx), so the kept copy is one it accepts.
       openable: (row: SessionInfo) => !open.has(row.id) || sessionOwnerOpenable(row.id, sessionOwnerRouteFromRow(row)),
@@ -510,15 +543,35 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
 
   // Hidden agents drop out before the copies collapse, so a chat whose kept copy would sit under a
   // hidden agent still shows through its visible one.
-  const pinned = useMemo(
-    () =>
-      onePinnedRowPerChat(
-        pinnedBase.filter(row => matches(row) && (query.trim() || !hiddenAgents.includes(sessionAgentKey(row, owner)))),
-        gateway,
-        owner
-      ).map(row => (isSearching ? withReportedActivity(row, search.reportedActivity) : row)),
-    [gateway, hiddenAgents, isSearching, matches, owner, pinnedBase, query, search.reportedActivity]
-  )
+  const pinOwner = ambientOwner || 'local'
+  const pinOrderScope = useMemo(() => ({ ambient: pinOwner, aliasesOf: gateway.aliasesOf }), [pinOwner, gateway])
+  const manualPins = ordering === 'manual'
+  const pinned = useMemo(() => {
+    const visible = onePinnedRowPerChat(
+      pinnedBase.filter(row => matches(row) && (query.trim() || !hiddenAgents.includes(sessionAgentKey(row, owner)))),
+      gateway,
+      owner,
+      pinOwner
+    ).map(row => (isSearching ? withReportedActivity(row, search.reportedActivity) : row))
+    return manualPins ? orderPortalPins(visible, portalPinOrder, pinOrderScope) : visible
+  }, [
+    gateway,
+    hiddenAgents,
+    isSearching,
+    manualPins,
+    matches,
+    owner,
+    pinnedBase,
+    pinOrderScope,
+    pinOwner,
+    portalPinOrder,
+    query,
+    search.reportedActivity
+  ])
+  const persistPinOrder = useCallback((rows: SessionInfo[]) => {
+    persistPortalPinOrder(rows, pinOrderScope)
+    setPortalOrdering('manual')
+  }, [pinOrderScope])
 
   return {
     t,
@@ -537,6 +590,7 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
     loadingMore,
     loadMore,
     resumePinned,
+    reorderPins: manualPins || ordering === 'updated' ? persistPinOrder : undefined,
     ordering,
     turnActivity,
     statusFilter,

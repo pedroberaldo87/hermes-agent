@@ -1,21 +1,31 @@
 import { AssistantRuntimeProvider, type ThreadMessage, useExternalStoreRuntime } from '@assistant-ui/react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { sessionRoute } from '@/app/routes'
-import { StableNavigateProvider } from '@/app/stable-navigate'
-import { $sessionResumeRequest, $sessions } from '@/store/session'
+import type * as SessionHistory from '@/app/shell/session-history'
+import { StableNavigateContext, StableNavigateProvider } from '@/app/stable-navigate'
+import { group } from '@/components/pane-shell/tree/model'
+import * as tree from '@/components/pane-shell/tree/store'
+import { $sessionResumeRequest, $sessions, _resetSessionOwnerHintsForTests, requestSessionResume } from '@/store/session'
+import { discardSessionTile, openSessionTile } from '@/store/session-states'
 import { $shellChoice } from '@/store/shell-variant'
 import { makeSessionInfo } from '@/test/session-info'
 
 import { stubThreadEnvironment, stubThreadViewportSize } from '../test-utils'
 
-import { resolveBranchForkIndex } from './fork-marker'
+import { BranchForkMarker, resolveBranchForkIndex } from './fork-marker'
 import { buildGroups } from './list'
 import { TranscriptWindowProvider } from './transcript-window'
 
 import { Thread } from '.'
+
+// Session-visit history entries are covered by shell/session-history tests; this spec asserts routing only.
+vi.mock('@/app/shell/session-history', async importOriginal => ({
+  ...(await importOriginal<typeof SessionHistory>()),
+  noteSessionVisit: vi.fn()
+}))
 
 stubThreadEnvironment()
 stubThreadViewportSize()
@@ -91,6 +101,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  _resetSessionOwnerHintsForTests({ storage: true })
   $shellChoice.set(null)
   $sessions.set([])
   $sessionResumeRequest.set(null)
@@ -310,7 +321,7 @@ describe('BranchForkMarker inside Portal ThreadMessageList (HADESK-472)', () => 
     expect(container.querySelector('[data-slot="branch-fork-marker"]')).toBeNull()
   })
 
-  it('isolates parent lookup by owner, passes ownerRoute on in-place click, and skips resume request on Cmd-click', async () => {
+  it('does not borrow a foreign parent title or arm a later main resume when the parent open is refused', async () => {
     const wrongOwnerParent = makeSessionInfo({
       connection_id: 'local',
       id: 'shared-parent',
@@ -345,15 +356,66 @@ describe('BranchForkMarker inside Portal ThreadMessageList (HADESK-472)', () => 
     expect(container.textContent).not.toContain('Wrong Profile Parent')
     const link = container.querySelector<HTMLButtonElement>('[data-slot="branch-fork-parent-link"]')!
 
-    // Cmd-click opens as tab without mutating $sessionResumeRequest.
     fireEvent.click(link, { metaKey: true })
     expect($sessionResumeRequest.get()).toBeNull()
 
-    // In-place click passes the branch's exact ownerRoute to requestSessionResume.
     fireEvent.click(link)
+    expect(screen.getByTestId('route-path').textContent).toBe(sessionRoute('remote-branch'))
+    expect($sessionResumeRequest.get()).toBeNull()
+  })
+
+  function renderParentLink(parentId: string, ownerRoute: { connectionId: string; profile: string }) {
+    const navigate = vi.fn()
+    render(<StableNavigateContext.Provider value={navigate}>
+      <BranchForkMarker fork={{
+        forkAfterRowId: 10,
+        forkMessageCount: null,
+        ownerRoute,
+        parentId,
+        parentTitle: 'Parent',
+        startedAt: 200
+      }} />
+    </StableNavigateContext.Provider>)
+    return { link: screen.getByRole('button', { name: 'Open parent chat: Parent' }), navigate }
+  }
+
+  it('preserves the pending main resume when the parent alias is already a tile', () => {
+    const owner = { connectionId: 'air', profile: 'research' }
+    const oldTree = tree.$layoutTree.get()
+    const pane = 'session-tile:parent-root'
+    openSessionTile('parent-root', 'center', undefined, undefined, { ownerRoute: owner, workspaceMode: 'sessions' })
+    tree.$layoutTree.set(group(['workspace', pane], { active: 'workspace', id: 'main' }))
+    $sessions.set([makeSessionInfo({
+      _lineage_ids: ['parent-root', 'parent-tip'],
+      _lineage_root_id: 'parent-root',
+      connection_id: owner.connectionId,
+      id: 'parent-tip',
+      profile: owner.profile
+    })])
+    requestSessionResume('pending-main')
+    const queued = $sessionResumeRequest.get()
+
+    try {
+      const { link, navigate } = renderParentLink('parent-tip', owner)
+      fireEvent.click(link)
+      expect(tree.isPaneVisible(pane)).toBe(true)
+      expect(navigate).not.toHaveBeenCalled()
+      expect($sessionResumeRequest.get()).toBe(queued)
+    } finally {
+      discardSessionTile('parent-root')
+      tree.$layoutTree.set(oldTree)
+      tree.$activeTreeGroup.set(null)
+    }
+  })
+
+  it('queues the exact parent owner when an in-place open is admitted into main', () => {
+    const owner = { connectionId: 'remote-1', profile: 'work' }
+    const { link, navigate } = renderParentLink('work-parent', owner)
+    fireEvent.click(link)
+    expect(navigate).toHaveBeenCalledWith(sessionRoute('work-parent', owner))
     expect($sessionResumeRequest.get()).toMatchObject({
-      ownerRoute: { connectionId: 'remote-1', profile: 'work' },
-      sessionId: 'shared-parent'
+      ownerRoute: owner,
+      sessionId: 'work-parent'
     })
   })
 })

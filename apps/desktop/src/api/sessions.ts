@@ -1,5 +1,6 @@
 import { isMissingRestEndpoint, isUnroutedRestPath } from '@/lib/gateway-rpc'
 import { maybeBackfillLegacySessionOwners } from '@/lib/legacy-session-owner-backfill'
+import { normalizeSessionDetailFlags } from '@/lib/session-detail-flags'
 import { stampRowsWithOwningConnection } from '@/lib/session-owner-stamp'
 import {
   pageHonorsLatestOrder,
@@ -678,7 +679,7 @@ export function getSession(id: string, profile?: ProfileScope): Promise<SessionI
   return hermesApi<SessionInfo>({
     ...scope,
     path: `/api/sessions/${encodeURIComponent(id)}${suffix}`
-  })
+  }).then(normalizeSessionDetailFlags)
 }
 
 // Reads another profile's transcript. For a remote profile Electron reroutes

@@ -29,6 +29,7 @@ import { atom } from 'nanostores'
 import type { HermesConnection } from '@/global'
 import { sshTargetKey } from '@/lib/connection-scoped'
 import { readKey, writeKey } from '@/lib/storage'
+import { readSessionPin } from '@/store/pinned-sessions'
 import { $sessionListProfileScope, ALL_PROFILES, normalizeProfileKey } from '@/store/profile'
 import { $connection, $sessions, setSessions, setSessionsLoading } from '@/store/session'
 import type { SessionInfo } from '@/types/hermes'
@@ -68,6 +69,12 @@ interface SnapshotIndexEntry {
 }
 
 type PaintedSource = 'live' | 'none' | 'snapshot'
+
+const snapshotOnly = Symbol('sidebarSnapshotOnly')
+
+export function isSidebarSnapshotRow(row: SessionInfo): boolean {
+  return (row as SessionInfo & { [snapshotOnly]?: true })[snapshotOnly] === true
+}
 
 interface PaintedScope {
   key: null | string
@@ -295,7 +302,7 @@ function parseStoredRow(value: unknown): null | SessionInfo {
     cwd: optionalString(row.cwd),
     git_branch: optionalString(row.git_branch),
     git_repo_root: optionalString(row.git_repo_root),
-    pinned: typeof row.pinned === 'boolean' ? row.pinned : undefined,
+    pinned: readSessionPin(row.pinned),
     unread: typeof row.unread === 'boolean' ? row.unread : undefined,
     archived: typeof row.archived === 'boolean' ? row.archived : undefined,
     parent_session_id: optionalString(row.parent_session_id),
@@ -584,9 +591,8 @@ export function hydrateSidebarSnapshot(scopeKey: string): number {
   if (decoded && readIndex().some(entry => entry.key === scopeKey)) {
     lastSavedRowsByScope.set(scopeKey, decoded.rowsJson)
   }
-
-  setSessions(rows)
   painted = { key: scopeKey, source: 'snapshot' }
+  setSessions(rows.map(row => ({ ...row, [snapshotOnly]: true })))
   $sidebarSnapshotRefreshing.set(true)
 
   return rows.length
@@ -598,6 +604,7 @@ export function hydrateSidebarSnapshot(scopeKey: string): number {
 export function isSidebarSnapshotPainted(scopeKey: string): boolean {
   return painted.source === 'snapshot' && painted.key === scopeKey
 }
+
 
 /** True once a live page (populated or explicitly empty) has already settled for
  *  `scopeKey`, so subsequent background refreshes do not re-raise loading skeletons. */

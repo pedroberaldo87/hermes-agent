@@ -16,6 +16,7 @@ import { Tip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
 import { MINUTE, relativeTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { $activeConnectionId } from '@/store/connections'
 import {
   $inboxItems,
   $inboxLoaded,
@@ -27,7 +28,9 @@ import {
 import { notifyError } from '@/store/notifications'
 import { $activeGatewayProfile } from '@/store/profile'
 import { forgetSessionOwnerHintsForSession, requestSessionResume } from '@/store/session'
+import { currentUserSessionOpen } from '@/store/session-open-intent'
 import { usePortalShell } from '@/store/shell-variant'
+import { isMainWindow } from '@/store/windows'
 import type { SessionInfo } from '@/types/hermes'
 
 import { openCronRun } from '../cron/open-cron-run'
@@ -76,6 +79,7 @@ export function InboxView(props: InboxViewProps) {
   const loaded = useStore($inboxLoaded)
   const loadError = useStore($inboxLoadError)
   const profile = useStore($activeGatewayProfile)
+  const portal = usePortalShell()
   const now = useMinuteClock()
   const [refreshing, setRefreshing] = useState(false)
 
@@ -95,21 +99,50 @@ export function InboxView(props: InboxViewProps) {
     void refreshInbox()
   }, [])
 
-  // The sidebar's door for an untagged (active-profile) row: an explicit
-  // resume, then focus it wherever it already is or load it into main.
   const open = (item: InboxItem) => {
-    openCronRun(inboxRun(item, profile), id => {
-      forgetSessionOwnerHintsForSession(id)
-      requestSessionResume(id)
-      openSession(id, navigate)
-    })
+    const run = inboxRun(item, profile)
+    if (portal && isMainWindow()) {
+      // Inbox lists are fetched on this exact connection/profile, even though
+      // individual items do not carry an owner tag.
+      const connectionId = $activeConnectionId.get()
+      const ownerRoute = connectionId ? { connectionId, profile } : undefined
+      const revision = currentUserSessionOpen()
+      let openedMain = false
+      openSession(
+        run.id,
+        navigate,
+        'in-place',
+        { ownerRoute, workspaceMode: 'sessions' },
+        {
+          legacyUntaggedRow: !ownerRoute,
+          onMainOpen(id, admittedOwner) {
+            openedMain = true
+            openCronRun(run, () => {
+              if (!admittedOwner) {
+                forgetSessionOwnerHintsForSession(id)
+              }
+              requestSessionResume(id, admittedOwner)
+            })
+          }
+        }
+      )
+      // A tile needs the cron write gate too; a refused open must not apply it
+      // to a different owner's transcript that happens to have the same ID.
+      if (!openedMain && currentUserSessionOpen() !== revision) {
+        openCronRun(run, () => {})
+      }
+    } else {
+      openCronRun(run, id => {
+        forgetSessionOwnerHintsForSession(id)
+        requestSessionResume(id)
+        openSession(id, navigate)
+      })
+    }
 
     if (item.unread) {
       markInboxItemRead(item.session_id).catch(error => notifyError(error, copy.markReadFailed))
     }
   }
-
-  const portal = usePortalShell()
 
   const refreshControl = (
     <Tip label={refreshing ? copy.refreshing : copy.refresh}>

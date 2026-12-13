@@ -314,15 +314,14 @@ function normalizePatchedRow(
   activeConnectionId: null | string
 ): SessionInfo {
   const raw = fetched as SessionInfo & {
-    hidden?: boolean | number
     last_activity_at?: number
     last_read_at?: null | number
   }
   const profile = normalizeChangeProfile(fetched.profile || owner.profile)
   const fallbackLastActive = resolvePatchedLastActive(raw, existing)
   const isActive =
-    fetched.is_active !== undefined
-      ? Boolean(fetched.is_active)
+    typeof fetched.is_active === 'boolean'
+      ? fetched.is_active
       : fetched.ended_at == null && Date.now() / 1000 - fallbackLastActive < 300
   const unread = derivePatchedUnread(raw, existing, fallbackLastActive)
   const stampedConnectionId = resolvePatchedConnectionId(fetched, owner, activeConnectionId)
@@ -331,11 +330,9 @@ function normalizePatchedRow(
     ...(existing ?? {}),
     ...fetched,
     ...(stampedConnectionId ? { connection_id: stampedConnectionId } : {}),
-    archived: Boolean(fetched.archived),
     is_active: isActive,
     is_default_profile: profile === 'default',
     last_active: fallbackLastActive,
-    pinned: Boolean(fetched.pinned),
     preview: fetched.preview || existing?.preview || null,
     profile,
     ...(unread !== undefined ? { unread } : {}),
@@ -643,7 +640,7 @@ async function applySingleSessionDelta(
       return emptyDeltaPatchResult({ fallbackToFullRefresh: anyListTargetAllowed(allow) })
     }
 
-    const raw = fetched as SessionInfo & { end_reason?: null | string; hidden?: boolean | number }
+    const raw = fetched as SessionInfo & { end_reason?: null | string }
 
     if (raw.end_reason === 'compression' || (fetched.parent_session_id && !existing)) {
       return emptyDeltaPatchResult({ fallbackToFullRefresh: anyListTargetAllowed(allow) })
@@ -657,7 +654,7 @@ async function applySingleSessionDelta(
 
     const [row] = keepLandedPortalMemberships([normalized], membershipEpoch)
 
-    return routePatchedSessionRow(owner, row, existing, Boolean(raw.hidden), allow, activeConnectionId)
+    return routePatchedSessionRow(owner, row, existing, row.hidden === true, allow, activeConnectionId)
   } finally {
     endDeltaFenceRead(startedAt)
   }

@@ -242,6 +242,7 @@ function AgentCard({
 }: AgentCardProps) {
   const { t } = useI18n()
   const c = useHiddenAgentCopy()
+  const botMode = useBotModeLoaded()
   const selected = useStoreSelector($focusedStoredSessionId, focused => viewedAgentKeyOf(focused) === agentKey(agent))
   const caretRef = useCaretFlip(open)
   const outlineRef = useAgentOutline(open, deviceOpen)
@@ -274,13 +275,17 @@ function AgentCard({
   // The disclosure is offered only when folding would hide something: chats or plugin chrome.
   const foldable = listed || headerItems.length > 0
 
-  const startNewChat = (event?: { ctrlKey?: boolean; metaKey?: boolean }) => {
+  const startNewChat = (event?: { ctrlKey?: boolean; metaKey?: boolean }, groupPlus = false) => {
     clearPendingPortalProjectNewChat()
     recordAction('session.new', 'click')
     recordIaAction('ia.new_session.agent_row')
 
-    // Classic's rule: once main holds a chat, the card's "+" stacks a fresh tab
-    // instead of replacing it; ⌘/⌃-click always stacks (HADESK-437).
+    // The Portal group + is an explicit tab creation even when main is blank.
+    // The agent menus and canonical Bot Mode are separate doors.
+    if (groupPlus && !botMode) {
+      onNewSessionSplit?.('center', newSessionSplitTarget(agent))
+      return
+    }
     if (newChatOpensNewTab(event) && onNewSessionSplit) {
       onNewSessionSplit('center', newSessionSplitTarget(agent))
 
@@ -328,9 +333,15 @@ function AgentCard({
           </svg>
           <SimplifiedBotChatRow
             agent={agent}
+            agentExpanded={open}
             ariaLabel={rollupSpoken ? `${agent.label}, ${rollupSpoken}` : undefined}
             count={bareCount}
             fallbackSummary={summary}
+            onRevealAgent={() => {
+              if (!open && !forcedOpen) {
+                onToggle(agentKey(agent), false)
+              }
+            }}
             summary={collapsedRollup}
           />
           <PortalAgentMenu
@@ -347,7 +358,7 @@ function AgentCard({
             <AgentNewChatButton
               agent={agent}
               aria-label={`${c.newChat}: ${agent.label}`}
-              onClick={startNewChat}
+              onClick={event => startNewChat(event, true)}
               onPointerDown={
                 onNewSessionSplit
                   ? event => {

@@ -5,6 +5,7 @@ import type { HermesConnection } from '@/global'
 import { getSession } from '@/hermes'
 import { createClientSessionState } from '@/lib/chat-runtime'
 import { clearSessionDraft, stashSessionDraft } from '@/store/composer'
+import { $connectionsRegistry } from '@/store/connections'
 import { $gatewaySwitching } from '@/store/gateway-switch'
 import { $activeGatewayProfile, $profiles } from '@/store/profile'
 import { approvalKindFields, clearAllPrompts, setApprovalRequest } from '@/store/prompts'
@@ -76,28 +77,46 @@ describe('shouldResumeSessionTile', () => {
 
 describe('sessionTileResumeFailure', () => {
   it('keeps a confirmed durable session retryable instead of repeating a stale 404', () => {
-    expect(sessionTileResumeFailure('session not found', true, true)).toBe(
+    expect(sessionTileResumeFailure('session not found', 'found', true)).toBe(
       'Session is still available — retry resuming it.'
     )
   })
 
   it('fails safe on an inconclusive durable lookup', () => {
-    expect(sessionTileResumeFailure('404', false, true)).toBe('Session unavailable — you can retry resuming it.')
+    expect(sessionTileResumeFailure('404', 'inconclusive', true)).toBe(
+      'Session owner is unavailable — you can retry resuming it.'
+    )
   })
 
   it('does not overwrite a tile that rebound while the lookup was pending', () => {
-    expect(sessionTileResumeFailure('session not found', true, false)).toBeUndefined()
+    expect(sessionTileResumeFailure('session not found', 'found', false)).toBeUndefined()
   })
 
-  it('unbinds onto a wrong-backend error when the active backend identity changed', () => {
-    expect(sessionTileResumeFailure('session not found', true, true, true)).toBe(
+  it('reports wrong backend when the owner route itself is invalid', () => {
+    expect(sessionTileResumeFailure('session not found', 'found', true, true)).toBe(
       'Wrong backend — this session lives on another connection. Reconnect to that backend to open it.'
     )
-    expect(sessionTileResumeFailure('404', true, true, true)).not.toMatch(/still available/i)
+    expect(sessionTileResumeFailure('404', 'found', true, true)).not.toMatch(/still available/i)
   })
 })
 
 describe('unbindTilesForBackendIdentityChange', () => {
+  it('preserves a registered Air tile even if the window primary is unqualified', () => {
+    const registry = $connectionsRegistry.get()
+    try {
+      $connectionsRegistry.set({ connections: [{ id: 'air' }] } as never)
+      const tiles: SessionTile[] = [
+        { ownerRoute: { connectionId: 'air', profile: 'default' }, runtimeId: 'rt-air', storedSessionId: 'air-chat' }
+      ]
+      expect(unbindTilesForBackendIdentityChange(tiles, { mode: 'local' })).toBe(tiles)
+      $connectionsRegistry.set({ connections: [] } as never)
+      expect(unbindTilesForBackendIdentityChange(tiles, { mode: 'local' })[0]).toMatchObject({
+        error: WRONG_BACKEND_TILE_ERROR
+      })
+    } finally {
+      $connectionsRegistry.set(registry)
+    }
+  })
   it('clears a runtime binding and latches the wrong-backend error when the active backend is not the tile owner', () => {
     const tiles: SessionTile[] = [
       {
@@ -193,6 +212,22 @@ describe('startUnrestoredTileTitleBackfill (#94167)', () => {
     $gatewayState.set('open')
     expect(lookup).toHaveBeenCalledTimes(1)
     stop()
+  })
+
+  it('probes a cached untitled root once to discover the current title on its owner', () => {
+    const ownerRoute = { connectionId: 'air', profile: 'default' }
+    setSessions([{ id: 'root', title: null, connection_id: 'air', profile: 'default' } as never])
+    $sessionTiles.set([{ ownerRoute, storedSessionId: 'root' }])
+    const lookup = vi.fn(async () => ({ status: 'inconclusive' as const }))
+    const stop = startUnrestoredTileTitleBackfill(lookup)
+    try {
+      $gatewayState.set('open')
+      $gatewayState.set('idle')
+      $gatewayState.set('open')
+      expect(lookup).toHaveBeenCalledExactlyOnceWith('root', ownerRoute)
+    } finally {
+      stop()
+    }
   })
 })
 

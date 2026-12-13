@@ -414,6 +414,22 @@ export const $sidebarOrdering: ReadableAtom<SidebarOrdering> = computed(
   (manual, key) => (manual ? 'manual' : key)
 )
 
+// The Portal has per-owner arrangements, not Classic's flat ID list. Inherit a
+// previous date/metric preference until the first explicit Portal choice.
+const $portalSortPreference = persistentAtom<SidebarOrdering | 'inherit'>(
+  'hermes.desktop.portalSidebar.ordering.v1',
+  'inherit',
+  oneOf<SidebarOrdering | 'inherit'>([...SIDEBAR_SORT_KEYS, 'manual', 'inherit'], 'inherit')
+)
+export const $portalOrdering: ReadableAtom<SidebarOrdering> = computed(
+  [$portalSortPreference, $sidebarOrdering],
+  (choice, classic) => choice === 'inherit' ? (classic === 'manual' ? 'updated' : classic) : choice
+)
+
+export function setPortalOrdering(ordering: SidebarOrdering) {
+  $portalSortPreference.set(ordering)
+}
+
 export const $sidebarFiltersActive: ReadableAtom<boolean> = computed(
   [$sidebarStatusFilter, $sidebarProjectFilter, $sidebarProfileFilter, $sidebarPrFilter, $sidebarShowArchived],
   (statuses, projects, profiles, prs, archived) =>

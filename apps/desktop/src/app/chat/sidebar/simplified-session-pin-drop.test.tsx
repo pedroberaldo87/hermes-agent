@@ -409,10 +409,19 @@ it('hands Esc to the list’s own drag, so a carried chat is set back down at on
 })
 
 it('HADESK-237: shows both agent name and relative timestamp on Pinned session rows', () => {
-  render(<Sidebar onUpdate={vi.fn()} pinned={[chats[0]]} />)
+  const pin = { ...chats[0], started_at: 1_700_000_000, last_active: 1_700_000_600 }
+  render(<Sidebar onUpdate={vi.fn()} pinned={[pin]} />)
   const pinnedMeta = doc.querySelector<HTMLElement>('[data-slot="pinned-section"] [data-slot="session-meta"]')
 
   expect(pinnedMeta).not.toBeNull()
   expect(pinnedMeta?.querySelector('.portal-session-meta-agent')?.textContent).toBe('Hermes')
   expect(pinnedMeta?.querySelector('time')?.textContent?.trim()).toBeTruthy()
+  expect(pinnedMeta?.querySelector('time')?.dateTime).toBe(new Date(pin.last_active * 1000).toISOString())
+})
+
+it('F8 keeps the agent name without inventing an age when a pin has no timestamp', () => {
+  render(<Sidebar onUpdate={vi.fn()} pinned={[chats[0]]} />)
+  const meta = doc.querySelector('[data-slot="pinned-section"] [data-slot="session-meta"]')!
+  expect(meta.querySelector('.portal-session-meta-agent')?.textContent).toBe('Hermes')
+  expect(meta.querySelector('time')).toBeNull()
 })

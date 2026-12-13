@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 
 import { BrowserWindow, dialog, type IpcMain, type IpcMainInvokeEvent } from 'electron'
 
+import { dialClaimScopeKey } from './backend-dial-claim'
 import { applyConnectionChange } from './connection-apply'
 import {
   localProfileEntry,
@@ -10,7 +11,7 @@ import {
   profileHasRemoteConnection,
   profileLauncher
 } from './connection-config'
-import { backendScopeKey } from './connection-registry'
+import { backendScopeKey, LOCAL_CONNECTION_ID } from './connection-registry'
 import { primaryDialClaimKey } from './primary-boot-join'
 import {
   clearProfileBackendConfirm,
@@ -133,6 +134,7 @@ export function registerProfileBackendIpc(ipcMain: IpcMain, deps: ProfileBackend
 
     deps.stopPool(profile)
     deps.forgetDial(claimKey)
+    deps.forgetDial(dialClaimScopeKey(LOCAL_CONNECTION_ID, profile))
     deps.forgetDial(primaryDialClaimKey(claimKey, true))
   }
 

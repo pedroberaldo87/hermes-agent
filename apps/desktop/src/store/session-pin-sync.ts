@@ -7,9 +7,8 @@
  * server-side and would otherwise hide a pinned chat, and a second Desktop app
  * pointed at the same gateway has its own, separate localStorage.
  *
- * Push: PATCH `pinned` whenever the local set changes, and re-assert the whole
- * set at boot — which transparently migrates pre-existing pins with no user
- * action.
+ * Push: PATCH explicit local changes. A restored id is only a hint, except
+ * when its live row comes from a legacy runtime that omits the pin flag.
  *
  * Pull: session rows now carry `pinned`, and the list endpoints back-fill
  * pinned conversations past their LIMIT, so a row's absence from a page no
@@ -26,8 +25,11 @@ import { atom, batch } from 'nanostores'
 import { ambientOwnerConnectionId } from '@/api/client'
 import { setSessionPinnedRemote } from '@/hermes'
 import { activeGatewayScopeSuffix, connectionScopeSuffix, onConnectionScopeChange } from '@/lib/connection-scoped'
+import { isMessagingSource, normalizeSessionSource } from '@/lib/session-source'
+import { nextDeltaFenceTick } from '@/store/delta-refresh-watermarks'
 import { $primaryGatewayRoute } from '@/store/gateway-primary-route'
 import { $pinnedSessionIds, pinSession, unpinSession } from '@/store/layout'
+import { readSessionPin } from '@/store/pinned-sessions'
 import { $portalNonExplicitShelfSessions, $portalProjectSessions } from '@/store/portal-projects'
 import { $portalCarriedSessions, $portalNoProjectPreviewSessions } from '@/store/portal-projects-carried'
 import { patchPortalSessionRows, type PortalSessionOwner, portalSessionRows } from '@/store/portal-session-rows'
@@ -44,6 +46,7 @@ import {
   setSessions
 } from '@/store/session'
 import { isSessionRemovalPending } from '@/store/session-removal'
+import { isSidebarSnapshotRow } from '@/store/sidebar-snapshot'
 import type { SessionInfo } from '@/types/hermes'
 
 // pin ids we've successfully PATCHed pinned=true this session.
@@ -78,6 +81,64 @@ export function localPinToggles(row: SessionInfo): string {
 }
 // pin ids awaiting their row so we can resolve the owning profile before PATCH.
 const pending = new Set<string>()
+// Restored storage is not a new toggle. Null means the new scope has not published its set yet.
+let restoredIds: Set<string> | null = new Set()
+let mirrorGeneration = 0
+const landedPortalPins = new Map<string, { at: number; row: SessionInfo; value: boolean }>()
+export const $portalPinReadRevision = atom(0)
+
+function portalPinKey(row: SessionInfo, fallbackOwner?: string | null): string {
+  return JSON.stringify([
+    row.connection_id?.trim() || fallbackOwner || rowConnectionId(row),
+    normalizeProfileKey(row.profile),
+    sessionPinId(row)
+  ])
+}
+
+export function hasLandedPortalPin(row: SessionInfo): boolean {
+  return landedPortalPins.has(portalPinKey(row))
+}
+
+/** An acknowledgement outranks reads started before it, and rows replayed because no answer
+ * arrived. Only a covered, newer read with an explicit flag can retire it. */
+export function keepLandedPortalPin(row: SessionInfo, startedAt?: number, owner?: string | null): SessionInfo {
+  const key = portalPinKey(row, owner)
+  const landed = landedPortalPins.get(key)
+  if (!landed) {
+    return row
+  }
+  if (startedAt !== undefined && startedAt > landed.at && readSessionPin(row.pinned) !== undefined) {
+    landedPortalPins.delete(key)
+    $portalPinReadRevision.set($portalPinReadRevision.get() + 1)
+    return row
+  }
+  return row.pinned === landed.value ? row : { ...row, pinned: landed.value }
+}
+
+/** The complete recents list backfills pinned rows. Its covered absence also retires a
+ * search-only acknowledgement; partial, paginated and profile-specific reads cannot. */
+export function retireUnlistedPortalPins(
+  rows: readonly SessionInfo[],
+  uncovered: readonly string[],
+  startedAt: number,
+  owner?: string | null
+): void {
+  if (!landedPortalPins.size) {
+    return
+  }
+  const present = new Set(rows.map(row => portalPinKey(row, owner)))
+  const missing = new Set(uncovered)
+  const before = landedPortalPins.size
+  for (const [key, { at, row }] of landedPortalPins) {
+    if (startedAt > at && row.connection_id && !missing.has(row.connection_id) && !present.has(key) &&
+        !isMessagingSource(row.source) && normalizeSessionSource(row.source) !== 'cron') {
+      landedPortalPins.delete(key)
+    }
+  }
+  if (landedPortalPins.size !== before) {
+    $portalPinReadRevision.set($portalPinReadRevision.get() + 1)
+  }
+}
 // Writes we've issued, id -> the value we wrote and when. A list page already
 // in flight when we PATCH still carries the OLD value, and it can land after
 // our ack — so the ack is not proof the page we're reading is newer than the
@@ -192,7 +253,7 @@ function loadedSessionRows(): SessionInfo[] {
     ...$cronSessions.get(),
     ...$messagingSessions.get(),
     ...portalSessionRows()
-  ].filter(row => ownedByPinScope(row))
+  ].filter(row => ownedByPinScope(row) && !isSidebarSnapshotRow(row))
 }
 
 /**
@@ -276,7 +337,7 @@ function applyRowPinned(
 
     const next = rows.map(row => {
       if (
-        typeof row.pinned !== 'boolean' ||
+        (readSessionPin(row.pinned) === undefined && !markMatching) ||
         (row.pinned === pinned && (!markMatching || (row as OptimisticSessionRow)[optimisticPin])) ||
         !sessionMatchesStoredId(row, pinId) ||
         !(connection
@@ -312,7 +373,8 @@ function writePin(id: string, pinned: boolean, profile?: null | string, connecti
     profile: resolvedProfile,
     value: pinned
   })
-  unconfirmed.set(id, { at: Date.now(), value: pinned })
+  const guard = { at: Date.now(), value: pinned }
+  unconfirmed.set(id, guard)
   applyRowPinned(id, pinned, profile, false, connectionId)
 
   const scopeConnectionId = connectionId?.trim() || $connection.get()?.connectionId?.trim() || ''
@@ -334,7 +396,9 @@ function writePin(id: string, pinned: boolean, profile?: null | string, connecti
       // retried by the caller (repainting here would fire a reconcile before
       // that retry is booked and drop the pin), a failed unpin keeps the local
       // value until the next real page, and the next page replaces them anyway.
-      unconfirmed.delete(id)
+      if (unconfirmed.get(id) === guard) {
+        unconfirmed.delete(id)
+      }
       publishUnconfirmed()
       throw err
     }
@@ -418,7 +482,8 @@ function pullRemotePins(): void {
 
   for (const row of rowsByPinId(loadedSessionRows()).values()) {
     // A backend without the flag has no opinion; never act on `undefined`.
-    if (typeof row.pinned !== 'boolean') {
+    const pinned = readSessionPin(row.pinned)
+    if (pinned === undefined) {
       continue
     }
 
@@ -444,7 +509,7 @@ function pullRemotePins(): void {
         if (Date.now() - guard.at >= WRITE_GUARD_MS) {
           unconfirmed.delete(guardKey)
         }
-      } else if (guard.value === row.pinned) {
+      } else if (guard.value === pinned) {
         unconfirmed.delete(guardKey)
       } else if (Date.now() - guard.at < WRITE_GUARD_MS) {
         continue
@@ -461,12 +526,12 @@ function pullRemotePins(): void {
 
     recordAcceptedUnpin(unpinned, pinId, row, heldLocally, guard)
 
-    if (row.pinned && !heldLocally) {
+    if (pinned && !heldLocally) {
       // Mark mirrored first: pinSession fires the pin listener synchronously,
       // and the nested reconcile must not see this as a new pin to PATCH.
       mirrored.add(pinId)
       pinSession(pinId)
-    } else if (!row.pinned && heldLocally) {
+    } else if (!pinned && heldLocally) {
       // Same discipline on the way down: forget the mirror before the nested
       // reconcile runs, or it re-PATCHes pinned=false the server already has.
       mirrored.delete(pinId)
@@ -527,6 +592,30 @@ function reconcileInner(): void {
   // writePin) — only then may the pull read the page, where those fences stop
   // the still-stale row from silently reverting the user's action (#74570).
   const current = new Set($pinnedSessionIds.get())
+  restoredIds ??= new Set(current)
+  for (const id of restoredIds) {
+    if (!current.has(id)) {
+      restoredIds.delete(id)
+      continue
+    }
+    const matches = loadedSessionRows().filter(row => sessionMatchesStoredId(row, id))
+    const row = matches[0]
+    if (!row || matches.some(other => normalizeProfileKey(other.profile) !== normalizeProfileKey(row.profile))) {
+      continue
+    }
+
+    restoredIds.delete(id)
+    const pinned = readSessionPin(row.pinned)
+    if (pinned === false) {
+      current.delete(id)
+      unpinSession(id)
+    } else if (pinned === true) {
+      mirrored.add(id)
+    } else {
+      // Preserve legacy migration without interpreting restored mirror data as user intent.
+      pending.add(id)
+    }
+  }
 
   // Unpinned: anything we were tracking that's no longer in the set.
   for (const id of [...mirrored, ...pending]) {
@@ -546,7 +635,7 @@ function reconcileInner(): void {
 
   // Newly pinned: hold until we can resolve the row (for its profile).
   for (const id of current) {
-    if (!mirrored.has(id) && !pending.has(id)) {
+    if (!mirrored.has(id) && !pending.has(id) && !restoredIds.has(id)) {
       pending.add(id)
       countLocalToggle(id)
     }
@@ -563,10 +652,14 @@ function reconcileInner(): void {
 
     pending.delete(id)
     mirrored.add(id)
+    const generation = mirrorGeneration
+    const toggles = localPinToggleCount(id)
     void writePin(id, true, row.profile, row.connection_id).catch(() => {
       // Let a later reconcile retry the mirror.
-      mirrored.delete(id)
-      pending.add(id)
+      if (generation === mirrorGeneration && toggles === localPinToggleCount(id)) {
+        mirrored.delete(id)
+        pending.add(id)
+      }
     })
   }
 
@@ -578,7 +671,11 @@ export function watchSessionPins(): void {
   // A connection rescope repaints $pinnedSessionIds from the new backend's
   // storage scope; the mirrored/pending/unconfirmed bookkeeping describes
   // the PREVIOUS backend and must reset before that reload reconciles.
-  onConnectionScopeChange(resetSessionPinMirror)
+  onConnectionScopeChange(() => {
+    resetSessionPinMirror()
+    restoredIds = null
+  })
+  restoredIds = new Set($pinnedSessionIds.get())
   reconcile()
   $pinnedSessionIds.listen(reconcile)
   $sessions.listen(reconcile)
@@ -597,17 +694,14 @@ export function watchSessionPins(): void {
  * Forget what we've mirrored, because the backend we mirrored it TO is gone.
  *
  * `mirrored` / `pending` / `unconfirmed` all mean "relative to the gateway we
- * are talking to". After a soft switch the next backend has its own state.db
- * and has never seen these pins, but `mirrored` would report them as already
- * pushed and suppress the PATCHes — so the user's pins silently fail to reach
- * the new gateway (and its auto-archive sweep is free to hide them). Dropping
- * the bookkeeping makes the next reconcile re-assert the whole set, which is
- * the same path that migrates pre-existing pins at boot.
+ * are talking to". The next scope must verify its stored ids against its own list.
  */
 export function resetSessionPinMirror(): void {
+  mirrorGeneration += 1
   mirrored.clear()
   pending.clear()
   unconfirmed.clear()
+  restoredIds = new Set($pinnedSessionIds.get())
   publishUnconfirmed()
 }
 
@@ -638,6 +732,7 @@ export function forgetPinSyncState(id: string): void {
  */
 export function settleRemotePinWrite(row: SessionInfo, pinned: boolean): void {
   const pinId = sessionPinId(row)
+  landedPortalPins.set(portalPinKey(row), { at: nextDeltaFenceTick(), row, value: pinned })
   const profile = normalizeProfileKey(row.profile)
   // Pins omit the profile: an id that resolves to a same-id chat in another
   // profile is that chat's pin, not this one's.
@@ -672,6 +767,7 @@ export function settleRemotePinWrite(row: SessionInfo, pinned: boolean): void {
     // The pull looks a guard up by the row's root or current id, so the root
     // is guarded too when only an older tip is held.
     for (const id of new Set([...ids, pinId])) {
+      restoredIds?.delete(id)
       pending.delete(id)
       unconfirmed.set(id, { at: Date.now(), value: pinned })
     }

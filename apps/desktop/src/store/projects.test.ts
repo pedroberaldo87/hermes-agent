@@ -1556,6 +1556,29 @@ describe('project tree profile isolation', () => {
     await waitFor(() => expect(request).toHaveBeenCalledWith('projects.tree', expect.anything()))
   })
 
+  it('renames only the exact owner in project lanes, previews and shelf', () => {
+    const air = { id: 'tip', _lineage_root_id: 'root', connection_id: 'air', profile: 'target', title: 'Air' }
+    const max = { ...air, connection_id: 'max', title: 'Max' }
+    const other = { ...air, profile: 'other', title: 'Other profile' }
+    const stale = [air, max, other]
+    $projectTree.set([{
+      id: 'both', label: 'Both', path: '/both', sessionCount: 3,
+      previewSessions: stale, shelfSessions: stale,
+      repos: [{ id: 'repo', groups: [{ id: 'group', sessions: stale }] }]
+    }] as never)
+
+    applyRenamedSessionTitle('root', 'Ambiguous')
+    expect.soft($projectTree.get()[0].previewSessions?.map(row => row.title)).toEqual(['Air', 'Max', 'Other profile'])
+    applyRenamedSessionTitle('root', 'Renamed Air', { connectionId: 'air', profile: 'alias', targetProfile: 'target' })
+
+    const project = $projectTree.get()[0]
+    for (const rows of [project.previewSessions, project.shelfSessions, project.repos[0].groups[0].sessions]) {
+      expect(rows?.map(row => row.title)).toEqual(['Renamed Air', 'Max', 'Other profile'])
+      expect(rows?.[1]).toBe(max)
+      expect(rows?.[2]).toBe(other)
+    }
+  })
+
   it('keeps the tree reference when no cached row matches the rename', () => {
     const before = [{ id: 'p_2', label: 'Two', path: '/two', repos: [], sessionCount: 0 }]
     $projectTree.set(before as never)

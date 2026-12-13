@@ -23,12 +23,28 @@ export function currentUserSessionOpen(): number {
   return userSessionOpenRevision
 }
 
+// A relaunch can first initialize a blank draft on / and only later
+// resolve its remembered main route. That navigation is still part of boot.
+let bootSelection: string | null = null
+
+export function rememberBootSelection(id: string): void {
+  bootSelection = id
+}
+
+export function takeBootSelection(id: string): boolean {
+  const matches = bootSelection === id
+  bootSelection = null
+  return matches
+}
+
 export function noteUserSessionOpen(): void {
+  bootSelection = null
   userSessionOpenRevision += 1
   $userSessionOpenRevision.set(userSessionOpenRevision)
 }
 
 export function _resetUserSessionOpenForTests(): void {
+  bootSelection = null
   userSessionOpenRevision = LAUNCH_USER_SESSION_OPEN
   $userSessionOpenRevision.set(userSessionOpenRevision)
 }

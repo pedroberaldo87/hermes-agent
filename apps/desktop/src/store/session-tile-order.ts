@@ -2,6 +2,26 @@ import { findGroupOfPane, type LayoutNode } from '@/components/pane-shell/tree/m
 
 import { TILE_PANE_PREFIX } from './session-focus'
 
+/** Carry the actual dock, split sizes and active slot across a pane-id change,
+ * rather than trying to reconstruct them from the tile's old adoption hint. */
+export function rotateTilePane(tree: LayoutNode, previous: string, next: string): LayoutNode {
+  const from = `${TILE_PANE_PREFIX}${previous}`
+  const to = `${TILE_PANE_PREFIX}${next}`
+  if (findGroupOfPane(tree, to)) {
+    return tree
+  }
+  function visit(node: LayoutNode): LayoutNode {
+    if (node.type === 'group') {
+      return node.panes.includes(from)
+        ? { ...node, active: node.active === from ? to : node.active, panes: node.panes.map(pane => pane === from ? to : pane) }
+        : node
+    }
+    const children = node.children.map(visit)
+    return children.some((child, index) => child !== node.children[index]) ? { ...node, children } : node
+  }
+  return visit(tree)
+}
+
 /** Reorder tiles to match layout-tree encounter order (stored ids in the order
  *  their `session-tile:` panes are walked). Restore replays the array through
  *  sequential adoption (each center tile APPENDS after the ones before it), so

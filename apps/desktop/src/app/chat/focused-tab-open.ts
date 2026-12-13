@@ -1,17 +1,27 @@
+import { LOCAL_CONNECTION_ID } from '@hermes/shared'
+
+import { mainChatOccupied } from '@/app/open-session'
+import { ambientResumeConnectionId } from '@/app/session/hooks/use-session-actions/resume-owner'
 import { findGroupOfPane } from '@/components/pane-shell/tree/model'
 import { $layoutTree, focusedSessionTabAnchor } from '@/components/pane-shell/tree/store'
 import type { AgentProfileRoute } from '@/store/profile'
+import { $activeSessionId, $connection, $selectedStoredSessionId } from '@/store/session'
 import { TILE_PANE_PREFIX } from '@/store/session-focus'
+import { isSessionOwnerRoute, type SessionOwnerRoute } from '@/store/session-request-router'
 import {
   $sessionTiles,
   closeSessionTile,
   discardSessionTile,
   focusOpenSession,
+  knownOwnerForSession,
   openSessionTile,
+  runtimeSessionOwner,
   type SessionTile,
   type SessionTileWorkspaceScope,
   type TileDock
 } from '@/store/session-states'
+import { $portalShell } from '@/store/shell-variant'
+import { isMainWindow } from '@/store/windows'
 
 import { isUntouchedDraftTile, mainIsUntouchedDraft } from './reuse-draft-tab'
 
@@ -19,10 +29,10 @@ import { isUntouchedDraftTile, mainIsUntouchedDraft } from './reuse-draft-tab'
 const MAIN_PANE = 'workspace'
 
 interface FocusedSessionTabSlot {
-  /** The pane after the focused tab in its group: a replacement stacks before it. */
+  /** The pane after the focused tab in its group: the new tab stacks before it. */
   before: null | string
   paneId: string
-  replaced: SessionTile
+  tile: SessionTile
 }
 
 /** The focused tab when it is a session TAB (not main, not a page); null otherwise. */
@@ -35,9 +45,9 @@ function focusedSessionTabSlot(): FocusedSessionTabSlot | null {
     return null
   }
 
-  const replaced = $sessionTiles.get().find(tile => `${TILE_PANE_PREFIX}${tile.storedSessionId}` === paneId)
+  const tile = $sessionTiles.get().find(candidate => `${TILE_PANE_PREFIX}${candidate.storedSessionId}` === paneId)
 
-  return replaced ? { before: group.panes[group.panes.indexOf(paneId) + 1] ?? null, paneId, replaced } : null
+  return tile ? { before: group.panes[group.panes.indexOf(paneId) + 1] ?? null, paneId, tile } : null
 }
 
 /** Main when it is the focused tab; `before` is the pane after it in its group. */
@@ -52,40 +62,89 @@ function focusedMainSlot(): { before: null | string } | null {
   return { before: group.panes[group.panes.indexOf(MAIN_PANE) + 1] ?? null }
 }
 
-/** The replaced chat goes to the ⌘⇧T stack (a busy one keeps streaming in the background —
- *  closeSessionTile keeps its state); an untouched untitled draft never held a conversation. */
-function retireReplacedTab(replaced: SessionTile): void {
-  if (isUntouchedDraftTile(replaced)) {
-    discardSessionTile(replaced.storedSessionId)
-  } else {
-    closeSessionTile(replaced.storedSessionId)
+function tabOwnerRoute(storedSessionId: null | string, runtimeId?: null | string): SessionOwnerRoute | undefined {
+  const liveOwner = runtimeSessionOwner(runtimeId)
+  const owner = isSessionOwnerRoute(liveOwner) ? liveOwner : knownOwnerForSession(storedSessionId)
+  return isSessionOwnerRoute(owner) ? owner : undefined
+}
+
+function clickedSessionOwnerRoute(storedSessionId: string, scope: SessionTileWorkspaceScope) {
+  const owner = scope.ownerRoute ?? knownOwnerForSession(storedSessionId)
+  if (isSessionOwnerRoute(owner)) {
+    return owner
+  }
+
+  // An untagged row on a registered remote belongs to the connection serving
+  // the list, just as in main's resume. Do not turn a legacy local profile
+  // into a `local` pin: that would bypass its per-profile remote overrides.
+  const connectionId = ambientResumeConnectionId()
+  return connectionId && typeof owner === 'string' ? { connectionId, profile: owner } : undefined
+}
+
+function crossesSessionMachines(sourceOwner?: SessionOwnerRoute, targetOwner?: SessionOwnerRoute): boolean {
+  const connection = $connection.get()
+  // Ambient is only a placement fallback, not proof of a session's RPC route.
+  const ambient = connection?.connectionId || (connection?.mode === 'local' ? LOCAL_CONNECTION_ID : undefined)
+  const source = sourceOwner?.connectionId || ambient
+  const target = targetOwner?.connectionId || ambient
+  return Boolean(source && target && source !== target)
+}
+
+function retireReplacedTab(
+  replaced: { tile: SessionTile; untouchedDraft: boolean },
+  crossesMachines: boolean,
+  directClick: boolean,
+  scope: SessionTileWorkspaceScope
+): void {
+  const preserveDraft = crossesMachines && directClick && $portalShell.get() && isMainWindow() &&
+    scope.workspaceMode === 'sessions'
+  if (replaced.untouchedDraft && !preserveDraft) {
+    discardSessionTile(replaced.tile.storedSessionId)
+  } else if (!crossesMachines) {
+    closeSessionTile(replaced.tile.storedSessionId)
   }
 }
 
 /**
- * A plain click on a session while a session TAB is the focused tab loads the
- * session into that tab, like a link opened in the current browser tab. Routing
- * it into main instead replaced whichever tab happened to hold main — a tab the
- * user neither picked nor could identify, and one that moves whenever main is
- * closed and a neighbour is promoted into it (close-tab.ts).
- *
- * The new tab takes the focused tab's slot and is opened BEFORE the old one
- * closes, so a lone tab's zone never empties and collapses under the click.
- *
- * False when the focused tab is main or not a session tab: the caller keeps
- * loading the session into main.
+ * A plain click normally reuses the focused session tab (or lets the caller
+ * route into main). A different machine instead gets a tab beside the chat
+ * that would be replaced, without changing the window's active connection.
+ * Open before retiring a tab so its zone never empties and collapses.
  */
-export function openInFocusedSessionTab(storedSessionId: string, workspaceScope: SessionTileWorkspaceScope): boolean {
+export function openInFocusedSessionTab(
+  storedSessionId: string,
+  workspaceScope: SessionTileWorkspaceScope,
+  directClick = true
+): boolean {
   const slot = focusedSessionTabSlot()
+  const mainRuntimeId = $activeSessionId.get()
+  const mainStoredId = $selectedStoredSessionId.get()
+  const main = !slot && mainChatOccupied(mainRuntimeId, mainStoredId) ? focusedMainSlot() : null
 
-  if (!slot) {
+  if (!slot && !main) {
     return false
   }
 
-  openSessionTile(storedSessionId, 'center', slot.paneId, slot.before, workspaceScope)
-  retireReplacedTab(slot.replaced)
-  focusOpenSession(storedSessionId, workspaceScope)
+  const sourceOwner = slot
+    ? (slot.tile.ownerRoute ?? tabOwnerRoute(slot.tile.storedSessionId, slot.tile.runtimeId))
+    : tabOwnerRoute(mainStoredId, mainRuntimeId)
+  const targetOwner = clickedSessionOwnerRoute(storedSessionId, workspaceScope)
+  const crossesMachines = crossesSessionMachines(sourceOwner, targetOwner)
 
+  if (!slot && !crossesMachines) {
+    return false
+  }
+
+  const replacedTile = slot && { tile: slot.tile, untouchedDraft: isUntouchedDraftTile(slot.tile) }
+  const scope =
+    crossesMachines && targetOwner && !workspaceScope.ownerRoute
+      ? { ...workspaceScope, ownerRoute: targetOwner }
+      : workspaceScope
+  openSessionTile(storedSessionId, 'center', slot?.paneId ?? MAIN_PANE, slot ? slot.before : main?.before, scope)
+  if (replacedTile) {
+    retireReplacedTab(replacedTile, crossesMachines, directClick, workspaceScope)
+  }
+  focusOpenSession(storedSessionId, scope)
   return true
 }
 
@@ -126,7 +185,7 @@ export function startNewSessionBesideFocusedTab(
 
   // An untouched draft is kept only when no other owner was named: a door that picks an agent
   // must not leave the user on a blank draft that belongs to someone else.
-  if (!isUntouchedDraftTile(slot.replaced) || owner.route !== undefined || owner.profile !== undefined) {
+  if (!isUntouchedDraftTile(slot.tile) || owner.route !== undefined || owner.profile !== undefined) {
     void openNewSessionTile('center', { ...owner, anchor: slot.paneId, before: slot.before, listed: false })
   }
 

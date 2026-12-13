@@ -1,4 +1,4 @@
-import { elementScroll, observeElementOffset, useVirtualizer, type Virtualizer } from '@tanstack/react-virtual'
+import { elementScroll, measureElement, observeElementOffset, useVirtualizer, type Virtualizer } from '@tanstack/react-virtual'
 import { createContext, type ReactNode, useContext, useLayoutEffect, useRef, useState } from 'react'
 
 /** Lists up to this many rows render every row; longer ones mount only what the sidebar shows. */
@@ -110,6 +110,9 @@ export function WindowedRows({
     getScrollElement: () => scroller,
     // jsdom and the first paint have no scroller yet; the real rect takes over on first observe.
     initialRect: { height: 800, width: 300 },
+    // A hidden ancestor gives every row a zero box. Caching those zeros would skip the
+    // first screen of chats on reveal, even with scrollTop still at the beginning.
+    measureElement: (row, entry, instance) => measureElement(row, entry, instance) || ROW_ESTIMATE_PX,
     observeElementOffset: observeScrollTop,
     overscan: OVERSCAN_ROWS,
     scrollMargin,
@@ -137,7 +140,9 @@ export function WindowedRows({
   const first = items[0]
   const last = items[items.length - 1]
   const paddingTop = first ? first.start - scrollMargin : 0
-  const paddingBottom = last ? Math.max(0, virtualizer.getTotalSize() - (last.end - scrollMargin)) : 0
+  // A hidden, content-sized scroller reports zero height, so there may be no virtual rows.
+  // Keep space for the list or it will still measure zero when shown and never mount a row.
+  const paddingBottom = Math.max(0, virtualizer.getTotalSize() - (last ? last.end - scrollMargin : 0))
 
   return (
     <div

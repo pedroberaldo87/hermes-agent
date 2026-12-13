@@ -19,6 +19,7 @@ import { $pinnedSessionIds } from '@/store/layout'
 import { $connection, $sessions, setConnection } from '@/store/session'
 
 import { resetSessionPinMirror, watchSessionPins } from './session-pin-sync'
+import { settleRemotePinWrite } from './session-pin-sync'
 
 // The window publishes a new connection before its connection-scoped stores
 // follow it. A consumer of $connection that republishes the session slices in
@@ -104,4 +105,41 @@ describe('pin sync waits for the pin set to follow a connection switch', () => {
     expect(patch.mock.calls.filter(([, pinned]) => pinned)).toEqual([])
     expect($pinnedSessionIds.get()).toEqual([])
   })
+})
+
+it('does not replay Max storage on switch or reconnect when Max reports the chat unpinned', async () => {
+  const key = PIN_KEY + connectionScopeSuffix(max, false)
+  window.localStorage.setItem(key, JSON.stringify(['shared']))
+  setConnection(max)
+  $sessions.set([row('shared', false, { connection_id: 'max' })])
+  resetSessionPinMirror()
+  $sessions.set([row('shared', false, { connection_id: 'max' })])
+  await flush()
+  expect(patch).not.toHaveBeenCalled()
+  expect($pinnedSessionIds.get()).toEqual([])
+})
+
+it('settles a cross-gateway unpin without touching the active owner twin or replaying the dormant pin', async () => {
+  const key = PIN_KEY + connectionScopeSuffix(max, false)
+  window.localStorage.setItem(key, JSON.stringify(['shared']))
+  const air = row('shared', true, { connection_id: 'local' })
+  const studio = row('shared', true, { connection_id: 'max' })
+  $sessions.set([air, studio])
+  settleRemotePinWrite(studio, false)
+  expect($sessions.get().map(chat => chat.pinned)).toEqual([true, false])
+  expect($pinnedSessionIds.get()).toEqual(['shared'])
+  setConnection(max)
+  $sessions.set([row('shared', false, { connection_id: 'max' })])
+  await flush()
+  expect(patch).not.toHaveBeenCalled()
+  expect($pinnedSessionIds.get()).toEqual([])
+})
+
+it('migrates a legacy id only after its owned row is loaded without the pin field', async () => {
+  window.localStorage.setItem(PIN_KEY + connectionScopeSuffix(max, false), JSON.stringify(['old']))
+  setConnection(max)
+  expect(patch).not.toHaveBeenCalled()
+  $sessions.set([row('old', false, { connection_id: 'max', pinned: undefined })])
+  await flush()
+  expect(patch.mock.calls).toEqual([['old', true, { connectionId: 'max', profile: 'default' }]])
 })

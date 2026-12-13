@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render } from '@testing-library/react'
+import { useContext } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -14,16 +15,24 @@ import {
   $activeSessionId,
   $connection,
   $gatewayState,
+  $lastReadAtBySessionId,
   $selectedStoredSessionId,
+  $sessionResumeRequest,
+  _resetSessionOwnerHintsForTests,
+  getSessionOwnerHints,
+  setSessionOwnerHint,
   setSessions,
   setSessionsLoading
 } from '@/store/session'
-import { clearAllSessionStates } from '@/store/session-states'
+import { clearAllSessionStates, recordSessionEventScope } from '@/store/session-states'
+import { $shellChoice } from '@/store/shell-variant'
 import { makeSessionInfo } from '@/test/session-info'
 
 import type { SubmitTextOptions } from '../session/hooks/use-prompt-actions/utils'
 
+import { ContribWiringContext } from './context'
 import type { AmbientGatewayRequest } from './session-rpc-dispatcher'
+import type { WiringActions } from './types'
 
 // Mount the actual controller: its gateway subscription and enabled policy are
 // NOT copied into a test harness. Keep the real queue hook/stores and session
@@ -104,7 +113,10 @@ vi.mock('../updates-overlay', () => ({ UpdatesOverlay: () => null }))
 vi.mock('./mcp-install-deeplink-dialog', () => ({ McpInstallDeepLinkDialog: () => null }))
 vi.mock('./surfaces', () => ({
   ChatRoutesSurface: () => null,
-  SidebarSurface: () => null,
+  SidebarSurface: ({ actions }: { actions: WiringActions }) => {
+    sidebarActions = actions
+    return null
+  },
   StatusbarSurface: () => null,
   TerminalSurface: () => null
 }))
@@ -144,6 +156,11 @@ vi.mock('../shell/hooks/use-window-controls-overlay-width', () => ({ useWindowCo
 import { ContribWiring } from './wiring'
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+let sidebarActions: WiringActions | undefined
+
+function SidebarDoor() {
+  return useContext(ContribWiringContext)?.sidebar ?? null
+}
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -188,7 +205,65 @@ afterEach(() => {
   $connection.set(null)
   $gatewayState.set('closed')
   fixture.requestGateway = null
+  sidebarActions = undefined
+  $sessionResumeRequest.set(null)
+  $lastReadAtBySessionId.set({})
+  $shellChoice.set(null)
+  _resetSessionOwnerHintsForTests({ storage: true })
   vi.useRealTimers()
+})
+
+describe('ContribWiring sidebar session-open admission', () => {
+  const air = { connectionId: 'local', profile: 'default' }
+  const max = { connectionId: 'remote-healthy', profile: 'default' }
+  const id = 'stored-foreground'
+  const local = makeSessionInfo({ id, connection_id: air.connectionId, profile: air.profile })
+
+  function mountSidebar() {
+    $shellChoice.set(true)
+    $sessionResumeRequest.set(null)
+    $lastReadAtBySessionId.set({})
+    setSessionOwnerHint(id, air)
+    recordSessionEventScope({ ...air, session_id: 'rt-foreground' })
+    render(<MemoryRouter initialEntries={[`/c/${id}`]}><QueryClientProvider client={queryClient}>
+      <ContribWiring><SidebarDoor /></ContribWiring>
+    </QueryClientProvider></MemoryRouter>)
+    expect(sidebarActions?.onResumeSession).toBeTypeOf('function')
+  }
+
+  it('a refused same-id row does not enqueue a resume or alter the current owner/read state', async () => {
+    mountSidebar()
+    await act(async () => sidebarActions!.onResumeSession(
+      id, makeSessionInfo({ id, connection_id: max.connectionId, profile: max.profile })
+    ))
+    expect($sessionResumeRequest.get()).toBeNull()
+    expect(getSessionOwnerHints(id)).toEqual([air])
+    expect($lastReadAtBySessionId.get()).toEqual({})
+  })
+
+  it('reselecting the same main owner still queues an explicit resume and marks it seen', async () => {
+    mountSidebar()
+    fixture.runtimeMap.current.set(id, 'rt-foreground')
+    try {
+      await act(async () => sidebarActions!.onResumeSession(id, local))
+      expect($sessionResumeRequest.get()).toMatchObject({ ownerRoute: air, sessionId: id })
+      expect($lastReadAtBySessionId.get()[id]).toBeTypeOf('number')
+    } finally {
+      fixture.runtimeMap.current.delete(id)
+    }
+  })
+
+  it('repairs a stale owner hint for a legacy untagged row only when it opens in main', async () => {
+    mountSidebar()
+    const legacy = makeSessionInfo({ id: 'legacy-main', profile: 'default' })
+    setSessionOwnerHint(legacy.id, max)
+
+    await act(async () => sidebarActions!.onResumeSession(legacy.id, legacy))
+
+    expect($sessionResumeRequest.get()).toMatchObject({ sessionId: legacy.id })
+    expect($sessionResumeRequest.get()?.ownerRoute).toBeUndefined()
+    expect(getSessionOwnerHints(legacy.id)).toEqual([])
+  })
 })
 
 describe('ContribWiring background queue: independent remote owner', () => {

@@ -83,6 +83,16 @@ describe('groupPortalBranches', () => {
     expect(clusters[0].branches.map(b => b.id)).toEqual(['b1'])
   })
 
+  it('F8 retains same-ID roots and siblings from another machine in their sorted slots', () => {
+    const parent = makeChat('same', { connection_id: 'local' })
+    const branch = makeBranch('fork', 'same', { connection_id: 'local' })
+    const other = makeChat('fork', { connection_id: 'Max' })
+    const twin = makeChat('same', { connection_id: 'Max' })
+    const clusters = groupPortalBranches([parent, other, branch, twin], { preserveOrder: true })
+    expect(clusters.map(c => c.parent)).toEqual([parent, other, twin])
+    expect(clusters[0].branches).toEqual([branch])
+  })
+
   it('resolves branches against a compressed parent lineage root within the same owner', () => {
     const tip = makeChat('parent-tip', { _lineage_root_id: 'parent-root', profile: 'work' })
     const branchSameProfile = makeBranch('b-work', 'parent-root', { profile: 'work' })

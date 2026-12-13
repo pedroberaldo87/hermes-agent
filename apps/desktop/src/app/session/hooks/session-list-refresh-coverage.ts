@@ -3,6 +3,7 @@
  *  `coveredSessionKeys` for primary `profile: 'all'` error remote overrides)
  *  plus owner-scoped error filtering and uncovered-connection carry-forward
  *  so `use-session-list-actions.ts` stays focused on list fetching and paging. */
+import type { SidebarSessionSlice } from '@/api/sessions'
 import type { SessionInfo } from '@/hermes'
 import { latestCoveredRows } from '@/store/covered-session-rows'
 import {
@@ -10,8 +11,10 @@ import {
   type DeltaWriteTarget,
   recordDeltaRefreshCommit
 } from '@/store/delta-refresh-watermarks'
+import { readSessionPin } from '@/store/pinned-sessions'
 import { ALL_PROFILES } from '@/store/profile'
-import { carryForwardFailedProfileSessions } from '@/store/session'
+import { carryForwardFailedProfileSessions, sessionPinId } from '@/store/session'
+import { keepLandedPortalPin, retireUnlistedPortalPins } from '@/store/session-pin-sync'
 import {
   $removedSessionIds,
   sessionRemovalIntersected,
@@ -19,11 +22,25 @@ import {
   tombstoneRowIds
 } from '@/store/session-removal'
 import { confirmUnreadWrites } from '@/store/session-unread-remote'
+import { isSidebarSnapshotRow } from '@/store/sidebar-snapshot'
 
 interface ScopedProfileScanError {
   connection_id?: string
   error?: string
   profile?: string
+}
+
+export function reconcilePinCoverage(
+  profile: string,
+  recents: Pick<SidebarSessionSlice, 'sessions' | 'uncovered_connections'>,
+  errors: readonly ScopedProfileScanError[] | null | undefined,
+  startedAt: number,
+  connectionId: string | null
+): void {
+  // The caller already converted the UI scope (__all__) to the API value (all).
+  if (profile === 'all' && recents.uncovered_connections && !errors?.length) {
+    retireUnlistedPortalPins(recents.sessions ?? [], recents.uncovered_connections, startedAt, connectionId)
+  }
 }
 
 interface ReconcileCoveredSlicePageParams {
@@ -33,12 +50,15 @@ interface ReconcileCoveredSlicePageParams {
   previous: SessionInfo[]
   previousOnScreen?: SessionInfo[]
   slice?: 'cron' | 'messaging' | 'recents'
+  startedAt?: number
   uncoveredConnections?: readonly string[]
 }
 
 const sessionRecency = (session: SessionInfo): number => Math.max(session.last_active || 0, session.started_at || 0)
 
 const sessionOwner = (session: SessionInfo): string => (session.connection_id ?? '').trim() || 'local'
+const conversationKey = (session: SessionInfo): string =>
+  JSON.stringify([sessionOwner(session), session.profile?.trim() || 'default', sessionPinId(session)])
 
 /** Keep only errors belonging to `primaryConnectionId` (or untagged errors,
  *  which come from the primary gateway) for profile-name-only stores like
@@ -110,17 +130,15 @@ function carryForwardUncoveredConnections(
   }
 
   const unread = new Set(uncovered)
-  const keyOf = (session: SessionInfo): string =>
-    `${sessionOwner(session)}\0${(session.profile ?? '').trim() || 'default'}\0${session.id}`
-  const incomingKeys = new Set(incoming.map(keyOf))
+  const incomingKeys = new Set(incoming.map(conversationKey))
   const carried: SessionInfo[] = []
 
   for (const session of coveredPrevious) {
-    if (session.hidden || !unread.has(sessionOwner(session)) || incomingKeys.has(keyOf(session))) {
+    if (session.hidden || !unread.has(sessionOwner(session)) || incomingKeys.has(conversationKey(session))) {
       continue
     }
 
-    incomingKeys.add(keyOf(session))
+    incomingKeys.add(conversationKey(session))
     carried.push(session)
   }
 
@@ -135,18 +153,62 @@ function carryForwardUncoveredConnections(
  *  uncovered gateways. Applies partial per-profile carry-forward first so
  *  `latestCoveredRows` remembers the complete covered page per gateway. */
 export function reconcileCoveredSlicePage(params: ReconcileCoveredSlicePageParams): SessionInfo[] {
+  const onScreen = (params.previousOnScreen ?? params.previous).filter(row => !isSidebarSnapshotRow(row))
+  const owner = params.defaultOwner || 'local'
+  const stampOwner = (row: SessionInfo) => row.connection_id?.trim() ? row : { ...row, connection_id: owner }
+  const incoming = params.uncoveredConnections === undefined ? params.incoming : params.incoming.map(stampOwner)
+  const confirmed = new Map(onScreen.map(row => [conversationKey(row), readSessionPin(row.pinned)]))
+  // A thin row can omit the flag. Keep known truth only for this conversation, never for a twin.
+  const uncovered = new Set(params.uncoveredConnections)
+  const failed = new Set(params.errors?.map(error => error.connection_id?.trim() || owner))
+  const withPinState = incoming.map(raw => {
+    const rowOwner = raw.connection_id?.trim() || owner
+    const startedAt = uncovered.has(rowOwner) || failed.has(rowOwner) ? undefined : params.startedAt
+    const row = keepLandedPortalPin(raw, startedAt, owner)
+    const pinned = readSessionPin(row.pinned) ?? confirmed.get(conversationKey(row))
+    return pinned === row.pinned ? row : { ...row, pinned }
+  })
   const carriedPage = carryForwardOwnedProfileErrors(
     params.previous,
-    params.incoming,
+    withPinState,
     params.errors,
     params.defaultOwner
   )
-  const onScreen = params.previousOnScreen ?? params.previous
+
   const coveredPrevious = params.slice
     ? latestCoveredRows(params.slice, onScreen, carriedPage, params.uncoveredConnections)
     : onScreen
 
-  return carryForwardUncoveredConnections(coveredPrevious, carriedPage, params.uncoveredConnections)
+  const fresh = new Set(withPinState)
+  return carryForwardUncoveredConnections(coveredPrevious, carriedPage, params.uncoveredConnections).map(row => {
+    if (fresh.has(row)) {
+      return row
+    }
+    // A previous partial response may already have corrected this pin even
+    // though the source's last fully covered page still contains an older flag.
+    const pinned = confirmed.get(conversationKey(row))
+    return keepLandedPortalPin(pinned === undefined || pinned === row.pinned ? row : { ...row, pinned })
+  })
+}
+
+/** A covered, absent pin is not a candidate for the recency keep-set. An open tile may keep
+ * its row, but not the old pin: a covered list already backfills confirmed pins past the limit. */
+export function clearUnlistedPins(
+  rows: SessionInfo[],
+  reconciled: SessionInfo[],
+  uncovered: readonly string[] | undefined,
+  errors: ScopedProfileScanError[] | undefined | null
+): SessionInfo[] {
+  if (!uncovered || errors?.length) {
+    return rows
+  }
+  const listed = new Set(reconciled.map(conversationKey))
+  const unread = new Set(uncovered)
+  return rows.map(row =>
+    readSessionPin(row.pinned) === true && !unread.has(sessionOwner(row)) && !listed.has(conversationKey(row))
+      ? { ...row, pinned: false }
+      : row
+  )
 }
 
 /** Exact survivor rows kept from `previous` (never rows present in `fetched`,

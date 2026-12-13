@@ -5,6 +5,7 @@ import { $diskPluginsScanPending } from '@/contrib/runtime-loader'
 import { getSession } from '@/hermes'
 import { browserDraftOwnerFromHash } from '@/lib/browser-session-url'
 import { announceNewSessionDraftKey } from '@/store/composer'
+import { claimFocusedChatRestore } from '@/store/connections'
 import {
   type FocusedChat,
   focusedChatRow,
@@ -27,6 +28,7 @@ import {
   setRememberedSessionId,
   setSessionOwnerHint
 } from '@/store/session'
+import { rememberBootSelection } from '@/store/session-open-intent'
 import {
   isBrowserWindow,
   isHudWindow,
@@ -117,9 +119,11 @@ function tryRestoreFocusedChat({ navigate, sessions }: ColdStartRestoreContext, 
     return false
   }
 
+  claimFocusedChatRestore()
   // The click path's owner pinning (openStoredSessionFromWiring): the resume
   // dials this row's backend, never the active profile's.
   setSessionOwnerHint(chat.id, ownerRoute)
+  rememberBootSelection(chat.id)
   requestSessionResume(chat.id, ownerRoute)
   announceNewSessionDraftKey(resolveComposerSessionKey(chat.id, sessions))
   navigate(sessionRoute(chat.id), { replace: true })
@@ -145,6 +149,7 @@ function tryRestoreRememberedRoute(
     // still coming up; the composer moves that draft onto the restored session (#114122).
     if (routeSession) {
       repairOwnerHintsForRestore(sessions, routeSession)
+      rememberBootSelection(routeSession)
     }
 
     announceNewSessionDraftKey(routeSession && resolveComposerSessionKey(routeSession, sessions))
@@ -181,6 +186,7 @@ function restoreRememberedSession(
     sessionBelongsToProfile(sessions, last, activeProfile)
   ) {
     repairOwnerHintsForRestore(sessions, last)
+    rememberBootSelection(last)
     announceNewSessionDraftKey(resolveComposerSessionKey(last, sessions))
     navigate(sessionRoute(last), { replace: true })
 
@@ -213,6 +219,7 @@ function restoreRememberedSession(
       }
 
       repairOwnerHintsForRestore(sessions, remembered)
+      rememberBootSelection(remembered)
       announceNewSessionDraftKey(resolveComposerSessionKey(remembered, sessions))
       setRememberedSessionId(remembered, activeProfile)
       navigate(sessionRoute(remembered), { replace: true })

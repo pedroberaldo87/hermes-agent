@@ -6,7 +6,8 @@
  * Intents:
  *   - `in-place` (sidebar click / Enter) — focus existing tile/main if on
  *     screen; else load into the focused session tab, like a link opened in
- *     the current browser tab. Otherwise load into main.
+ *     the current browser tab. Opens beside a conversation on another machine
+ *     instead of replacing it.
  *   - `stack` (⌘K, notifications — anything that opens a chat from outside the
  *     workspace) — like `tab`, but may spend main or an open blank draft tab
  *     when either is empty.
@@ -16,33 +17,44 @@
  *     the bridge has no session-window support.
  */
 import type { WorkspaceMode } from '@/contrib/types'
+import { translateNow } from '@/i18n'
 import { clearStaleBrowserProfileSearch, sessionRouteOwnerForWindow } from '@/lib/browser-session-url'
+import { $connectionsRegistry, hasRegistryTopology } from '@/store/connection-registry-state'
+import { notify } from '@/store/notifications'
 import {
   $activeSessionId,
   $selectedStoredSessionId,
   $sessions,
+  getSessionOwnerHints,
   lineageAliases,
   markSessionRead,
-  requestSessionResume
+  ownerLookupSessionRows,
+  portalOpenEvidence,
+  requestSessionResume,
+  sessionMatchesStoredId,
+  sessionTitleRowConnection
 } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
 import { noteUserSessionOpen } from '@/store/session-open-intent'
-import { canOpenSessionOwner } from '@/store/session-owner-open'
-import type { SessionProfileRoute } from '@/store/session-request-router'
+import { canOpenSessionOwner, confirmPortalRecovery } from '@/store/session-owner-open'
+import { sessionOwnerMatchesRoute, sessionOwnerRouteFromRow, type SessionProfileRoute } from '@/store/session-request-router'
 import {
+  $sessionTiles,
   focusedSessionNeedsRoute,
   focusedSessionWorkspaceScope,
   focusOpenSession,
   frontMainIfSelected,
   openSessionTile,
   reuseBlankDraftTile,
+  runtimeSessionOwner,
+  sessionOwnerOpenable,
   setSessionTileWorkspaceScope
 } from '@/store/session-states'
 import { $sessionListSpansProfiles } from '@/store/shell-policy'
-import { canOpenSessionWindow, openSessionInNewWindow } from '@/store/windows'
+import { canOpenSessionWindow, isMainWindow, openSessionInNewWindow } from '@/store/windows'
 
 import { openInFocusedSessionTab } from './chat/focused-tab-open'
-import { $workspaceIsPage, sessionRoute } from './routes'
+import { $workspaceIsPage, routeSessionId, sessionRoute } from './routes'
 import { noteSessionVisit } from './shell/session-history'
 
 export type OpenSessionIntent = 'in-place' | 'main' | 'stack' | 'tab' | 'window'
@@ -54,6 +66,13 @@ export interface OpenSessionWorkspaceScope {
   workspaceMode: WorkspaceMode
   workspaceOwnerKey?: string
   workspaceTabTitle?: string
+}
+
+interface OpenSessionOptions {
+  /** The primary's untagged legacy list predates persisted composite hints. */
+  legacyUntaggedRow?: boolean
+  /** Runs after owner/alias admission and placement, only for the main pane. */
+  onMainOpen?: (id: string, owner?: SessionProfileRoute) => void
 }
 
 /**
@@ -103,22 +122,12 @@ export function openSessionFromPicker(
   navigate: OpenSessionNavigate,
   intent: OpenSessionIntent = 'in-place'
 ): void {
-  // A picker click is an EXPLICIT reselect, even when the row is the chat this
-  // window already shows (#62045): openSession's in-place path would see the
-  // active session on screen, front it (a visual no-op), and never queue a
-  // resume — so the transcript/composer never get the re-attach a sidebar click
-  // on the same row issues via its own door (wiring.tsx openStoredSession →
-  // requestSessionResume). Queue the explicit request here so every picker
-  // surface (/resume overlay, ⌘K, artifacts) matches the sidebar, and
-  // use-route-resume's `explicitlyRequested` branch bypasses its
-  // already-active skip and re-runs resumeSession (which re-fronts the
-  // surface and re-focuses the composer through its normal path).
-  requestSessionResume(storedSessionId)
-
   const workspaceScope = focusedSessionWorkspaceScope()
   const resolved = workspaceScope.workspaceMode === 'bots' && intent === 'in-place' ? 'stack' : intent
 
-  openSession(storedSessionId, navigate, resolved, workspaceScope)
+  // Even reselecting main is explicit (#62045). Focusing a tile or popping
+  // out must not leave a request for the main route to consume later.
+  openSession(storedSessionId, navigate, resolved, workspaceScope, { onMainOpen: requestSessionResume })
 }
 
 /**
@@ -132,8 +141,18 @@ function navigateToMainSession(
   navigate: OpenSessionNavigate,
   ownerRoute: SessionProfileRoute | undefined,
   needsRoute: boolean,
-  syncUrl: boolean
+  syncUrl: boolean,
+  onMainOpen?: OpenSessionOptions['onMainOpen']
 ): void {
+  if (onMainOpen) {
+    // Compression can rotate the selected segment while the URL stays on its root.
+    const routedId = !needsRoute && typeof window !== 'undefined'
+      ? routeSessionId(window.location.hash.replace(/^#/, '')) : null
+    const rows = ownerLookupSessionRows()
+    const ownRows = ownerRoute ? rows.filter(row => sessionOwnerMatchesRoute(sessionOwnerRouteFromRow(row), ownerRoute)) : rows
+    const sameRoute = routedId && lineageAliases(storedSessionId, ownRows).includes(routedId)
+    onMainOpen(sameRoute ? routedId : storedSessionId, ownerRoute)
+  }
   if (needsRoute) {
     navigate(sessionRoute(storedSessionId, sessionRouteOwnerForWindow(ownerRoute)))
   }
@@ -153,16 +172,20 @@ export function promoteSessionToMain(
   navigateToMainSession(storedSessionId, navigate, ownerRoute, true, true)
 }
 
+let openAttempt = 0
+
 export function openSession(
   storedSessionId: string,
   navigate: OpenSessionNavigate,
   intent: OpenSessionIntent = 'in-place',
-  workspaceScope: OpenSessionWorkspaceScope = { workspaceMode: 'sessions' }
-): void {
+  workspaceScope: OpenSessionWorkspaceScope = { workspaceMode: 'sessions' },
+  options: OpenSessionOptions = {}
+): void | Promise<void> {
   if (!storedSessionId) {
     return
   }
 
+  const attempt = ++openAttempt
   const popOut = intent === 'window' && canOpenSessionWindow()
 
   // A separate window has its own caches: the redesign's cross-profile list must
@@ -174,16 +197,33 @@ export function openSession(
     return
   }
 
-  if (!canOpenSessionOwner(storedSessionId, workspaceScope.ownerRoute)) {
+  const validated = admitSessionOpen(storedSessionId, workspaceScope, intent, options)
+  if (!validated) {
     return
   }
+  const owner = workspaceScope.ownerRoute
+  if (owner && !sessionOwnerOpenable(storedSessionId, owner)) {
+    // All regular opens stay synchronous. Only a previously quarantined, exact
+    // row can pass admission in preview mode without being openable yet.
+    const scope = { ...workspaceScope, ownerRoute: { ...owner } }
+    return confirmPortalRecovery(storedSessionId, scope.ownerRoute,
+      () => attempt === openAttempt && !!admitSessionOpen(storedSessionId, scope, intent, options),
+      () => finishSessionOpen(storedSessionId, navigate, intent, scope, options, false, storedSessionId))
+  }
+  finishSessionOpen(storedSessionId, navigate, intent, validated.scope, options, popOut, validated.focusId)
+}
+
+function finishSessionOpen(
+  storedSessionId: string, navigate: OpenSessionNavigate, intent: OpenSessionIntent,
+  workspaceScope: OpenSessionWorkspaceScope, options: OpenSessionOptions, popOut: boolean, focusId: string
+): void {
 
   // Any explicit open/focus means the user has seen the finished-turn marker.
   // Must run BEFORE the focus short-circuits below: clicking a session that is
   // already on screen (open tile, or the main session) would otherwise return
   // at focusOpenSession and never clear its unread dot.
   markSessionRead(storedSessionId)
-  setSessionTileWorkspaceScope(storedSessionId, workspaceScope)
+  setSessionTileWorkspaceScope(focusId, workspaceScope)
 
   if (popOut) {
     void openSessionInNewWindow(storedSessionId, { ownerRoute: workspaceScope.ownerRoute })
@@ -208,7 +248,7 @@ export function openSession(
     // Canonical relationship chats explicitly own the main workspace. Route
     // even when the session is already open as a tile; resumeSession removes
     // that redundant tile when the main surface binds.
-    navigateToMainSession(storedSessionId, navigate, workspaceScope.ownerRoute, true, true)
+    navigateToMainSession(storedSessionId, navigate, workspaceScope.ownerRoute, true, true, options.onMainOpen)
 
     return
   }
@@ -245,7 +285,8 @@ export function openSession(
         navigate,
         workspaceScope.ownerRoute,
         focusedSessionNeedsRoute(focused, $workspaceIsPage.get()),
-        focused === 'main'
+        focused === 'main',
+        focused === 'main' ? options.onMainOpen : undefined
       )
 
       return
@@ -254,10 +295,7 @@ export function openSession(
     // Nothing to jump to, but an open tab may still be an empty "New session" —
     // that's the tab the user would have typed into, so spend it rather than
     // stacking a second blank one beside it.
-    if (
-      spendBlankDraft &&
-      reuseBlankDraftTile(storedSessionId, workspaceScope)
-    ) {
+    if (spendBlankDraft && reuseBlankDraftTile(storedSessionId, workspaceScope)) {
       noteSessionVisit(navigate, storedSessionId, workspaceScope, { before: focusBefore, focused: 'tile' })
 
       return
@@ -271,16 +309,116 @@ export function openSession(
     return
   }
 
-  openInPlace(storedSessionId, navigate, workspaceScope, focusBefore)
+  openInPlace(focusId, navigate, workspaceScope, {
+    directClick: intent === 'in-place',
+    focusBefore,
+    onMainOpen: options.onMainOpen
+  })
 }
 
-/** Jump to the session already on screen, or replace the focused session tab.
- * A main hit under a full page still needs to route back to the chat. */
+/** Bare ids key main, tiles and read markers. Validate before changing any
+ * of them, including while Portal is still discovering registered owners. */
+function admitSessionOpen(
+  id: string,
+  scope: OpenSessionWorkspaceScope,
+  intent: OpenSessionIntent,
+  options: OpenSessionOptions
+): { focusId: string; scope: OpenSessionWorkspaceScope } | null {
+  const explicitRow = scope.workspaceMode === 'sessions' && scope.ownerRoute && (intent === 'in-place' || intent === 'tab')
+  if (!canOpenSessionOwner(id, scope.ownerRoute, explicitRow ? 'preview' : undefined)) {
+    return null
+  }
+  if (!$sessionListSpansProfiles.get() || !isMainWindow() || scope.workspaceMode !== 'sessions') {
+    return { focusId: id, scope }
+  }
+
+  // Search can expose a foreign twin or a quarantined root outside Recents.
+  // Never let those temporary rows choose an owner for an unrouted open.
+  const rows = explicitRow ? portalOpenEvidence().rows : ownerLookupSessionRows()
+  const aliases = lineageAliases(id, rows)
+  const matching = rows.filter(row => aliases.some(alias => sessionMatchesStoredId(row, alias)))
+  const selected = $selectedStoredSessionId.get()
+  const mainOwner = selected && aliases.includes(selected) ? runtimeSessionOwner($activeSessionId.get()) : undefined
+  const { owner, conflict } = resolveOpenOwner(matching, aliases, scope.ownerRoute, mainOwner, options.legacyUntaggedRow)
+  if (conflict) {
+    notify({
+      kind: 'error',
+      title: translateNow('desktop.sessionOwnerConflictTitle'),
+      message: translateNow('desktop.sessionOwnerConflictBody')
+    })
+    return null
+  }
+  if (!owner) {
+    return { focusId: id, scope }
+  }
+  // Read-only preflight. Never recover via an alias or an inferred owner.
+  if (aliases.some(alias => !canOpenSessionOwner(alias, owner,
+    explicitRow && aliases.length === 1 && alias === id ? 'preview' : undefined))) {
+    return null
+  }
+
+  // A pin or agent row can live outside Recents. Front the already-open
+  // pane under the admitted owner's actual key, not a foreign alias.
+  const own = lineageAliases(id, rows.filter(row => sessionOwnerMatchesRoute(sessionOwnerRouteFromRow(row), owner)))
+  const focusId = portalOpenAlias(id, intent, own, selected)
+  return { focusId, scope: scope.ownerRoute ? scope : { ...scope, ownerRoute: owner } }
+}
+
+function portalOpenAlias(id: string, intent: OpenSessionIntent, aliases: string[], selected: string | null): string {
+  if (intent !== 'in-place' || aliases.length <= 1) {
+    return id
+  }
+  return $sessionTiles.get().find(tile => aliases.includes(tile.storedSessionId))?.storedSessionId ??
+    (selected && aliases.includes(selected) ? selected : id)
+}
+
+function resolveOpenOwner(
+  rows: ReturnType<typeof ownerLookupSessionRows>,
+  aliases: string[],
+  explicitOwner: SessionProfileRoute | undefined,
+  mainOwner: ReturnType<typeof runtimeSessionOwner>,
+  legacyUntaggedRow?: boolean
+) {
+  const registered = $connectionsRegistry.get()
+  const hints = aliases.flatMap(getSessionOwnerHints)
+  // A legacy list row outranks a lone persisted hint, not a live binding or another exact row.
+  const trustLegacyRow = legacyUntaggedRow && !hasRegistryTopology() && hints.length === 1
+  const owners = [
+    ...rows.map(row => sessionOwnerRouteFromRow(row) ?? (registered
+      ? sessionOwnerRouteFromRow({ connection_id: sessionTitleRowConnection(row), profile: row.profile })
+      : undefined)),
+    ...(trustLegacyRow ? [] : hints),
+    ...$sessionTiles.get().filter(tile => aliases.includes(tile.storedSessionId)).map(tile => tile.ownerRoute),
+    typeof mainOwner === 'object' ? mainOwner : undefined
+  ]
+  const owner = explicitOwner ?? owners.find(candidate => candidate != null)
+  const bareProfiles = new Set(rows.filter(row => !row.connection_id?.trim())
+    .map(row => row.profile?.trim()).filter(Boolean))
+  const conflict = owner
+    ? owners.some(candidate => candidate && !sessionOwnerMatchesRoute(candidate, owner)) ||
+      [...bareProfiles].some(profile => profile !== (owner.targetProfile ?? owner.profile))
+    : bareProfiles.size > 1
+  return { conflict, owner }
+}
+
+interface InPlaceOptions {
+  directClick: boolean
+  focusBefore: null | string
+  onMainOpen?: OpenSessionOptions['onMainOpen']
+}
+
+/**
+ * Already on screen (open tile, or the main session)? Jump to its tab;
+ * otherwise open it in or beside the focused chat, or route into main.
+ * From a full page (artifacts, skills, …) a `'main'` hit
+ * still has to route back: fronting the workspace tab alone leaves the page
+ * showing.
+ */
 function openInPlace(
   storedSessionId: string,
   navigate: OpenSessionNavigate,
   workspaceScope: OpenSessionWorkspaceScope,
-  focusBefore: null | string
+  { directClick, focusBefore, onMainOpen }: InPlaceOptions
 ): void {
   const focused = focusOpenSession(storedSessionId, workspaceScope)
 
@@ -288,7 +426,12 @@ function openInPlace(
   // chat main already holds. The fallback below fronts that chat.
   const mainHolds = lineageAliases(storedSessionId, $sessions.get()).includes($selectedStoredSessionId.get() ?? '')
 
-  if (!focused && !mainHolds && openInFocusedSessionTab(storedSessionId, workspaceScope)) {
+  const openInTab = () =>
+    directClick
+      ? openInFocusedSessionTab(storedSessionId, workspaceScope)
+      : openInFocusedSessionTab(storedSessionId, workspaceScope, false)
+
+  if (!focused && !mainHolds && openInTab()) {
     noteSessionVisit(navigate, storedSessionId, workspaceScope, { before: focusBefore, focused: 'tile' })
 
     return
@@ -301,7 +444,8 @@ function openInPlace(
     navigate,
     workspaceScope.ownerRoute,
     focusedSessionNeedsRoute(focused, $workspaceIsPage.get()),
-    !focused || focused === 'main'
+    !focused || focused === 'main',
+    focused === 'tile' ? undefined : onMainOpen
   )
 
   // The target may also be the chat MAIN already holds — a Bot Mode roster

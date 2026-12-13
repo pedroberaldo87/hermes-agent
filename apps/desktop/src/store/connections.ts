@@ -90,11 +90,12 @@ const $lastProfileByConnection = atom<Record<string, string>>(storedStringRecord
 // Preserve the per-source preference across the initial Electron descriptor:
 // its legacy global profile can briefly be paired with the wrong connection.
 const startupLastProfileByConnection = { ...$lastProfileByConnection.get() }
-let pendingTarget: null | string = null
+let pendingTarget: { key: string; yieldsToFocusedChatRestore: boolean } | null = null
 // Cancels the pick in flight: aborts its activation and points a draft it
 // already re-homed back at the gateway still in front.
 let abandonInFlight: (() => void) | null = null
 let restoreAttempted = false
+let focusedChatRestoreClaimed = false
 let switchRevision = 0
 
 export const $pendingConnectionId = atom<null | string>(null)
@@ -176,9 +177,25 @@ export function _resetConnectionsForTests(): void {
   $lastProfileByConnection.set({})
   pendingTarget = null
   restoreAttempted = false
+  focusedChatRestoreClaimed = false
   switchRevision = 0
   tentativeRehome = null
   $pendingConnectionId.set(null)
+}
+
+/** The window found its last focused chat on its owning agent. A launch-mode
+ * fallback must not replace that destination with a draft, even before the
+ * router selects the session or its runtime finishes resuming. */
+export function claimFocusedChatRestore(): void {
+  focusedChatRestoreClaimed = true
+}
+
+function coalescesWithPendingTarget(key: string, restoreOnBoot: boolean): boolean {
+  if (pendingTarget?.key !== key) {
+    return false
+  }
+  // A manual choice must not join a boot pick that now has to yield.
+  return restoreOnBoot || !pendingTarget.yieldsToFocusedChatRestore || !focusedChatRestoreClaimed
 }
 
 // A gateway pick is a new-chat intent on THAT gateway: keep the registry
@@ -403,7 +420,7 @@ async function restoreConnection(connectionId: string, options: SelectConnection
   const restore = selectConnection(connectionId, { ...options, restore: true })
   // selectConnection claims its revision before its first await.
   const revision = switchRevision
-  const ownsPick = () => revision === switchRevision && pendingTarget?.startsWith(`${connectionId}::`) === true
+  const ownsPick = () => revision === switchRevision && pendingTarget?.key.startsWith(`${connectionId}::`) === true
 
   if (!crossGateway || !ownsPick()) {
     return restore
@@ -458,6 +475,7 @@ async function reconcileStartupProfile(
   const unchanged =
     revision === switchRevision &&
     pendingTarget === null &&
+    !focusedChatRestoreClaimed &&
     $freshSessionRequest.get() === freshSessionRequest &&
     $activeConnectionId.get() === connectionId &&
     normalizeProfileKey($activeGatewayProfile.get()) === profile &&
@@ -478,7 +496,12 @@ async function reconcileStartupProfile(
   )
 
   if (target) {
-    await restoreConnection(connectionId, { profile: target, userOpenSince, yieldToOpenedSession: true })
+    await restoreConnection(connectionId, {
+      profile: target,
+      userOpenSince,
+      yieldToFocusedChatRestore: true,
+      yieldToOpenedSession: true
+    })
   } else if (
     roster.profiles.some(candidate => candidate.name === profile) &&
     (served === null || served.has(profile))
@@ -495,9 +518,11 @@ async function restorePreferredConnection(
   freshSessionRequest: number,
   userOpenSince: number
 ): Promise<void> {
+  if (focusedChatRestoreClaimed) {
+    return
+  }
   if ($activeConnectionId.get() !== preferredId) {
-    await restoreConnection(preferredId, { userOpenSince })
-
+    await restoreConnection(preferredId, { userOpenSince, yieldToFocusedChatRestore: true })
     return
   }
 
@@ -506,7 +531,12 @@ async function restorePreferredConnection(
 
   // The roster read is a window: a pick that landed meanwhile saved its own
   // source, and the reconcile's own switch already saved this one.
-  if (revision === switchRevision && pendingTarget === null && $activeConnectionId.get() === preferredId) {
+  if (
+    !focusedChatRestoreClaimed &&
+    revision === switchRevision &&
+    pendingTarget === null &&
+    $activeConnectionId.get() === preferredId
+  ) {
     await rememberConnection(preferredId)
   }
 }
@@ -649,19 +679,23 @@ export interface SelectConnectionOptions {
   restore?: boolean
   /** The launch restores: the user-open revision (store/session-open-intent)
    *  at window start. A chat the person opened since then wins over the
-   *  restore, however early it was opened; a chat selected automatically (the
-   *  cold-start route resume) does not bump it, so the restore still lands. */
+   *  restore, however early it was opened. Automatic opens do not bump it. */
   userOpenSince?: number
-  /** The startup profile re-home only: it gives way to a conversation opened
-   *  while it dials. Other silent restores keep main's behaviour (the restore
-   *  wins), since a session selected during them may itself be automatic. */
+  /** The startup source/profile preference yields to a validated last focused
+   *  chat, even if the preference began dialing before the chat was found. */
+  yieldToFocusedChatRestore?: boolean
+  /** The startup profile re-home also gives way to any conversation selected
+   *  while it dials, not just the validated last focused chat. */
   yieldToOpenedSession?: boolean
 }
 
-/** A launch restore never closes a conversation the person opened, and the
- *  startup re-home never closes one opened while it dialed. */
+/** Recheck before activation, which can be well after the launch decision. */
 function restoreYields(options: SelectConnectionOptions, openedSession: string): boolean {
   if (options.userOpenSince !== undefined && currentUserSessionOpen() !== options.userOpenSince) {
+    return true
+  }
+
+  if (options.yieldToFocusedChatRestore && focusedChatRestoreClaimed) {
     return true
   }
 
@@ -761,7 +795,7 @@ export async function selectConnection(connectionId: string, options: SelectConn
     return activeProfile === null || activeProfile === targetProfile
   }
 
-  if (pendingTarget === targetKey) {
+  if (coalescesWithPendingTarget(targetKey, restoreOnBoot)) {
     return
   }
 
@@ -791,7 +825,7 @@ export async function selectConnection(connectionId: string, options: SelectConn
   const openedSession = openSessionKey()
   const activation = new AbortController()
   let undoRehome = (): void => undefined
-  pendingTarget = targetKey
+  pendingTarget = { key: targetKey, yieldsToFocusedChatRestore: options.yieldToFocusedChatRestore === true }
 
   abandonInFlight = () => {
     activation.abort()
