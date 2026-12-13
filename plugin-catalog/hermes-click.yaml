@@ -1,0 +1,21 @@
+name: hermes-click
+title: Hermes Click
+repo: https://github.com/pedroberaldo87/Hermes-Click
+sha: a7792ad7921df735c97f8b0e73984fa6256e58dd
+image: https://raw.githubusercontent.com/pedroberaldo87/Hermes-Click/a7792ad7921df735c97f8b0e73984fa6256e58dd/docs/cover.jpg
+version: "0.1.0"
+maintainer: pedroberaldo87
+tier: community
+category: automation
+requires_hermes: ">=1.0.2"
+platforms: [macos, linux]
+description: Acknowledge automatic alerts or snooze them for five minutes in a private Telegram chat. Local receipts only.
+known_issues:
+  - Requires an existing Telegram gateway, a private profile and explicit numeric bot and recipient IDs.
+  - Runs in process. Stores alert text and receipts locally. Cron success means queued, not delivered.
+  - Only text alerts in one private chat. No command execution or publication approvals.
+capabilities:
+  provides_tools: []
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []
