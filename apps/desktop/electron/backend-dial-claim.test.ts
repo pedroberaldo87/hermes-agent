@@ -1,10 +1,26 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { BackendDialClaims, DIAL_ROUTE_REPLACED } from './backend-dial-claim'
+import { BackendDialClaims, DIAL_ROUTE_REPLACED, dialClaimScopeKey } from './backend-dial-claim'
 import { backendScopeKey, parseBackendScopeKey } from './connection-registry'
 import { resolveDesktopConnectionRequest } from './desktop-profile'
 
 describe('BackendDialClaims (#90812)', () => {
+  it.each([true, false])('does not hand the local roster dial to an unpinned primary on reload (roster first: %s)', async rosterFirst => {
+    const claims = new BackendDialClaims()
+    const windowRoute = resolveDesktopConnectionRequest(undefined, {
+      connectionId: 'Max', profile: 'default', registryScoped: false
+    }, 'default')
+    const roster = vi.fn(async () => 'Air')
+    const primary = vi.fn(async () => 'Max')
+    const localRequest = () => claims.run(dialClaimScopeKey('local', null), roster)
+    const windowRequest = () => claims.run(dialClaimScopeKey(windowRoute.connectionId, windowRoute.profile), primary)
+    const pair = rosterFirst ? [localRequest(), windowRequest()] : [windowRequest(), localRequest()]
+    const duplicate = claims.run(dialClaimScopeKey('local', 'default'), roster)
+    expect(await Promise.all([...pair, duplicate])).toEqual(rosterFirst ? ['Air', 'Max', 'Air'] : ['Max', 'Air', 'Air'])
+    expect(roster).toHaveBeenCalledOnce()
+    expect(primary).toHaveBeenCalledOnce()
+  })
+
   it('coalesces two concurrent dials for the same (connectionId, profile) onto ONE backend spawn', async () => {
     const claims = new BackendDialClaims()
     let spawns = 0

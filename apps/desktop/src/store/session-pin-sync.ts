@@ -36,12 +36,15 @@ import {
   connectionScopeSuffix,
   onConnectionScopeChange
 } from '@/lib/connection-scoped'
+import { isMessagingSource, normalizeSessionSource } from '@/lib/session-source'
+import { nextDeltaFenceTick } from '@/store/delta-refresh-watermarks'
 import { $primaryGatewayRoute } from '@/store/gateway-primary-route'
 import { $pinnedSessionIds, adoptPinnedSession, dropPinnedSession } from '@/store/layout'
 import {
   type PinIntent,
   type PinIntents,
   readPinIntents,
+  readSessionPin,
   setPinIntentSink,
   updatePinIntent,
   withoutPinIntent
@@ -82,7 +85,76 @@ const inflight = new Map<string, number>()
 let lastRev = 0
 
 function needsPinMigration(row: SessionInfo): boolean {
-  return !isSidebarSnapshotRow(row) && typeof row.pinned !== 'boolean'
+  return !isSidebarSnapshotRow(row) && readSessionPin(row.pinned) === undefined
+}
+
+const landedPortalPins = new Map<string, { at: number; row: SessionInfo; value: boolean }>()
+export const $portalPinReadRevision = atom(0)
+
+function portalPinKey(row: SessionInfo, fallbackOwner?: string | null): string {
+  return JSON.stringify([
+    row.connection_id?.trim() || fallbackOwner || rowConnectionId(row),
+    normalizeProfileKey(row.profile),
+    sessionPinId(row)
+  ])
+}
+
+export function hasLandedPortalPin(row: SessionInfo): boolean {
+  return landedPortalPins.has(portalPinKey(row))
+}
+
+/** An acknowledgement outranks reads started before it, and rows replayed because no answer
+ * arrived. Only a covered, newer read with an explicit flag can retire it. */
+export function keepLandedPortalPin(row: SessionInfo, startedAt?: number, owner?: string | null): SessionInfo {
+  const key = portalPinKey(row, owner)
+  const landed = landedPortalPins.get(key)
+
+  if (!landed) {
+    return row
+  }
+
+  if (startedAt !== undefined && startedAt > landed.at && readSessionPin(row.pinned) !== undefined) {
+    landedPortalPins.delete(key)
+    $portalPinReadRevision.set($portalPinReadRevision.get() + 1)
+
+    return row
+  }
+
+  return row.pinned === landed.value ? row : { ...row, pinned: landed.value }
+}
+
+/** The complete recents list backfills pinned rows. Its covered absence also retires a
+ * search-only acknowledgement; partial, paginated and profile-specific reads cannot. */
+export function retireUnlistedPortalPins(
+  rows: readonly SessionInfo[],
+  uncovered: readonly string[],
+  startedAt: number,
+  owner?: string | null
+): void {
+  if (!landedPortalPins.size) {
+    return
+  }
+
+  const present = new Set(rows.map(row => portalPinKey(row, owner)))
+  const missing = new Set(uncovered)
+  const before = landedPortalPins.size
+
+  for (const [key, { at, row }] of landedPortalPins) {
+    if (
+      startedAt > at &&
+      row.connection_id &&
+      !missing.has(row.connection_id) &&
+      !present.has(key) &&
+      !isMessagingSource(row.source) &&
+      normalizeSessionSource(row.source) !== 'cron'
+    ) {
+      landedPortalPins.delete(key)
+    }
+  }
+
+  if (landedPortalPins.size !== before) {
+    $portalPinReadRevision.set($portalPinReadRevision.get() + 1)
+  }
 }
 
 /**
@@ -337,8 +409,8 @@ function ownedByPinScope(row: SessionInfo, portalOwner?: string): boolean {
 }
 
 function loadedSessionRows(): SessionInfo[] {
-  return [...$sessions.get(), ...$cronSessions.get(), ...$messagingSessions.get(), ...portalSessionRows()].filter(row =>
-    ownedByPinScope(row)
+  return [...$sessions.get(), ...$cronSessions.get(), ...$messagingSessions.get(), ...portalSessionRows()].filter(
+    row => ownedByPinScope(row) && !isSidebarSnapshotRow(row)
   )
 }
 
@@ -427,7 +499,7 @@ function applyRowPinned(
 
     const next = rows.map(row => {
       if (
-        typeof row.pinned !== 'boolean' ||
+        (readSessionPin(row.pinned) === undefined && !markMatching) ||
         (row.pinned === pinned && (!markMatching || (row as OptimisticSessionRow)[optimisticPin])) ||
         !sessionMatchesStoredId(row, pinId) ||
         !(connection
@@ -674,7 +746,9 @@ function pullRemotePins(intents: PinIntents): void {
 
   for (const row of rowsByPinId(loadedSessionRows()).values()) {
     // A backend without the flag has no opinion; never act on `undefined`.
-    if (typeof row.pinned !== 'boolean') {
+    const rowPinned = readSessionPin(row.pinned)
+
+    if (rowPinned === undefined) {
       continue
     }
 
@@ -700,7 +774,7 @@ function pullRemotePins(intents: PinIntents): void {
         if (Date.now() - guard.at >= WRITE_GUARD_MS) {
           unconfirmed.delete(guardKey)
         }
-      } else if (guard.value === row.pinned) {
+      } else if (guard.value === rowPinned) {
         unconfirmed.delete(guardKey)
       } else if (Date.now() - guard.at < WRITE_GUARD_MS) {
         continue
@@ -1035,6 +1109,7 @@ export function settleRemotePinWrite(
   captured?: Pick<CapturedPinEdits, 'intents' | 'matches'>
 ): void {
   const pinId = sessionPinId(row)
+  landedPortalPins.set(portalPinKey(row), { at: nextDeltaFenceTick(), row, value: pinned })
   const profile = normalizeProfileKey(row.profile)
   const intents = captured?.intents ?? readPinIntents()
   const matches = captured?.matches ?? ((edit: PinIntent) => matchesPinOwner(edit, effectiveSidebarOwner(row)))

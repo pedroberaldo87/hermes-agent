@@ -98,6 +98,7 @@ import { requestForSessionProfile, type SessionProfileRoute } from '@/store/sess
 import {
   $sessionTiles,
   clearAllSessionStates,
+  discardSessionTile,
   dropSessionState,
   knownOwnerForSession,
   publishSessionState,
@@ -105,6 +106,7 @@ import {
   sessionTileOwnerRoute
 } from '@/store/session-states'
 import { $sessionSeenCounts, $unreadFinishedMarkers } from '@/store/session-unread'
+import { $shellChoice } from '@/store/shell-variant'
 import { $subagentsBySession, type SubagentProgress } from '@/store/subagents'
 import { $retainedTodosBySession, $todosBySession, clearSessionTodos } from '@/store/todos'
 import { loadTranscriptTail, saveTranscriptTail } from '@/store/transcript-tail-cache'
@@ -115,6 +117,7 @@ import { NEW_CHAT_ROUTE, sessionRoute } from '../../routes'
 import type { ClientSessionState } from '../../types'
 
 import { pinnedOwnerCount, pinnedStoredSessionIdsForOwner, releaseStoredSessionPins } from './session-context-drift'
+import { storedSession } from './stored-session-fixture'
 import { applySessionInfoStatePatch, sessionInfoStatePatch } from './use-message-stream/utils'
 import { captureSteeringSession } from './use-prompt-actions/steering-session'
 import { useSessionActions } from './use-session-actions'
@@ -175,25 +178,6 @@ type HarnessHandle = Pick<
   | 'startFreshSessionDraft'
 > &
   Pick<ReturnType<typeof useSessionActions>, 'submitTextToNewSession'>
-
-function storedSession(overrides: Partial<SessionInfo> = {}): SessionInfo {
-  return {
-    ended_at: null,
-    id: 'stored-1',
-    input_tokens: 0,
-    is_active: false,
-    last_active: 1,
-    message_count: 0,
-    model: null,
-    output_tokens: 0,
-    preview: null,
-    source: 'desktop',
-    started_at: 1,
-    title: 'stored',
-    tool_call_count: 0,
-    ...overrides
-  }
-}
 
 function Harness({
   activeSessionId = null,
@@ -265,6 +249,8 @@ beforeEach(() => {
 describe('desktop branch creation idempotency', () => {
   afterEach(() => {
     cleanup()
+    // The first case opens this child in a tile. The route-race case must start without that binding.
+    discardSessionTile('stored-branch')
     setSessions([])
   })
 
@@ -3893,9 +3879,17 @@ describe('branchStoredSession desktop source tagging', () => {
 // enforces this from the tile side; resumeSession enforces it from the main
 // side by dropping an existing tile when the session loads into main (cold-start
 // restore, a pasted/⌘K route, a notification jump), so it can't render twice.
-describe('resumeSession drops a redundant tile when the session loads into main', () => {
+describe('Classic: resumeSession drops a redundant tile when the session loads into main', () => {
+  let previousShell: boolean | null
+  beforeEach(() => {
+    // These legacy tiles carry only an id. Portal cannot assume that proves
+    // their owner; its confirmed, owner-aware handoff has separate tests.
+    previousShell = $shellChoice.get()
+    $shellChoice.set(false)
+  })
   afterEach(() => {
     cleanup()
+    $shellChoice.set(previousShell)
     setActiveSessionId(null)
     setResumeFailedSessionId(null)
     setMessages([])

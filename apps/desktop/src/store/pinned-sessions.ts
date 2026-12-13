@@ -100,6 +100,11 @@ export function readPinIntents(scope = activeGatewayScopeSuffix()): PinIntents {
   return scope === activeGatewayScopeSuffix() ? $pinIntents.get() : {}
 }
 
+/** Older reads and snapshots can carry SQLite's integer representation. Absence is not an unpin. */
+export function readSessionPin(value: unknown): boolean | undefined {
+  return value === true || value === 1 ? true : value === false || value === 0 ? false : undefined
+}
+
 // Pins are CONNECTION-scoped, not global: they are lists of session ids owned by
 // one gateway's state.db, and multiple windows in this app can be connected to
 // different gateways while sharing one localStorage area. A global key here is

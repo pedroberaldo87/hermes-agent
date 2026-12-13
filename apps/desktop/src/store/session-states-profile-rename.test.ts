@@ -20,6 +20,26 @@ describe('migrateTilesForProfile', () => {
     vi.resetModules()
   })
 
+  it('drops only the deleted backend profile’s remembered titles, including aliases on cold reload', async () => {
+    const cache = await import('./session-tab-title-cache')
+    const removed = { connectionId: 'air', profile: 'research' }
+    const twinMachine = { ...removed, connectionId: 'max' }
+    const twinProfile = { ...removed, profile: 'default' }
+    const remembered = { id: 'tip', segment: 1, startedAt: 42 }
+    for (const [owner, title] of [[removed, 'Air'], [twinMachine, 'Max'], [twinProfile, 'Default']] as const) {
+      cache.confirmTabTitle(owner, new Set(['root', 'tip']), remembered, title, [])
+    }
+
+    const { dropTilesForProfile } = await import('./session-states')
+    dropTilesForProfile('alias', { connectionId: 'air', profile: 'alias', targetProfile: 'research' })
+    expect.soft(cache.rememberedTabTitle(removed, 'root')).toBeUndefined()
+    vi.resetModules()
+    const cold = await import('./session-tab-title-cache')
+    expect(cold.rememberedTabTitle(removed, 'tip')).toBeUndefined()
+    expect(cold.rememberedTabTitle(twinMachine, 'root')?.text).toBe('Max')
+    expect(cold.rememberedTabTitle(twinProfile, 'tip')?.text).toBe('Default')
+  })
+
   it('moves tabs, bot tiles, cached tails, remembered ids and owner hints to the new profile name', async () => {
     const storage = await import('@/lib/storage')
     storage.writeJson('hermes.desktop.sessionTiles.v2', {

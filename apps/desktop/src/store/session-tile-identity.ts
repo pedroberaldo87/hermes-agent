@@ -1,8 +1,17 @@
 import type { WorkspaceMode } from '@/contrib/types'
+import type { SessionInfo } from '@/types/hermes'
 
 import { normalizeProfileKey } from './profile'
+import {
+  getSessionOwnerHint,
+  getSessionOwnerHints,
+  lineageAliases,
+  ownerLookupSessionRows,
+  sessionMatchesStoredId,
+  sessionOwnerRouteFromRow
+} from './session'
 import { TILE_PANE_PREFIX } from './session-focus'
-import { isSessionOwnerRoute, type SessionOwnerScope } from './session-request-router'
+import { isSessionOwnerRoute, type SessionOwnerRoute, type SessionOwnerScope } from './session-request-router'
 import type { SessionTile } from './session-states'
 
 export function ownerProfileKey(owner: SessionOwnerScope): string | undefined {
@@ -28,6 +37,29 @@ export function sameSessionOwner(left: SessionOwnerScope, right: SessionOwnerSco
   }
 
   return false
+}
+
+export function rowBelongsToTileOwner(row: SessionInfo, owner: SessionOwnerRoute): boolean {
+  const route = sessionOwnerRouteFromRow(row)
+  return Boolean(route && route.connectionId === owner.connectionId &&
+    normalizeProfileKey(route.profile) === normalizeProfileKey(owner.targetProfile ?? owner.profile))
+}
+
+export function hasConflictingPortalOwner(id: string, owner: SessionOwnerRoute, rows: SessionInfo[]): boolean {
+  return getSessionOwnerHints(id).some(route => !sameSessionOwner(route, owner)) ||
+    rows.some(row => sessionMatchesStoredId(row, id) && row.connection_id && !rowBelongsToTileOwner(row, owner))
+}
+
+export function legacyPortalOwnerEvidence(id: string) {
+  // An exact persisted owner hint is a receipt for this id; the window's
+  // bucket, a bare profile or an alias alone cannot supply that receipt.
+  const owner = getSessionOwnerHint(id)
+  if (!owner) {
+    return undefined
+  }
+  const rows = ownerLookupSessionRows()
+  const aliases = lineageAliases(id, rows.filter(row => rowBelongsToTileOwner(row, owner)))
+  return aliases.some(alias => hasConflictingPortalOwner(alias, owner, rows)) ? undefined : { owner, aliases }
 }
 
 export function tileWorkspaceMode(tile: SessionTile): WorkspaceMode {
@@ -129,6 +161,35 @@ export const toStoredTile = (t: SessionTile): StoredTile => ({
   ...(t.workspaceOwnerKey ? { workspaceOwnerKey: t.workspaceOwnerKey } : {}),
   ...(t.workspaceTabTitle ? { workspaceTabTitle: t.workspaceTabTitle } : {})
 })
+
+/** The pane key is a bare stored id. Rewrite dock references only when the
+ * old pane in this strip unambiguously belongs to the rotating owner. */
+export function rotateOwnedTiles<T extends StoredTile>(
+  tiles: T[], previous: string, next: string, owner: SessionOwnerRoute
+): T[] {
+  const owns = (tile: T) => tileWorkspaceMode(tile) === 'sessions' && sameSessionOwner(tile.ownerRoute, owner)
+  const stale = tiles.find(tile => tile.storedSessionId === previous && owns(tile))
+  if (!stale || tiles.some(tile => tile.storedSessionId === next && !owns(tile))) {
+    return tiles
+  }
+  const oldPane = `${TILE_PANE_PREFIX}${previous}`
+  const newPane = `${TILE_PANE_PREFIX}${next}`
+  const ambiguousDock = tiles.some(tile => tile.storedSessionId === previous && !owns(tile))
+  return tiles.flatMap(tile => {
+    if (tile !== stale && owns(tile) && (tile.storedSessionId === previous || tile.storedSessionId === next)) {
+      return []
+    }
+    const rotated = tile === stale ? { ...tile, storedSessionId: next } : tile
+    if (ambiguousDock || (rotated.anchor !== oldPane && rotated.before !== oldPane)) {
+      return [rotated]
+    }
+    return [{
+      ...rotated,
+      anchor: rotated.anchor === oldPane ? (tile === stale ? undefined : newPane) : rotated.anchor,
+      before: rotated.before === oldPane ? (tile === stale ? undefined : newPane) : rotated.before
+    }]
+  })
+}
 
 export function parseTileList(value: unknown): StoredTile[] {
   return Array.isArray(value)

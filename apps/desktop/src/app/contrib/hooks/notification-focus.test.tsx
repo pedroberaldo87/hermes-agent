@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 
 import { paneMirror } from '@/app/chat/pane-mirror'
 import { sessionRoute, syncWorkspaceRoute } from '@/app/routes'
+import type * as SessionHistory from '@/app/shell/session-history'
 import { group } from '@/components/pane-shell/tree/model'
 import * as tree from '@/components/pane-shell/tree/store'
 import { registry } from '@/contrib/registry'
@@ -12,6 +13,7 @@ import {
   $selectedStoredSessionId,
   $sessionResumeRequest,
   _resetSessionOwnerHintsForTests,
+  requestSessionResume,
   setSessionOwnerHint,
   setSessions
 } from '@/store/session'
@@ -28,7 +30,14 @@ import { $portalPreferred, setPortalPreferred } from '@/store/shell-variant'
 
 import { useDesktopIntegrations } from './use-desktop-integrations'
 
+// Session-visit history entries are covered by shell/session-history tests; this spec asserts routing only.
+vi.mock('@/app/shell/session-history', async importOriginal => ({
+  ...(await importOriginal<typeof SessionHistory>()),
+  noteSessionVisit: vi.fn()
+}))
+
 const originalBridge = window.hermesDesktop
+const originalPortal = $portalPreferred.get()
 
 beforeAll(() => {
   const dispose = registry.register({
@@ -67,12 +76,18 @@ afterEach(() => {
     discardSessionTile(tile.storedSessionId)
   }
 
+  $activeSessionId.set(null)
   $selectedStoredSessionId.set(null)
+  setPortalPreferred(originalPortal)
   window.hermesDesktop = originalBridge
   syncWorkspaceRoute('/')
 })
 
-it('a native click reveals the existing remote Bot tab without changing its owner or duplicating main', () => {
+it('a Portal notification reveals the existing remote Bot tab without dropping the owner of main under Settings', () => {
+  setPortalPreferred(true)
+  const mainOwner = { connectionId: 'main-max', profile: 'research' }
+  recordSessionEventScope({ ...mainOwner, session_id: 'main-runtime' })
+  $activeSessionId.set('main-runtime')
   let fire!: (id: string) => void
   window.hermesDesktop = {
     onFocusSession: callback => {
@@ -116,8 +131,8 @@ it('a native click reveals the existing remote Bot tab without changing its owne
   expect(tree.isPaneVisible('session-tile:bot-chat')).toBe(true)
   expect($sessionTiles.get()).toEqual(before)
   expect($selectedStoredSessionId.get()).toBe('main-chat')
-  // Close the overlay without navigating main onto the tile's conversation.
-  expect(navigate).toHaveBeenCalledWith(sessionRoute('main-chat'), { replace: true })
+  // Close the overlay without navigating main onto the tile's conversation or losing its exact route.
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(sessionRoute('main-chat', mainOwner), { replace: true })
 })
 
 it.each([true, false])(
@@ -381,7 +396,7 @@ it('pops out Mini when an earlier Hub tile becomes the first lineage alias match
   }
 })
 
-it('queues requestSessionResume with the captured notification owner when opening into a blank main draft', () => {
+it.each([true, false])('queues the captured notification owner for an admitted blank-main open (portal=%s)', portal => {
   let fire!: (id: string, owner?: { connectionId?: null | string; profile?: null | string }) => void
   window.hermesDesktop = {
     onFocusSession: callback => {
@@ -394,8 +409,13 @@ it('queues requestSessionResume with the captured notification owner when openin
   $selectedStoredSessionId.set(null)
   $activeSessionId.set(null)
   $sessionResumeRequest.set(null)
+  setPortalPreferred(portal)
   $connection.set({ connectionId: 'local', mode: 'remote', profile: 'default' } as never)
-  setSessionOwnerHint('shared-chat', { connectionId: 'local', mode: 'local', profile: 'default' })
+  // Classic retains its legacy path. Portal refuses conflicting owner hints
+  // (covered below), so prove its positive case with a matching hint.
+  setSessionOwnerHint('shared-chat', portal
+    ? { connectionId: 'mini', profile: 'research' }
+    : { connectionId: 'local', mode: 'local', profile: 'default' })
 
   try {
     renderHook(() =>
@@ -426,5 +446,59 @@ it('queues requestSessionResume with the captured notification owner when openin
     _resetSessionOwnerHintsForTests({ storage: true })
     $sessionResumeRequest.set(null)
     $connection.set(null)
+  }
+})
+
+it('a Portal notification refused by a cross-owner alias leaves Settings and a queued main resume alone', () => {
+  let fire!: (id: string, owner?: { connectionId?: null | string; profile?: null | string }) => void
+  window.hermesDesktop = {
+    onFocusSession: callback => {
+      fire = callback
+      return () => undefined
+    }
+  } as Window['hermesDesktop']
+  const navigate = vi.fn()
+  const prevPortal = $portalPreferred.get()
+  setPortalPreferred(true)
+  $selectedStoredSessionId.set(null)
+  $activeSessionId.set(null)
+  const owner = { connectionId: 'mini', profile: 'research' }
+  requestSessionResume('prior-main', owner)
+  const queued = $sessionResumeRequest.get()
+  setSessions([{
+    _lineage_ids: ['root', 'tip'],
+    _lineage_root_id: 'root',
+    connection_id: 'mini',
+    id: 'tip',
+    profile: 'research',
+    source: 'desktop'
+  } as never])
+  setSessionOwnerHint('root', { connectionId: 'local', profile: 'research' })
+
+  try {
+    renderHook(() => useDesktopIntegrations({
+      activeProfile: 'default',
+      chatOpen: false,
+      hasPreview: false,
+      locationPathname: '/settings',
+      navigate,
+      profileReady: false,
+      refreshSessions: vi.fn(),
+      resumeLastSession: false,
+      resumeExhaustedSessionId: null,
+      routedSessionId: null,
+      runtimeIdByStoredSessionId: { current: new Map() },
+      sessions: []
+    }))
+
+    act(() => fire('tip', owner))
+    expect.soft(navigate).not.toHaveBeenCalled()
+    expect.soft($sessionResumeRequest.get()).toBe(queued)
+    expect($sessionTiles.get()).toEqual([])
+  } finally {
+    setPortalPreferred(prevPortal)
+    setSessions([])
+    _resetSessionOwnerHintsForTests({ storage: true })
+    $sessionResumeRequest.set(null)
   }
 })

@@ -242,14 +242,13 @@ export function BranchForkMarker({ fork, visible = true }: { fork: BranchForkInf
       return
     }
 
-    if (intent === 'in-place') {
-      requestSessionResume(fork.parentId, fork.ownerRoute)
-    }
-
-    openSession(fork.parentId, navigate ?? (() => {}), intent, {
-      ownerRoute: fork.ownerRoute,
-      workspaceMode: 'sessions'
-    })
+    openSession(
+      fork.parentId,
+      navigate ?? (() => {}),
+      intent,
+      { ownerRoute: fork.ownerRoute, workspaceMode: 'sessions' },
+      { onMainOpen: intent === 'in-place' ? requestSessionResume : undefined }
+    )
   }
 
   return (

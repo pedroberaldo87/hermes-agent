@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 
 import { test } from 'vitest'
 
+import { rt42Host, rt42Rows, rt42Source } from './profile-session-paging-fixture'
 import {
-  applyRegistrySessionTotals,
   buildSidebarSessionSliceParams,
   composeUnifiedSessionResponse,
   fetchAllProfilesAggregatePerProfile,
@@ -32,6 +32,7 @@ import {
   uncoveredRegistryConnections,
   withUncoveredConnections
 } from './profile-session-routing'
+import { applyRegistrySessionTotals } from './registry-session-totals'
 import { assembleSidebarSessionSlices } from './session-slice-assembly'
 
 test('remote session routing includes the mutation snapshot and session reads, no other child route', () => {
@@ -553,34 +554,6 @@ for (const [label, primaryIds] of [
   })
 }
 
-// Review round 2 (RT-42): production primary rows are never tagged with a connection_id, so
-// overlap must come from the BACKEND each side read (its install_id), not from row tags.
-// Unknown identity takes the larger total per profile and never the sum.
-const rt42Host = (all: Array<{ id: string; profile: string; started_at: number }>) => {
-  const profileTotals: Record<string, number> = {}
-
-  for (const row of all) {
-    profileTotals[row.profile] = (profileTotals[row.profile] || 0) + 1
-  }
-
-  return async (_descriptor: unknown, path: string) => {
-    const params = new URL(path, 'http://x').searchParams
-    const start = Number(params.get('offset'))
-    const limit = Number(params.get('limit'))
-
-    return { sessions: all.slice(start, start + limit).map(row => ({ ...row })), total: all.length, profile_totals: profileTotals }
-  }
-}
-
-const rt42Rows = Array.from({ length: 650 }, (_, i) => ({ id: `s${i}`, profile: 'default', started_at: 650 - i }))
-
-const rt42Source = (connectionId: string, backendId?: string) => ({
-  connectionId,
-  kind: 'remote',
-  backends: [{ descriptor: 'r', profileLabel: null }],
-  ...(backendId ? { backendId } : {})
-})
-
 for (const [label, ids] of [
   ['the oldest half of', Array.from({ length: 325 }, (_, i) => 325 + i)],
   ['the newest half of', Array.from({ length: 325 }, (_, i) => i)],
@@ -942,12 +915,42 @@ test('a unified read names the saved gateways it holds no rows from, and only th
 
   const saved = ['local', 'studio', 'quiet', 'broken', 'office'].map(id => ({ id, kind: id === 'local' ? 'local' : 'remote' }))
   // Answered with rows or with none: covered. Failed, or not connected (never read): not covered.
-  assert.deepEqual(uncoveredRegistryConnections(saved, answered), ['broken', 'office'])
+  assert.deepEqual(uncoveredRegistryConnections(saved, answered), ['local', 'broken', 'office'])
   // A gateway the user removed is no longer saved, so nothing keeps its rows.
-  assert.deepEqual(uncoveredRegistryConnections(saved.filter(({ id }) => id !== 'office'), answered), ['broken'])
+  assert.deepEqual(uncoveredRegistryConnections(saved.filter(({ id }) => id !== 'office'), answered), ['local', 'broken'])
+  const local = { connectionId: 'local', kind: 'local', backends: [{ descriptor: 'local', profileLabel: 'default' }] }
+  await fetchRegistrySessionRows([local], new URLSearchParams(), async () => ({ sessions: [], total: 0 }), undefined, answered)
+  assert.deepEqual(uncoveredRegistryConnections(saved, answered), ['broken', 'office'])
   // The batched sidebar slices carry the same answer to the renderer.
   const slice = { sessions: [], uncovered_connections: ['office'] }
   assert.deepEqual(assembleSidebarSessionSlices(slice, slice, slice).messaging.uncovered_connections, ['office'])
+})
+
+test('a partially answered Air source keeps its healthy profile rows without claiming full coverage', async () => {
+  const answered = new Set<string>()
+  const rows = await fetchRegistrySessionRows([{
+    connectionId: 'local', kind: 'local', backends: [
+      { descriptor: 'unavailable', profileLabel: 'default' }, { descriptor: 'healthy', profileLabel: 'work' }
+    ]
+  }], new URLSearchParams(), async descriptor => {
+    if (descriptor === 'unavailable') {throw new Error('local default is offline')}
+    return { sessions: [{ id: 'work-pin', pinned: true }], total: 1 }
+  }, undefined, answered)
+  assert.equal(rows.length, 1)
+  assert.deepEqual(uncoveredRegistryConnections([{ id: 'local', kind: 'local' }], answered), ['local'])
+})
+
+test('remote aggregate stamps its own rows before boot publishes an active connection, preserving explicit twins', async () => {
+  for (const pinned of [null, 'Max']) {
+    const base = { sessions: [{ id: 'same' }, { id: 'same', connection_id: 'local' }], errors: [{ profile: 'work' }] }
+    const owner = await tagPrimaryAggregateRows(base, async () => ({ connectionId: 'Max', mode: 'remote' }), pinned)
+    assert.equal(owner, 'Max')
+    assert.deepEqual(base.sessions.map(row => row.connection_id), ['Max', 'local'])
+    assert.deepEqual(base.errors, [{ connection_id: 'Max', profile: 'work' }])
+  }
+  const unknown = { sessions: [{ id: 'not-local' }] }
+  assert.equal(await tagPrimaryAggregateRows(unknown, async () => ({ mode: 'remote' }), null), null)
+  assert.deepEqual(unknown.sessions, [{ id: 'not-local' }])
 })
 
 test('a gateway the primary backend serves is answered by the primary aggregate, not named uncovered', async () => {
@@ -961,7 +964,7 @@ test('a gateway the primary backend serves is answered by the primary aggregate,
   await fetchRegistrySessionRows([studio], new URLSearchParams({ limit: '20', offset: '0' }), async () => ({ sessions: [], total: 0 }), undefined, answered)
 
   assert.equal((base.sessions[0] as { connection_id?: string }).connection_id, 'cloud')
-  assert.deepEqual(uncoveredRegistryConnections([{ id: 'local', kind: 'local' }, { id: 'cloud', kind: 'remote' }, { id: 'studio', kind: 'remote' }], answered), [])
+  assert.deepEqual(uncoveredRegistryConnections([{ id: 'local', kind: 'local' }, { id: 'cloud', kind: 'remote' }, { id: 'studio', kind: 'remote' }], answered), ['local'])
 })
 
 test('the local batched sidebar answer stays whole and names a saved gateway that is not connected', () => {
@@ -984,8 +987,8 @@ test('the local batched sidebar answer stays whole and names a saved gateway tha
   assert.deepEqual(withUncoveredConnections({ path: '/api/profiles/sessions/sidebar?recents_profile=work' }, batched(), [{ id: 'office' }], null), batched())
   // A pinned gateway's own answer names the others, not itself; an aggregate's own list stands.
   assert.deepEqual((withUncoveredConnections({ path: '/api/profiles/sessions?profile=all' }, { sessions: [] }, [{ id: 'office' }, { id: 'studio' }], 'studio') as any).uncovered_connections, ['office'])
-  // The only saved gateway, pinned: covered, and the answer says so.
-  assert.deepEqual((withUncoveredConnections({ path: '/api/profiles/sessions?profile=all' }, { sessions: [] }, [{ id: 'local', kind: 'local' }, { id: 'studio' }], 'studio') as any).uncovered_connections, [])
+  // The pinned gateway's valid empty answer covers it, not this device.
+  assert.deepEqual((withUncoveredConnections({ path: '/api/profiles/sessions?profile=all' }, { sessions: [] }, [{ id: 'local', kind: 'local' }, { id: 'studio' }], 'studio') as any).uncovered_connections, ['local'])
   assert.deepEqual((withUncoveredConnections({ path: '/api/profiles/sessions' }, { sessions: [], uncovered_connections: [] }, [{ id: 'office' }], null) as any).uncovered_connections, [])
 })
 
@@ -1286,31 +1289,33 @@ test('registry sources: a dead gateway contributes nothing instead of breaking t
   )
 })
 
-test('splice: registry rows dedupe by id and extend per-profile totals', () => {
+test('splice: registry rows dedupe by owner, profile and root without dropping cross-machine twins', () => {
   const merged: unknown[] = [
     { id: 'local-1', profile: 'default', last_active: 100 },
-    { id: 'dupe', profile: 'work', last_active: 90 }
+    { id: 'dupe', profile: 'work', connection_id: 'gw-1', _lineage_root_id: 'root', last_active: 90 },
+    { id: 'shared', profile: 'default', connection_id: 'local', pinned: true }
   ]
 
-  const totals: Record<string, number> = { default: 1, work: 1 }
+  const totals: Record<string, number> = { default: 2, work: 1 }
 
   const { added } = spliceRegistrySessionRows(
     merged,
     [
-      { id: 'dupe', profile: 'work', connection_id: 'gw-1', last_active: 95 },
+      { id: 'new-tip', profile: 'work', connection_id: 'gw-1', _lineage_root_id: 'root', last_active: 95 },
+      { id: 'shared', profile: 'default', connection_id: 'gw-1', pinned: true },
       { id: 'remote-1', profile: 'hermes-claude', connection_id: 'gw-1', last_active: 120 },
       { id: 'remote-2', connection_id: 'gw-1', last_active: 110 }
     ],
     totals
   )
 
-  assert.equal(added, 2)
+  assert.equal(added, 3)
   assert.deepEqual(
     merged.map(row => (row as any).id),
-    ['local-1', 'dupe', 'remote-1', 'remote-2']
+    ['local-1', 'dupe', 'shared', 'shared', 'remote-1', 'remote-2']
   )
   assert.equal(totals['hermes-claude'], 1)
-  assert.equal(totals.default, 2) // untagged registry row counts under default
+  assert.equal(totals.default, 4) // Both owners count, and the row without a profile counts as default.
   assert.equal(totals.work, 1) // deduped row does not double-count
 })
 

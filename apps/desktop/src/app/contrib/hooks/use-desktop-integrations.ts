@@ -6,6 +6,7 @@ import { commandFocusedPreview } from '@/app/chat/right-rail/preview-nav'
 import { mainChatOccupied, openSession, type OpenSessionWorkspaceScope, promoteSessionToMain } from '@/app/open-session'
 import { commandFocusedTerminal, wordEraseFocusedTerminal } from '@/app/right-sidebar/terminal/terminal-context-menu'
 import { openConnectionDoneLink } from '@/components/assistant-ui/connector-tool'
+import { sessionRouteOwnerForWindow } from '@/lib/browser-session-url'
 import { sessionWindowKey } from '@/lib/browser-window'
 import { resolveDeepLinkAction } from '@/lib/deeplink-routes'
 import { pathFromHermesDeepLink, resolveHermesOpenPath } from '@/lib/hermes-open-target'
@@ -38,6 +39,7 @@ import {
   lineageAliases,
   requestSessionResume
 } from '@/store/session'
+import { currentUserSessionOpen } from '@/store/session-open-intent'
 import { isSessionOwnerRoute, type SessionOwnerRoute } from '@/store/session-request-router'
 import {
   $botChatScopes,
@@ -48,9 +50,10 @@ import {
   storedSessionIdForRuntimeId
 } from '@/store/session-states'
 import { onSessionsChanged } from '@/store/session-sync'
+import { $sessionListSpansProfiles } from '@/store/shell-policy'
 import { requestSkillInstallFromDeepLink } from '@/store/skill-deeplink-install'
 import { openUpdatesWindow, startUpdatePoller, stopUpdatePoller } from '@/store/updates'
-import { isBrowserWindow, isSecondaryWindow, openSessionInNewWindow } from '@/store/windows'
+import { isBrowserWindow, isMainWindow, isSecondaryWindow, openSessionInNewWindow } from '@/store/windows'
 
 import { requestComposerFocus, requestComposerInsert } from '../../chat/composer/focus'
 import { appViewForPath, isOverlayView, routeSessionId, sessionRoute } from '../../routes'
@@ -316,8 +319,7 @@ function resolveNotificationFocusAction(
   }
 
   // When main is a blank draft and no tile exists, openSession(..., 'stack')
-  // routes into main by stored id alone; seed requestSessionResume so route
-  // resume keeps the captured notification owner over any same-id Hub row/hint.
+  // can spend main. Carry the captured owner into its resume if main opens.
   const queueMainResumeOwner =
     explicitOwnerRoute && !mainChatOccupied($activeSessionId.get(), $selectedStoredSessionId.get())
       ? explicitOwnerRoute
@@ -405,15 +407,35 @@ export function useDesktopIntegrations({
           return
         }
 
-        if (action.queueMainResumeOwner) {
-          requestSessionResume(storedId, action.queueMainResumeOwner)
+        const overlay = isOverlayView(appViewForPath(locationPathname))
+        if (!$sessionListSpansProfiles.get() || !isMainWindow()) {
+          if (action.queueMainResumeOwner) {
+            requestSessionResume(storedId, action.queueMainResumeOwner)
+          }
+          if (overlay) {
+            navigate(sessionRoute($selectedStoredSessionId.get() ?? ''), { replace: true })
+          }
+          openSession(storedId, navigate, 'stack', action.scope)
+          return
         }
 
-        if (isOverlayView(appViewForPath(locationPathname))) {
-          navigate(sessionRoute($selectedStoredSessionId.get() ?? ''), { replace: true })
+        const revision = currentUserSessionOpen()
+        let navigated = false
+        const navigateFromOverlay = (to: string) => {
+          navigated = true
+          navigate(to, { replace: true })
         }
+        openSession(storedId, overlay ? navigateFromOverlay : navigate, 'stack', action.scope, {
+          onMainOpen: action.queueMainResumeOwner ? requestSessionResume : undefined
+        })
 
-        openSession(storedId, navigate, 'stack', action.scope)
+        // An admitted tab focus does not navigate. Dismiss the overlay without
+        // swapping out the underlying main chat or dropping its proven owner.
+        if (overlay && !navigated && currentUserSessionOpen() !== revision) {
+          const owner = runtimeSessionOwner($activeSessionId.get())
+          const routeOwner = isSessionOwnerRoute(owner) ? sessionRouteOwnerForWindow(owner) : undefined
+          navigate(sessionRoute($selectedStoredSessionId.get() ?? '', routeOwner), { replace: true })
+        }
       }
     })
 

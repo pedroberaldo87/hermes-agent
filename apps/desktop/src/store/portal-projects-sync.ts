@@ -21,6 +21,7 @@ import {
   gatewayRouteState,
   requestGatewayForAgent
 } from '@/store/gateway'
+import { $primaryGatewayRoute } from '@/store/gateway-primary-route'
 import { notifyError } from '@/store/notifications'
 import { scopedPinnedIdsForConnection } from '@/store/pinned-session-hints'
 import { setPortalProjectTrees } from '@/store/portal-project-trees'
@@ -993,6 +994,12 @@ export function loadMorePortalProjectSessions(owner: AgentSidebarOwner, projectI
 /** Pull backend `projects.db` projects AND authoritative `projects.tree` counts/membership for an agent.
  *  Deduplicates concurrent requests per agent and degrades quietly when offline or on older backends. */
 export function syncPortalAgentProjects(owner: AgentSidebarOwner): Promise<void> {
+  // A profile-only request rides the primary. Never file its preview under
+  // the local machine merely because the roster has not settled yet.
+  const primary = $primaryGatewayRoute.get().connectionId
+  if (!owner.connectionId && primary) {
+    owner = { ...owner, connectionId: primary }
+  }
   if (!isPortalOwnerRegistered(owner)) {
     return Promise.resolve()
   }

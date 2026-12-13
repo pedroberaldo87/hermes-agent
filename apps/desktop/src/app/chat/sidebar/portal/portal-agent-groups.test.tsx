@@ -505,7 +505,38 @@ it('HADESK-625: keeps a filter-emptied machine visible with a one-click reset', 
   expect($sidebarStatusFilter.get()).toEqual([])
 })
 
-it('takes the main chat from an agent + when main is empty', () => {
+it('reveals a collapsed agent by name without starting a chat or moving the primary selection', () => {
+  const agentRow = agent('alpha', 'research', 'Alpha')
+  const onToggle = vi.fn()
+  $selectedStoredSessionId.set('open-chat')
+  mount([agentRow], { [agentKey(agentRow)]: false }, onToggle)
+
+  const heading = screen.getByRole('group', { name: 'research · Alpha' })
+  fireEvent.click(within(heading).getByRole('button', { name: 'research' }))
+
+  expect(onToggle).toHaveBeenCalledExactlyOnceWith(agentKey(agentRow), false)
+  expect(onNewSessionSplit).not.toHaveBeenCalled()
+  expect(profile.newSessionInAgent).not.toHaveBeenCalled()
+  expect($selectedStoredSessionId.get()).toBe('open-chat')
+})
+
+it.each(['advanced', 'simple'] as const)('stacks a Portal agent + on its exact owner when main is empty in %s', mode => {
+  botMode.loaded = false
+  try {
+    previewInterfaceMode(mode)
+    mount([{ ...agent('alpha', 'research', 'Alpha'), targetProfile: 'wire-research' }])
+    fireEvent.click(screen.getByRole('button', { name: 'New chat with this agent: research' }))
+    expect(onNewSessionSplit).toHaveBeenCalledExactlyOnceWith('center', {
+      profile: 'research',
+      route: { connectionId: 'alpha', profile: 'research', targetProfile: 'wire-research' }
+    })
+    expect(profile.newSessionInAgent).not.toHaveBeenCalled()
+  } finally {
+    botMode.loaded = true
+  }
+})
+
+it('takes the main chat from an agent + when main is empty in Bot Mode', () => {
   mount([agent('alpha', 'research', 'Alpha')])
 
   fireEvent.click(screen.getByRole('button', { name: 'New chat with this agent: research' }))
@@ -584,7 +615,7 @@ it('stacks an agent + into a new tab once main already holds a chat', () => {
   expect(profile.newSessionInAgent).not.toHaveBeenCalled()
 })
 
-it('replaces the main chat in Simple mode even when it already holds a chat', () => {
+it('keeps the Bot Mode + behavior in Simple mode even when main already holds a chat', () => {
   previewInterfaceMode('simple')
   $selectedStoredSessionId.set('open-chat')
   mount([agent('alpha', 'research', 'Alpha')])

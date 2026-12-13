@@ -6,6 +6,12 @@ import type { CSSProperties, ReactElement, PointerEvent as ReactPointerEvent } f
 
 import { SessionDraftTitle } from '@/app/chat/session-draft-title'
 import { SessionStatusDot } from '@/app/chat/session-status-dot'
+import {
+  $workspaceTabRuntimeOwner,
+  rememberWorkspaceTabRotation,
+  sessionTabTitleSources,
+  workspaceSessionTabTitle
+} from '@/app/chat/session-tab-title'
 import { PortalChatTabMark, PortalChatTabStatus } from '@/app/chat/sidebar/portal/portal-live-mark'
 import { PALETTE_AREA, type PaletteContribution, paletteToggle } from '@/app/command-palette/contrib'
 import { closeFilesPane } from '@/app/contrib/close-files-pane'
@@ -49,7 +55,7 @@ import { discoverBundledPlugins } from '@/contrib/plugins'
 import { Slot } from '@/contrib/react/slot'
 import { registry } from '@/contrib/registry'
 import { discoverRuntimePlugins } from '@/contrib/runtime-loader'
-import { LocalizedTabTitle, translateNow } from '@/i18n'
+import { LocalizedTabTitle, runtimeTranslations, translateNow } from '@/i18n'
 import { NEW_SESSION_TITLE, sessionTitle as storedSessionTitle } from '@/lib/chat-runtime'
 import {
   Download,
@@ -87,11 +93,10 @@ import { $profileRailVisible } from '@/store/profile-rail-prefs'
 import { runExportProfileFlow, runImportProfileFlow } from '@/store/profile-share'
 import { $reviewOpen, closeReview, openReviewFor, REVIEW_PANE_ID } from '@/store/review'
 import {
-  $cronSessions,
+  $activeSessionStoredIdRotation,
   $currentCwd,
-  $messagingSessions,
   $selectedStoredSessionId,
-  $sessions,
+  $sessionResumeRequest,
   $yoloActive,
   ownerLookupSessionRows,
   sessionMatchesStoredId
@@ -181,6 +186,11 @@ const workspaceDragPayload = (): SessionDragPayload | null => {
 
   if (!selected || $workspaceIsPage.get()) {
     return null
+  }
+
+  if ($portalShell.get()) {
+    const { owner, text } = workspaceSessionTabTitle(selected)
+    return { id: selected, profile: owner?.profile ?? '', title: text ?? '' }
   }
 
   const stored = ownerLookupSessionRows().find(s => sessionMatchesStoredId(s, selected))
@@ -552,18 +562,23 @@ if (!isAuxiliaryWindow()) {
 // backend — otherwise every boot re-requests the dead ids and 404s on each.
 watchDeadSessionPrune()
 
+const portalChatTabMark = (selected: null | string) =>
+  selected ? () => <PortalChatTabMark storedSessionId={selected} /> : undefined
+
 // The main tab reads as its SESSION (the loaded title, "New session" on a
 // fresh draft) — a stack of main + tiles is then just a row of session names.
 // register() replaces same-id in place; the render fn is the shared constant
 // above, so the pane content never remounts.
 const syncWorkspaceTitle = () => {
   const selected = $selectedStoredSessionId.get()
-  // Every loaded slice, not just recents: a telegram/discord/cron conversation
-  // is listed ONLY in $messagingSessions / $cronSessions (recents excludes
-  // those sources), so a recents-only scan missed the row and fell through to
-  // the NEW_SESSION_TITLE placeholder — a loaded gateway chat titled
-  // "New session" in the tab while its sidebar row read correctly.
-  const stored = selected ? ownerLookupSessionRows().find(s => sessionMatchesStoredId(s, selected)) : null
+  const portal = $portalShell.get()
+  const resolved = portal ? workspaceSessionTabTitle(selected) : undefined
+  const stored = !portal && selected ? ownerLookupSessionRows().find(s => sessionMatchesStoredId(s, selected)) : undefined
+  const scope = selected ? $botChatScopes.get()[selected] : undefined
+  const title = resolved?.text || (stored ? storedSessionTitle(stored) : undefined)
+  const placeholder = portal ? runtimeTranslations().sidebar.row.untitledPlaceholder : NEW_SESSION_TITLE
+  const caption = workspaceOwnerTitle(title ?? placeholder, scope)
+  const draft = resolved?.draft ?? !stored
   // A canonical bot chat's face lives in its tab, so only that main tab gets a
   // lead; every other Portal main tab keeps today's icon-less width.
   const botChatTab = Boolean(selected && isCanonicalBotChatSession(selected))
@@ -575,31 +590,17 @@ const syncWorkspaceTitle = () => {
     // that. Keeping it here would re-register the pane on every keystroke.
     // A bot chat reads as its BOT: every canonical Bot Chat is stored under
     // the same name, which told two open bots apart by nothing (#99152).
-    title: workspaceOwnerTitle(
-      stored ? storedSessionTitle(stored) : NEW_SESSION_TITLE,
-      selected ? $botChatScopes.get()[selected] : undefined
-    ),
+    title: caption,
     data: {
       // Per Figma 00 · Global: Portal chat tabs stay quiet unless the chat has
       // something to say — the sidebar row's working/needs-input/unread mark
       // leads the tab then, and idle tabs keep their icon-less width. A
       // bot-mode agent chat's tab is the exception: its face replaces the
       // floating identity pill so Advanced mode names the agent once.
-      tabLead: $portalShell.get()
+      tabLead: portal
         ? botChatTab && selected
-          ? () => (
-              <BotChatTabLead
-                sessionId={selected}
-                title={
-                  stored
-                    ? storedSessionTitle(stored)
-                    : ($botChatScopes.get()[selected]?.workspaceTabTitle ?? NEW_SESSION_TITLE)
-                }
-              />
-            )
-          : selected
-            ? () => <PortalChatTabMark storedSessionId={selected} />
-            : undefined
+          ? () => <BotChatTabLead sessionId={selected} title={title ?? scope?.workspaceTabTitle ?? placeholder} />
+          : portalChatTabMark(selected)
         : () => <SessionStatusDot botChatTab={botChatTab} session={stored} storedSessionId={selected} />,
       // The spoken twin of that mark: a screen reader hears working /
       // needs-input / unread from the tab itself, not just the sidebar row.
@@ -608,7 +609,8 @@ const syncWorkspaceTitle = () => {
           ? () => <PortalChatTabStatus storedSessionId={selected} />
           : undefined,
       // A draft's name lives in its composer, not in any session row, so the
-      tabTitle: stored ? undefined : () => <SessionDraftTitle scope={selected} />,
+      // transient absence of a SAVED row must not turn its next prompt into a title.
+      tabTitle: draft ? () => <SessionDraftTitle scope={selected} /> : undefined,
       // Pages aren't tab-able: the main zone's bar stands down while one shows.
       headerVeto: $workspaceIsPage.get(),
       // Page-owned controls take the vetoed tab row. Deliberately NOT the
@@ -630,12 +632,12 @@ const syncWorkspaceTitle = () => {
 }
 
 $selectedStoredSessionId.listen(syncWorkspaceTitle)
-$sessions.listen(syncWorkspaceTitle)
-// The cron and messaging slices arrive on their OWN fetch, after a restored
-// tab has already registered. Without these listens the workspace tab keeps
-// whatever it resolved at register time — "New session" for a gateway chat.
-$cronSessions.listen(syncWorkspaceTitle)
-$messagingSessions.listen(syncWorkspaceTitle)
+$activeSessionStoredIdRotation.listen(rememberWorkspaceTabRotation)
+for (const source of sessionTabTitleSources) {
+  source.listen(syncWorkspaceTitle)
+}
+$sessionResumeRequest.listen(syncWorkspaceTitle)
+$workspaceTabRuntimeOwner.listen(syncWorkspaceTitle)
 $botChatScopes.listen(syncWorkspaceTitle)
 // The tab lead is Portal-only chrome: Classic keeps the status dot, the redesign
 // puts the bot's face in the tab. A runtime shell flip must re-register now.

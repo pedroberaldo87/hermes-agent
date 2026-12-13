@@ -23,9 +23,9 @@ import {
 } from '@/store/desktop-metrics-test-locks'
 import {
   $sidebarHideMessaging,
+  setPortalOrdering,
   setSidebarHideMessaging,
   setSidebarOpen,
-  setSidebarOrdering,
   setSidebarShowArchived
 } from '@/store/layout'
 import { $activeGatewayProfile } from '@/store/profile'
@@ -131,7 +131,11 @@ describe('HADESK-611: sidebar row platform icons & tooltips', () => {
     const local = makeSessionInfo({ id: 'loc-1', source: 'desktop', title: 'Draft release notes' })
     const cli = makeSessionInfo({ id: 'cli-1', source: 'cli', title: 'Local shell chat' })
 
-    const { container } = renderSessionList([telegram, slack, discord, whatsapp, local, cli])
+    // The badge placement test needs a dated conversation. Zero means the gateway supplied no date.
+    const dated = [telegram, slack, discord, whatsapp, local, cli].map(row => ({
+      ...row, started_at: 1_700_000_000, last_active: 1_700_000_600
+    }))
+    const { container } = renderSessionList(dated)
 
     for (const [id, source, label] of [
       ['tg-1', 'telegram', 'Telegram'],
@@ -150,6 +154,7 @@ describe('HADESK-611: sidebar row platform icons & tooltips', () => {
       expect(badge.getAttribute('role')).toBe('img')
       expect(badge.getAttribute('tabindex')).toBe('0')
       // Immediately before the timestamp inside session-meta.
+      expect(time?.getAttribute('datetime')).toBe(new Date(1_700_000_600_000).toISOString())
       expect(badge.nextElementSibling).toBe(time)
       // Must never nest interactive controls inside <button>.
       expect(badge.closest('button')).toBeNull()
@@ -402,7 +407,7 @@ describe('HADESK-611: consent-gated product analytics', () => {
 
     // Reset again when hideMessaging is ALREADY false (only ordering changed) -> must NOT record another shown!
     act(() => {
-      setSidebarOrdering('created')
+      setPortalOrdering('created')
       setSidebarShowArchived(false)
     })
     fireEvent.click(screen.getByRole('button', { name: en.sidebar.filter.resetToDefaults }))

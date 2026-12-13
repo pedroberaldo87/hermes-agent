@@ -67,7 +67,8 @@ export async function buildNewSessionTileCreate(
   capturedProfile: string | undefined,
   options: { claimPendingProject?: boolean; route?: AgentProfileRoute | null } | undefined,
   defaultTarget: { route: AgentProfileRoute | null } | null,
-  workspaceMode: WorkspaceMode
+  workspaceMode: WorkspaceMode,
+  tile: { cwdExplicit: boolean; retainedOwner: boolean; useOwnerDefaults: boolean }
 ): Promise<{ params: Record<string, unknown>; pendingProject: PreparedPendingProjectCreate | null }> {
   const pendingProject = options?.claimPendingProject
     ? preparePendingProjectForCreate(capturedRoute, capturedProfile)
@@ -81,7 +82,8 @@ export async function buildNewSessionTileCreate(
           capturedRoute,
           capturedProfile,
           options?.route === null || defaultTarget?.route === null,
-          workspaceMode !== 'bots'
+          workspaceMode !== 'bots' && !tile.useOwnerDefaults,
+          tile
         )),
         ...(pendingProject?.requestedProjectId ? { project_id: pendingProject.requestedProjectId } : {}),
         request_id: randomUuid()

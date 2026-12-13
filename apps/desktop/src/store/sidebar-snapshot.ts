@@ -29,6 +29,7 @@ import { atom } from 'nanostores'
 import type { HermesConnection } from '@/global'
 import { sshTargetKey } from '@/lib/connection-scoped'
 import { readKey, writeKey } from '@/lib/storage'
+import { readSessionPin } from '@/store/pinned-sessions'
 import { $sessionListProfileScope, ALL_PROFILES, normalizeProfileKey } from '@/store/profile'
 import { $connection, $sessions, setSessions, setSessionsLoading } from '@/store/session'
 import type { SessionInfo } from '@/types/hermes'
@@ -303,7 +304,7 @@ function parseStoredRow(value: unknown): null | SessionInfo {
     cwd: optionalString(row.cwd),
     git_branch: optionalString(row.git_branch),
     git_repo_root: optionalString(row.git_repo_root),
-    pinned: typeof row.pinned === 'boolean' ? row.pinned : undefined,
+    pinned: readSessionPin(row.pinned),
     unread: typeof row.unread === 'boolean' ? row.unread : undefined,
     archived: typeof row.archived === 'boolean' ? row.archived : undefined,
     parent_session_id: optionalString(row.parent_session_id),

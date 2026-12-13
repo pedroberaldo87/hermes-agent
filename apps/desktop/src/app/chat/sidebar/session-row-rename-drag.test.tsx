@@ -1,21 +1,26 @@
 import { KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { atom } from 'nanostores'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { mutateSessionHttp } from '@/api/sessions'
+import type * as SessionsApi from '@/api/sessions'
 import { startSessionDrag } from '@/app/chat/session-drag'
 import type * as SessionDrag from '@/app/chat/session-drag'
 import type { SessionInfo } from '@/hermes'
 import type * as ChatRuntime from '@/lib/chat-runtime'
 import type * as GatewayStore from '@/store/gateway'
 import type * as ProjectsStore from '@/store/projects'
+import { applyRenamedSessionTitle } from '@/store/projects'
 import type * as SessionStore from '@/store/session'
+import { applySessionTitle } from '@/store/session'
 import type * as SessionColorStore from '@/store/session-color'
 import type * as SessionStatesStore from '@/store/session-states'
 import type * as WindowsStore from '@/store/windows'
 
 import { ReorderableList, useSortableBindings } from './reorderable-list'
+import { RenameSessionDialog } from './session-actions-menu'
 import { SidebarSessionRow } from './session-row'
 
 afterEach(() => {
@@ -61,6 +66,10 @@ vi.mock('@/hermes', async importOriginal => {
 
   return { ...actual, renameSession: vi.fn() }
 })
+vi.mock('@/api/sessions', async importOriginal => ({
+  ...(await importOriginal<typeof SessionsApi>()),
+  mutateSessionHttp: vi.fn()
+}))
 vi.mock('@/i18n', () => ({
   useI18n: () => ({
     t: {
@@ -180,12 +189,12 @@ vi.mock('@/store/notifications', async importOriginal => {
 vi.mock('@/store/projects', async importOriginal => {
   const actual = await importOriginal<typeof ProjectsStore>()
 
-  return { ...actual, $projectTree: atom<unknown[]>([]) }
+  return { ...actual, $projectTree: atom<unknown[]>([]), applyRenamedSessionTitle: vi.fn() }
 })
 vi.mock('@/store/session', async importOriginal => {
   const actual = await importOriginal<typeof SessionStore>()
 
-  return { ...actual, $unreadFinishedSessionIds: atom<string[]>([]) }
+  return { ...actual, $unreadFinishedSessionIds: atom<string[]>([]), applySessionTitle: vi.fn() }
 })
 vi.mock('@/store/session-color', async importOriginal => {
   const actual = await importOriginal<typeof SessionColorStore>()
@@ -304,6 +313,22 @@ const rowShell = (container: HTMLElement) => container.querySelector<HTMLElement
 const LIFTED_OPACITY = '0.45'
 
 describe('SidebarSessionRow drag and the rename dialog (portal press)', () => {
+  it('passes the captured F2 owner to both title receipt sinks', async () => {
+    const ownerRoute = { connectionId: 'air', profile: 'alias', targetProfile: 'research' }
+    const close = vi.fn()
+    vi.mocked(mutateSessionHttp).mockResolvedValueOnce({ title: 'Confirmed' })
+    render(<RenameSessionDialog currentTitle="Old" onOpenChange={close} open ownerRoute={ownerRoute} sessionId="root" />)
+
+    const input = within(screen.getByRole('dialog')).getByRole('textbox')
+    fireEvent.change(input, { target: { value: 'New name' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(close).toHaveBeenCalledWith(false))
+
+    expect(mutateSessionHttp).toHaveBeenCalledExactlyOnceWith('root', 'PATCH', { title: 'New name' }, ownerRoute)
+    expect.soft(applySessionTitle).toHaveBeenCalledExactlyOnceWith('root', 'Confirmed', ownerRoute)
+    expect(applyRenamedSessionTitle).toHaveBeenCalledExactlyOnceWith('root', 'Confirmed', ownerRoute)
+  })
+
   it("ignores the dialog's own presses, so selecting the title cannot lift the row", async () => {
     const { container } = render(<Host session={makeSession({ title: 'Renamable' })} />)
     const input = await openRenameDialog()

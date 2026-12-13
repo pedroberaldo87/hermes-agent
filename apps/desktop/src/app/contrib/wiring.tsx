@@ -77,7 +77,6 @@ import {
   setMessages
 } from '@/store/session'
 import { noteUserSessionOpen } from '@/store/session-open-intent'
-import { $sessionTiles, sessionOwnerOpenable } from '@/store/session-states'
 import { reportPendingUpdateRun } from '@/store/shared-metrics'
 import { usePortalShell } from '@/store/shell-variant'
 import { $archivedSessions } from '@/store/sidebar-archive'
@@ -396,11 +395,8 @@ function CommandCenterOverlay({
 // clicks a row previewing profile A (or a cron run served by an SSH backend)
 // and the resume dials the ambient backend instead, so the transcript never
 // loads (#82527). Pin the row's own (connection, profile) as the resume owner
-// before navigating; untagged rows (single-profile installs and the legacy
-// primary-SSH path) keep the ambient/id-only path. Clear any stale explicit
-// hint first: older builds incorrectly persisted those rows as `local`,
-// which made a remote session click switch to the Mac backend and fail with
-// "session not found".
+// after the open door admits the destination. A click that opens a tile or
+// is refused never writes a main-route request or changes its owner hint.
 function openStoredSessionFromWiring(
   sessionId: string,
   session: SessionInfo | undefined,
@@ -412,38 +408,30 @@ function openStoredSessionFromWiring(
   // before deciding the owner and whether a speculative read is safe.
   const listedRow = session ?? ownerLookupSessionRows().find(row => sessionMatchesStoredId(row, sessionId))
   const ownerRoute = sessionOwnerRouteFromRow(listedRow)
-  const hasExplicitOwner = Boolean(ownerRoute)
-  const alreadyWarm = runtimeIdByStoredSessionId.has(sessionId)
-  const alreadyOpen = $sessionTiles.get().some(tile => tile.storedSessionId === sessionId)
-
-  // Dispatch the newest-page read at click time, before React commits the
-  // route transition (HADESK-427), but only for a row whose owner is proven
-  // and whose transcript is not already in hand. A speculative untagged read
-  // could poison another backend's tail.
-  if (sessionId && hasExplicitOwner && !alreadyWarm && !alreadyOpen && sessionOwnerOpenable(sessionId, ownerRoute)) {
-    void Promise.resolve()
-      .then(() =>
-        getLatestSessionMessages(
-          sessionId,
-          transcriptRestScope(ownerRoute, listedRow, ambientResumeConnectionId()),
-          { handoff: 'seed' }
-        )
-      )
-      .catch(() => undefined)
-  }
-
-  if (ownerRoute) {
-    requestSessionResume(sessionId, ownerRoute)
-  } else {
-    forgetSessionOwnerHintsForSession(sessionId)
-    requestSessionResume(sessionId)
-  }
 
   openSession(
     sessionId,
     navigate,
     intent,
-    ownerRoute ? { ownerRoute, workspaceMode: 'sessions' } : { workspaceMode: 'sessions' }
+    ownerRoute ? { ownerRoute, workspaceMode: 'sessions' } : { workspaceMode: 'sessions' },
+    {
+      legacyUntaggedRow: Boolean(listedRow && !ownerRoute),
+      preferMain: intent !== 'sidebar',
+      onMainOpen(id, admittedOwner) {
+        if (ownerRoute && admittedOwner && !runtimeIdByStoredSessionId.has(id)) {
+          // Seed only an admitted, explicitly routed main open (#HADESK-427).
+          const restScope = transcriptRestScope(admittedOwner, listedRow, ambientResumeConnectionId())
+          void Promise.resolve()
+            .then(() => getLatestSessionMessages(id, restScope, { handoff: 'seed' }))
+            .catch(() => undefined)
+        }
+        if (!admittedOwner) {
+          // Keep legacy primary-row repair, but only after admitting main.
+          forgetSessionOwnerHintsForSession(id)
+        }
+        requestSessionResume(id, admittedOwner)
+      }
+    }
   )
 }
 

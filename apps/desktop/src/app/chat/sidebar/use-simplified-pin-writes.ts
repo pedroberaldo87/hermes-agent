@@ -5,8 +5,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { mutateSessionHttp } from '@/api/sessions'
 import type { SessionInfo } from '@/hermes'
 import { captureIaRecorder } from '@/store/ia-metrics'
+import { readSessionPin } from '@/store/pinned-sessions'
 import { $cronSessions, $messagingSessions, $sessions, sessionPinId } from '@/store/session'
-import { $sessionPinWriteIntent, capturePinEdits, settleRemotePinWrite } from '@/store/session-pin-sync'
+import {
+  $portalPinReadRevision,
+  $sessionPinWriteIntent,
+  capturePinEdits,
+  hasLandedPortalPin,
+  settleRemotePinWrite
+} from '@/store/session-pin-sync'
 import {
   $removedSessionIds,
   captureSessionTombstoneGenerations,
@@ -52,6 +59,7 @@ const pinIntentKey = (intent: { id: string; profile: string; connectionId: strin
 /** Keep acknowledged pins visible while older list requests finish. */
 export function useSimplifiedPinWrites(owner: string | null, refresh: () => void | Promise<void>) {
   const retained = useStore($simplifiedPinnedRows)
+  const readRevision = useStore($portalPinReadRevision)
   const removed = useStore($removedSessionIds)
   const sessions = useStore($sessions)
   const cron = useStore($cronSessions)
@@ -94,11 +102,18 @@ export function useSimplifiedPinWrites(owner: string | null, refresh: () => void
 
   useEffect(() => {
     const next = new Map(retained)
+    for (const [key, pin] of retained) {
+      if (!hasLandedPortalPin(pin.row)) {
+        next.delete(key)
+      }
+    }
 
     for (const row of [...sessions, ...cron, ...messaging]) {
       const key = pinRowKey(row)
 
-      if (!writes.has(key) && (row.pinned === false || row.hidden || row.archived)) {
+      const write = writes.get(key)
+      const guarded = write && (write.expiresAt === null || hasLandedPortalPin(write.row))
+      if (!guarded && (readSessionPin(row.pinned) === false || row.hidden || row.archived)) {
         next.delete(key)
       }
     }
@@ -106,11 +121,14 @@ export function useSimplifiedPinWrites(owner: string | null, refresh: () => void
     if (next.size !== retained.size) {
       $simplifiedPinnedRows.set(next)
     }
-  }, [sessions, cron, messaging, writes, retained])
+  }, [sessions, cron, messaging, writes, retained, readRevision])
 
   const rows = useMemo(
     () =>
-      [...retained.values(), ...writes.values()]
+      [
+        ...[...retained.values()].filter(pin => hasLandedPortalPin(pin.row)),
+        ...[...writes.values()].filter(write => write.expiresAt === null || hasLandedPortalPin(write.row))
+      ]
         .filter(pin => !removed.has(pin.row.id) && !pinRowWasRemoved(pin))
         .map(pin => pin.row)
         .filter(row => {
@@ -124,7 +142,7 @@ export function useSimplifiedPinWrites(owner: string | null, refresh: () => void
           // backend, not this one, so it stays out.
           return owner === 'local' && (!requestConnection || requestConnection === 'local')
         }),
-    [writes, retained, owner, removed, requestConnection]
+    [writes, retained, owner, removed, requestConnection, readRevision]
   )
 
   useEffect(() => {
@@ -243,7 +261,10 @@ export function useSimplifiedPinWrites(owner: string | null, refresh: () => void
   }
 
   // Stable identities: the sidebar's derived pin list memo keys on these instead of missing every render.
-  const value = useCallback((row: SessionInfo) => writes.get(pinRowKey(row))?.value, [writes])
+  const value = useCallback((row: SessionInfo) => {
+    const write = writes.get(pinRowKey(row))
+    return write && (write.expiresAt === null || hasLandedPortalPin(write.row)) ? write.value : undefined
+  }, [writes, readRevision])
   const pending = useCallback((row: SessionInfo) => writes.get(pinRowKey(row))?.expiresAt === null, [writes])
 
   return { rows, setPinned, value, pending }

@@ -1,8 +1,8 @@
 /**
  * backend-dial-claim.ts
  *
- * Single-owner reconnect/dial claim for backend spawns, keyed by the pool
- * scope key from backendScopeKey(connectionId, profile) (#90812).
+ * Single-owner reconnect/dial claim for backend spawns, keyed by the exact
+ * route from dialClaimScopeKey(connectionId, profile) (#90812).
  *
  * Why this exists: reconnectGateway()'s in-flight lock lives at renderer
  * module scope, so it only dedupes reconnects INSIDE one window. Two windows
@@ -17,6 +17,17 @@
  * unsettled — both outcomes release it, so a failed dial is never cached and
  * the next reconnect attempt runs fresh (fail closed, not latched).
  */
+import { backendScopeKey, backendScopePrefix, LOCAL_CONNECTION_ID } from './connection-registry'
+
+/** In-flight dials are keyed by the caller's actual route, not the legacy storage bucket.
+ * An unpinned window can resolve to a remote primary while this device is enumerated
+ * concurrently. Both have a `default` profile but must never share a descriptor. */
+export function dialClaimScopeKey(connectionId: null | string | undefined, profile: null | string | undefined): string {
+  const id = connectionId?.trim()
+  const key = backendScopeKey(connectionId, profile)
+  return id === LOCAL_CONNECTION_ID ? `${backendScopePrefix(id)}${key}` : key
+}
+
 /** What the callers of a forgotten dial are told: retry, the profile has another route now. */
 export const DIAL_ROUTE_REPLACED = 'The route this backend dial was waiting on was replaced.'
 

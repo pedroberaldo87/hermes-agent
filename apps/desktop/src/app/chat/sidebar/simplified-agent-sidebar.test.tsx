@@ -1,7 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
-import type { ComponentProps } from 'react'
-import { MemoryRouter, useLocation } from 'react-router'
+import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { $apiRequestScope } from '@/api/client'
@@ -9,48 +6,21 @@ import * as apiClient from '@/api/client'
 import * as sessionsApi from '@/api/sessions'
 import { PIN_DROP_SELECTOR } from '@/app/chat/session-drag'
 import { useSessionListActions } from '@/app/session/hooks/use-session-list-actions'
-import { StableNavigateProvider } from '@/app/stable-navigate'
 import { $treeDragging, SESSION_TILE_DRAG } from '@/components/pane-shell/tree/store'
-import { SidebarProvider } from '@/components/ui/sidebar'
-import { RootTooltipProvider } from '@/components/ui/tooltip'
 import { $pluginRecords } from '@/contrib/plugins-store'
-import { $openBotChat, $pendingBotOpen } from '@/plugins/hermes-bots/bot-state'
-import { $botMeta, $lastRoster } from '@/plugins/hermes-bots/data'
+import { $openBotChat } from '@/plugins/hermes-bots/bot-state'
 import { $groupChats } from '@/plugins/hermes-bots/group-chat'
 import { botsText } from '@/plugins/hermes-bots/i18n'
 import { openRosterBot } from '@/plugins/hermes-bots/roster-actions'
-import {
-  $hiddenSidebarAgents,
-  $hiddenSidebarAgentsExpanded,
-  $portalPinnedSectionOpen,
-  $sidebarAgentExpanded,
-  $sidebarAgentScroll,
-  agentSidebarKey,
-  setSidebarAgentHidden
-} from '@/store/agent-sidebar-preferences'
+import { $hiddenSidebarAgents, $portalPinnedSectionOpen, $sidebarAgentExpanded, agentSidebarKey, setSidebarAgentHidden } from '@/store/agent-sidebar-preferences'
 import * as confirmStore from '@/store/confirm'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { $fleetRoster } from '@/store/fleet-roster'
-import {
-  $pinnedSessionIds,
-  $sessionsLimit,
-  $sidebarOpen,
-  $sidebarPinsOpen,
-  $sidebarRecentsOpen,
-  $sidebarShowArchived,
-  $sidebarStatusFilter,
-  requestSessionSearchFocus,
-  setSidebarOpen,
-  SIDEBAR_SESSIONS_PAGE_SIZE
-} from '@/store/layout'
-import {
-  $portalCarriedSessions,
-  $portalDetachedSessionIds,
-  $portalNoProjectPreviewSessions,
-  carryPortalSession,
-  setPortalNoProjectPreviewSessions
-} from '@/store/portal-projects-carried'
-import { resetDetachedPortalSessionHydration } from '@/store/portal-projects-sync'
+import * as gateway from '@/store/gateway'
+import { $pinnedSessionIds, $sessionsLimit, $sidebarOpen, $sidebarPinsOpen, $sidebarShowArchived, $sidebarStatusFilter, requestSessionSearchFocus, setPortalOrdering, setSidebarOpen } from '@/store/layout'
+import { $portalNonExplicitShelfSessions } from '@/store/portal-projects'
+import { carryPortalSession, setPortalNoProjectPreviewSessions } from '@/store/portal-projects-carried'
+import { syncPortalAgentProjects } from '@/store/portal-projects-sync'
 import type * as ProfileModule from '@/store/profile'
 import {
   $activeGatewayProfile,
@@ -62,20 +32,7 @@ import {
   newSessionInProfile
 } from '@/store/profile'
 import { $worktreeDialog } from '@/store/projects'
-import {
-  $cronSessions,
-  $freshDraftReady,
-  $gatewayState,
-  $messagingPlatformTotals,
-  $messagingSessions,
-  $messagingTruncated,
-  $selectedStoredSessionId,
-  $sessionProfilesTruncated,
-  $sessions,
-  $sessionsLoadError,
-  $sessionsLoading
-} from '@/store/session'
-import { resetSessionPinMirror } from '@/store/session-pin-sync'
+import { $cronSessions, $freshDraftReady, $gatewayState, $messagingPlatformTotals, $messagingSessions, $messagingTruncated, $selectedStoredSessionId, $sessionProfilesTruncated, $sessions, $sessionsLoading } from '@/store/session'
 import { tombstoneSessions, untombstoneSessions } from '@/store/session-removal'
 import { $sessionTiles } from '@/store/session-states'
 import { $sessionWindows } from '@/store/session-windows'
@@ -85,10 +42,10 @@ import { $archivedSessions } from '@/store/sidebar-archive'
 import { deferred } from '@/test/deferred'
 import { makeSessionInfo } from '@/test/session-info'
 
+import { portalSidebarFixture } from './portal-sidebar-fixture'
 import { AGENT_CHAT_CAP } from './portal/agent-chat-cap'
-import { PortalSidebar } from './portal/portal-sidebar'
+import { $portalPinOrder } from './portal/portal-pin-order'
 import { $sessionListPinDragging } from './reorderable-list'
-import { $simplifiedPinnedRows } from './use-simplified-pin-writes'
 
 vi.mock('@/plugins/hermes-bots/roster-actions', () => ({ openRosterBot: vi.fn(async () => true) }))
 vi.mock('@/plugins/hermes-bots/create-dialog', () => ({ CreateGroupChatDialog: () => <div role="dialog" /> }))
@@ -102,44 +59,7 @@ vi.mock('@/store/profile', async importOriginal => ({
   newSessionInProfile: vi.fn()
 }))
 describe('Portal sidebar', () => {
-  const Sidebar = PortalSidebar
-  const navigate = vi.fn()
-  const resume = vi.fn()
-
-  const noop = () => {}
-
-  function Route() {
-    return <output data-testid="route">{useLocation().search}</output>
-  }
-
-  function mount(overrides: Partial<ComponentProps<typeof PortalSidebar>> = {}) {
-    return render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter><StableNavigateProvider>
-          <RootTooltipProvider>
-            <SidebarProvider>
-              <Sidebar
-                currentView="chat"
-                onArchiveSession={noop}
-                onBranchSession={noop}
-                onDeleteSession={noop}
-                onLoadMoreSessions={noop}
-                onManageCronJob={noop}
-                onNavigate={navigate}
-                onNewSessionInWorkspace={noop}
-                onNewSessionSplit={noop}
-                onResumeSession={resume}
-                onRetrySessions={noop}
-                onTriggerCronJob={async () => {}}
-                {...overrides}
-              />
-              <Route />
-            </SidebarProvider>
-          </RootTooltipProvider>
-        </StableNavigateProvider></MemoryRouter>
-      </QueryClientProvider>
-    )
-  }
+  const { mount, navigate, resume, setup, teardown } = portalSidebarFixture()
 
   /** Types into session search, bringing the field out from the header's search button first. */
   function searchFor(value: string) {
@@ -150,86 +70,9 @@ describe('Portal sidebar', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Search sessions' }), { target: { value } })
   }
 
-  beforeEach(() => {
-    $hiddenSidebarAgents.set([])
-    $hiddenSidebarAgentsExpanded.set(false)
-    $sidebarAgentExpanded.set({})
-    $sidebarAgentScroll.set(0)
-    setPortalPreferred(true)
-    $apiRequestScope.set({ connectionId: null, profile: null })
-    $gatewayState.set('idle')
-    $selectedStoredSessionId.set(null)
-    $sessionTiles.set([])
-    $openBotChat.set(null)
-    $pendingBotOpen.set(null)
-    vi.mocked(openRosterBot).mockClear()
-    $connectionsRegistry.set(null)
-    $fleetRoster.set(null)
-    $profiles.set([
-      { name: 'default', is_default: true },
-      { name: 'research', display_name: 'Research', is_default: false }
-    ] as typeof $profiles.value)
-    $sessions.set([
-      makeSessionInfo({ id: 'pinned', title: 'Pinned plan', profile: 'research', pinned: true }),
-      makeSessionInfo({ id: 'regular', title: 'Regular chat', profile: 'default' })
-    ])
-    $sessionsLoading.set(false)
-    $sessionsLoadError.set(false)
-    $messagingTruncated.set(false)
-    $messagingPlatformTotals.set({})
-    $sessionProfilesTruncated.set({})
-    $messagingSessions.set([])
-    $cronSessions.set([])
-    $pinnedSessionIds.set([])
-    $botMeta.set({})
-    $groupChats.set({})
-    $lastRoster.set([])
-    $treeDragging.set(null)
-    $sessionListPinDragging.set(false)
-    $worktreeDialog.set(null)
-    $portalCarriedSessions.set({})
-    $portalDetachedSessionIds.set({})
-    $portalNoProjectPreviewSessions.set({})
-    resetDetachedPortalSessionHydration()
-    $sidebarPinsOpen.set(true)
-    $sidebarRecentsOpen.set(true)
-    $sidebarShowArchived.set(false)
-    $archivedSessions.set([])
-    $portalPinnedSectionOpen.set(true)
-    navigate.mockClear()
-    resume.mockClear()
-  })
-  afterEach(async () => {
-    cleanup()
-    // Radix restores focus on the next task; finish before JSDOM is torn down.
-    const { promise, resolve } = Promise.withResolvers<void>()
-    setTimeout(resolve, 0)
-    await promise
-    $simplifiedPinnedRows.set(new Map())
-    // A sidebar pin write records module-global pin-sync state (guards, the local pin set).
-    resetSessionPinMirror()
-    $pluginRecords.set({})
-    $botMeta.set({})
-    $groupChats.set({})
-    $sessionsLimit.set(SIDEBAR_SESSIONS_PAGE_SIZE)
-    $sessionWindows.set({})
-    $lastRoster.set([])
-    $treeDragging.set(null)
-    $sessionListPinDragging.set(false)
-    $worktreeDialog.set(null)
-    vi.restoreAllMocks()
-    setPortalPreferred(false)
-    $sessions.set([])
-    $archivedSessions.set([])
-    $sidebarShowArchived.set(false)
-    $sessionTiles.set([])
-    $apiRequestScope.set({ connectionId: null, profile: null })
-    $gatewayState.set('idle')
-    $selectedStoredSessionId.set(null)
-    $openBotChat.set(null)
-    $pendingBotOpen.set(null)
-    $fleetRoster.set(null)
-  })
+  beforeEach(setup)
+  afterEach(teardown)
+
   // A chat older than the loaded window, moved out of its project in this window, has no loaded row.
   it('lists an older chat moved out of its project under its agent until it is archived', () => {
     const older = makeSessionInfo({
@@ -444,109 +287,6 @@ describe('Portal sidebar', () => {
     fireEvent.click(screen.getByText('Regular chat'))
     expect(resume).toHaveBeenCalledWith('regular', expect.objectContaining({ profile: 'default' }))
   })
-  // HADESK-486: one gateway saved under a direct address and an SSH connection lists every chat
-  // through both, so each pinned chat showed twice in Pinned.
-  it('lists a pinned chat once when two connections reach the same gateway', () => {
-    const source = (connectionId: string, installId: string) =>
-      ({ connectionId, installId, kind: 'remote', label: connectionId, reachable: true }) as const
-    $fleetRoster.set({
-      sources: [source('lan-direct', 'gw-lan'), source('lan-ssh', 'gw-lan'), source('studio', 'gw-studio')],
-      agents: []
-    })
-    const pinnedRow = (connection_id: string, title: string) =>
-      makeSessionInfo({ id: 'shared-id', connection_id, pinned: true, profile: 'default', title })
-    $sessions.set([
-      pinnedRow('lan-direct', 'Release plan'),
-      pinnedRow('lan-ssh', 'Release plan'),
-      // The same stored id on another gateway is another chat.
-      pinnedRow('studio', 'Studio plan')
-    ])
-    mount()
-
-    const pinned = within(screen.getByRole('region', { name: 'Pinned' }))
-    expect(pinned.getAllByText('Release plan')).toHaveLength(1)
-    expect(pinned.getAllByText('Studio plan')).toHaveLength(1)
-  })
-
-  it('keeps a pinned chat whose first copy sits under a hidden agent', () => {
-    const source = (connectionId: string) =>
-      ({ connectionId, installId: 'gw-lan', kind: 'remote', label: connectionId, reachable: true }) as const
-    $fleetRoster.set({ sources: [source('lan-direct'), source('lan-ssh')], agents: [] })
-    $hiddenSidebarAgents.set([agentSidebarKey({ connectionId: 'lan-direct', profile: 'default' })])
-    $sessions.set(
-      ['lan-direct', 'lan-ssh'].map(connection_id =>
-        makeSessionInfo({ id: 'shared-id', connection_id, pinned: true, profile: 'default', title: 'Release plan' })
-      )
-    )
-    mount()
-
-    expect(within(screen.getByRole('region', { name: 'Pinned' })).getAllByText('Release plan')).toHaveLength(1)
-  })
-
-  it('lists the reachable copy of a pinned chat when its other connection is offline', () => {
-    $fleetRoster.set({
-      sources: [
-        { connectionId: 'lan-direct', installId: 'gw-lan', kind: 'remote', label: 'direct', reachable: false },
-        { connectionId: 'lan-ssh', installId: 'gw-lan', kind: 'remote', label: 'ssh', reachable: true }
-      ],
-      agents: []
-    })
-    const copy = (connection_id: string, title: string) =>
-      makeSessionInfo({ id: 'shared-id', connection_id, pinned: true, profile: 'default', title })
-    $sessions.set([copy('lan-direct', 'Stale copy'), copy('lan-ssh', 'Live copy')])
-    mount()
-
-    const pinned = within(screen.getByRole('region', { name: 'Pinned' }))
-    expect(pinned.getByText('Live copy')).toBeTruthy()
-    expect(pinned.queryByText('Stale copy')).toBeNull()
-  })
-
-  // The one pin left must open: the click guard refuses a copy on another route than the open tile,
-  // and a signed-out connection answers its list but cannot open the chat.
-  it.each([
-    {
-      name: 'the route its open tile uses',
-      owner: 'lan-direct',
-      sources: { 'lan-direct': {}, 'lan-ssh': {} },
-      openOn: 'lan-ssh'
-    },
-    {
-      name: 'a signed-in route over a signed-out one',
-      owner: 'cloud',
-      sources: { cloud: { needsSignIn: true }, 'lan-ssh': {} },
-      openOn: undefined
-    }
-  ])('keeps the pinned copy that opens: $name', ({ owner, sources, openOn }) => {
-    $apiRequestScope.set({ connectionId: owner, profile: null })
-    $fleetRoster.set({
-      sources: Object.entries(sources).map(([connectionId, extra]) => ({
-        connectionId,
-        installId: 'gw-lan',
-        kind: 'remote',
-        label: connectionId,
-        reachable: true,
-        ...extra
-      })),
-      agents: []
-    })
-    $sessions.set(
-      Object.keys(sources).map(connection_id =>
-        makeSessionInfo({ id: 'shared-id', connection_id, pinned: true, profile: 'default', title: `Plan via ${connection_id}` })
-      )
-    )
-
-    if (openOn) {
-      $sessionTiles.set([{ storedSessionId: 'shared-id', ownerRoute: { connectionId: openOn, profile: 'default' } }])
-    }
-
-    mount()
-
-    const pinned = within(screen.getByRole('region', { name: 'Pinned' }))
-    fireEvent.click(pinned.getByText('Plan via lan-ssh'))
-    expect(pinned.queryByText(/Plan via (lan-direct|cloud)/)).toBeNull()
-    expect(resume).toHaveBeenCalledWith('shared-id', expect.objectContaining({ connection_id: 'lan-ssh' }))
-  })
-
   it('hides only the chosen machine’s agent, preserves its chats in search, and restores it after remount', async () => {
     vi.spyOn(apiClient, 'hermesApi').mockResolvedValue({ results: [] })
     $sessions.set([
@@ -1028,15 +768,54 @@ describe('Portal sidebar', () => {
   })
 
   it('starts a separate chat from an agent row without opening its canonical chat or settings', () => {
-    mount()
+    vi.mocked(newSessionInProfile).mockClear()
+    const split = vi.fn()
+    mount({ onNewSessionSplit: split })
     fireEvent.click(
       within(screen.getByRole('group', { name: /^Research ·/ })).getByRole('button', {
         name: 'New chat with this agent: Research'
       })
     )
-    expect(newSessionInProfile).toHaveBeenCalledWith('research')
+    expect(split).toHaveBeenCalledExactlyOnceWith('center', { profile: 'research', route: null })
+    expect(newSessionInProfile).not.toHaveBeenCalled()
     expect(screen.getByTestId('route').textContent).toBe('')
     expect(openRosterBot).not.toHaveBeenCalled()
+  })
+
+  it('starts the Max agent plus beside the current chat when the same profile exists on Air', () => {
+    const requestScope = { connectionId: 'local', profile: 'default' }
+    $apiRequestScope.set(requestScope)
+    $sessions.set([
+      makeSessionInfo({ id: 'air-research', connection_id: 'local', profile: 'research' }),
+      makeSessionInfo({ id: 'max-research', connection_id: 'max', profile: 'research' })
+    ])
+    vi.mocked(newSessionInProfile).mockClear()
+    const split = vi.fn()
+    mount({ onNewSessionSplit: split })
+    fireEvent.click(within(screen.getByRole('group', { name: /^research · max$/i })).getByRole('button', {
+      name: /^New chat with this agent:/
+    }))
+    expect(split).toHaveBeenCalledExactlyOnceWith('center', {
+      profile: 'research', route: { connectionId: 'max', profile: 'research' }
+    })
+    expect($apiRequestScope.get()).toBe(requestScope)
+    expect(newSessionInProfile).not.toHaveBeenCalled()
+    expect(openRosterBot).not.toHaveBeenCalled()
+    expect(screen.getByTestId('route').textContent).toBe('')
+  })
+
+  it('keeps the ordinary Bot Mode agent plus on the existing side-chat path', () => {
+    $pluginRecords.set({ 'hermes-bots': { id: 'hermes-bots', kind: 'bundled', name: 'Bot Mode', status: 'loaded' } })
+    vi.mocked(newSessionInProfile).mockClear()
+    const split = vi.fn()
+    mount({ onNewSessionSplit: split })
+    fireEvent.click(within(screen.getByRole('group', { name: /^Research ·/ })).getByRole('button', {
+      name: 'New chat with this agent: Research'
+    }))
+    expect(newSessionInProfile).toHaveBeenCalledExactlyOnceWith('research')
+    expect(split).not.toHaveBeenCalled()
+    expect(openRosterBot).not.toHaveBeenCalled()
+    expect(screen.getByTestId('route').textContent).toBe('')
   })
 
   it('leaves new chats to the row\'s + button: the agent menu manages the agent and its visibility', async () => {
@@ -1124,6 +903,113 @@ describe('Portal sidebar', () => {
     } finally {
       cleanup()
       vi.useRealTimers()
+    }
+  })
+
+  it('shows only registered, explicitly owned snapshot pins during the first read, without promoting them to live pins', async () => {
+    const snapshot = await import('@/store/sidebar-snapshot')
+    const key = snapshot.sidebarSnapshotScopeKey('max', 'all')
+    snapshot._resetSidebarSnapshotForTests()
+    $sessions.set([])
+    $apiRequestScope.set({ connectionId: 'max', profile: 'default' })
+    $connectionsRegistry.set({
+      version: 1, secureTokenStorage: true, primary: 'max',
+      connections: [
+        { id: 'max', label: 'Max', kind: 'remote', url: 'https://max.example', tokenSet: false, tokenPreview: null },
+        { id: 'local', label: 'Air', kind: 'local', tokenSet: false, tokenPreview: null }
+      ]
+    })
+    const cached = ['max', 'local', 'removed', undefined].map(connection_id => makeSessionInfo({
+      id: `cached-${connection_id}`, title: `Pin ${connection_id}`, profile: 'default', pinned: true, connection_id
+    }))
+    snapshot.saveSidebarSnapshot(key, cached)
+    expect(snapshot.hydrateSidebarSnapshot(key)).toBe(4)
+    const view = mount()
+    try {
+      const pins = within(screen.getByRole('region', { name: 'Pinned' }))
+      expect(pins.getAllByText(/^Pin /).map(node => node.textContent).sort()).toEqual(['Pin local', 'Pin max'])
+      expect($pinnedSessionIds.get()).toEqual([])
+      act(() => snapshot.finishSidebarSnapshotRefresh(key))
+      expect(screen.queryByRole('region', { name: 'Pinned' })).toBeNull()
+      act(() => $sessions.set([{ ...cached[0]!, pinned: false }]))
+      expect(screen.queryByRole('region', { name: 'Pinned' })).toBeNull()
+    } finally {
+      view.unmount()
+      snapshot.saveSidebarSnapshot(key, [])
+      snapshot._resetSidebarSnapshotForTests()
+    }
+  })
+
+  it.each([
+    { saved: undefined, live: true },
+    { saved: false, live: true },
+    { saved: true, live: false }
+  ])('prefers the live shelf pin flag $live over the hydrated snapshot flag $saved', async ({ saved, live }) => {
+    const snapshot = await import('@/store/sidebar-snapshot')
+    const key = snapshot.sidebarSnapshotScopeKey('max', 'all')
+    const owner = { connectionId: 'local', profile: 'default' }
+    const { connectionId, profile } = owner
+    const identity = { _lineage_root_id: 'gd2-root', profile }
+    const cached = makeSessionInfo({ ...identity, connection_id: connectionId, id: 'gd2-cached', title: 'Saved Air title', pinned: saved })
+    const liveTip = makeSessionInfo({ ...identity, id: 'gd2-live', title: 'Live Air title', pinned: live, is_active: !live, started_at: 10 })
+    const maxTwin = makeSessionInfo({ ...identity, connection_id: 'max', id: liveTip.id, title: 'Max twin', pinned: true, started_at: 40 })
+    const projectTree = () => ({ projects: [{ isNoProject: true, shelfSessions: [liveTip] }] })
+    const rpc = vi.spyOn(gateway, 'requestGatewayForAgent').mockImplementation(async (_owner, _profile, method) => {
+      if (method === 'projects.tree') {
+        return projectTree() as never
+      }
+      expect(method).toBe('projects.list')
+      return { projects: [] } as never
+    })
+    const patchPin = vi.spyOn(sessionsApi, 'setSessionPinnedRemote').mockResolvedValue({ ok: true })
+    $apiRequestScope.set({ connectionId: 'max', profile })
+    $connectionsRegistry.set({
+      version: 1, secureTokenStorage: true, primary: 'max',
+      connections: [
+        { id: 'max', label: 'Max', kind: 'remote', url: 'https://max.example', tokenSet: false, tokenPreview: null },
+        { id: connectionId, label: 'Air', kind: 'local', tokenSet: false, tokenPreview: null }
+      ]
+    })
+    setPortalOrdering('manual')
+    $portalPinOrder.set([JSON.stringify([connectionId, profile, identity._lineage_root_id])])
+    snapshot._resetSidebarSnapshotForTests()
+    $sessions.set([])
+    snapshot.saveSidebarSnapshot(key, [cached, maxTwin])
+    expect(snapshot.hydrateSidebarSnapshot(key)).toBe(2)
+    const hydrated = $sessions.get()
+    expect(hydrated.every(snapshot.isSidebarSnapshotRow)).toBe(true)
+
+    const view = mount()
+    try {
+      const pins = () => within(screen.getByRole('region', { name: 'Pinned' }))
+      const titles = () => pins().getAllByText(/^(Saved Air title|Live Air title|Max twin)$/).map(node => node.textContent)
+      expect(titles()).toEqual(saved ? ['Saved Air title', 'Max twin'] : ['Max twin'])
+
+      await act(() => syncPortalAgentProjects(owner))
+      expect(rpc).toHaveBeenCalledWith(connectionId, profile, 'projects.tree', expect.anything(), expect.any(Number))
+      expect($portalNonExplicitShelfSessions.get()[agentSidebarKey(owner)]).toEqual([
+        expect.objectContaining({ id: liveTip.id, connection_id: connectionId, pinned: live })
+      ])
+      expect($sessions.get()).toBe(hydrated)
+      expect(titles()).toEqual(live ? ['Live Air title', 'Max twin'] : ['Max twin'])
+      if (live) {
+        fireEvent.click(pins().getByText('Live Air title'))
+        expect(resume).toHaveBeenCalledWith(liveTip.id, expect.objectContaining({ connection_id: connectionId, profile }))
+      }
+
+      act(() => {
+        const confirmed = [{ ...liveTip, connection_id: connectionId, pinned: false }, maxTwin]
+        $sessions.set(confirmed)
+        snapshot.markSidebarSnapshotLive(key, confirmed)
+      })
+      expect(titles()).toEqual(['Max twin'])
+      expect($pinnedSessionIds.get()).toEqual([])
+      expect(patchPin).not.toHaveBeenCalled()
+      expect(rpc.mock.calls.map(([, , method]) => method)).toEqual(['projects.list', 'projects.tree'])
+    } finally {
+      view.unmount()
+      snapshot.saveSidebarSnapshot(key, [])
+      snapshot._resetSidebarSnapshotForTests()
     }
   })
 
@@ -1283,6 +1169,7 @@ describe('Portal sidebar', () => {
     searchFor('comet')
     await screen.findByText('Comet search-only')
 
+    expect(rowTime('Comet search-only')).toBeUndefined()
     const seconds = (title: string) => Date.parse(rowTime(`Comet ${title}`) ?? '') / 1000
     expect(['profile', 'gateway', 'bare', 'start', 'ahead', 'primary'].map(seconds)).toEqual([
       1000, 1000, 1000, 1000, 3000, 2000
@@ -1470,6 +1357,15 @@ describe('Portal sidebar', () => {
     await waitFor(() => expect(screen.getAllByText('Twin chat')).toHaveLength(2))
 
     // The local loaded row and the remote-only hit are different chats that share an id.
+    const attempted = vi.fn()
+    resume.mockImplementationOnce(attempted)
+    for (const label of screen.getAllByText('Twin chat')) {
+      fireEvent.click(label)
+      fireEvent.click(label, { ctrlKey: true })
+    }
+    expect.soft(attempted).not.toHaveBeenCalled()
+    resume.mockReset()
+    expect.soft($sessionTiles.get().some(tile => tile.storedSessionId === 'twin-chat')).toBe(false)
     expect(screen.queryAllByRole('button', { name: 'Session actions: Twin chat' })).toHaveLength(0)
     expect(container.querySelectorAll('.portal-session-item[data-actions]')).toHaveLength(0)
 
@@ -1534,6 +1430,36 @@ describe('Portal sidebar', () => {
     } finally {
       window.history.replaceState({}, '', '/')
     }
+  })
+
+  it('deduplicates equivalent pin routes without collapsing real twins in an owner-pinned window', () => {
+    window.history.replaceState({}, '', '/?win=secondary&connectionId=local&profile=default')
+    try {
+      $apiRequestScope.set({ connectionId: null, profile: 'default' })
+      const pin = makeSessionInfo({ id: 'secondary-pin', profile: 'default', pinned: true, title: 'Secondary pin' })
+      $sessions.set([pin, { ...pin, connection_id: 'local' }])
+      mount()
+      const pins = within(screen.getByRole('region', { name: 'Pinned' }))
+      expect(pins.getAllByText('Secondary pin')).toHaveLength(1)
+
+      act(() => $apiRequestScope.set({ connectionId: 'max', profile: 'default' }))
+      expect(pins.getAllByText('Secondary pin')).toHaveLength(2)
+      expect(pins.queryAllByRole('button', { name: 'Session actions: Secondary pin' })).toHaveLength(0)
+    } finally {
+      window.history.replaceState({}, '', '/')
+    }
+  })
+
+  it('does not revive a pin from a bare cached copy when the equivalent primary row says unpinned', () => {
+    $apiRequestScope.set({ connectionId: 'local', profile: 'default' })
+    const recent = makeSessionInfo({ connection_id: 'local', id: 'alias-pin', profile: 'default', pinned: false, title: 'Confirmed unpin' })
+    $sessions.set([recent])
+    setPortalNoProjectPreviewSessions({ connectionId: null, profile: 'default' }, [
+      { ...recent, connection_id: undefined, pinned: true, title: 'Cached pin' }
+    ])
+    mount()
+    expect(screen.getByText('Confirmed unpin')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Pinned' })).toBeNull()
   })
 
   it('gives an older FTS-only hit its full menu and routes each verb through the serving owner', async () => {

@@ -27,6 +27,7 @@ vi.mock('./shell/session-history', () => ({ noteSessionVisit: (...args: unknown[
 vi.mock('@/store/session-states/chat-splits', () => ({ focusSidebarSession: vi.fn() }))
 
 vi.mock('@/store/session-states', () => ({
+  $sessionTiles: { get: () => [] },
   focusedSessionNeedsRoute: (focused: 'main' | 'tile' | null, workspaceIsPage: boolean) =>
     !focused || (focused === 'main' && workspaceIsPage),
   focusedSessionWorkspaceScope: () => focusedSessionWorkspaceScope(),
@@ -34,16 +35,19 @@ vi.mock('@/store/session-states', () => ({
   frontMainIfSelected: (storedSessionId: string) => frontMainIfSelected(storedSessionId),
   openSessionTile: (...args: unknown[]) => openSessionTile(...args),
   reuseBlankDraftTile: (...args: unknown[]) => reuseBlankDraftTile(...args),
+  runtimeSessionOwner: () => undefined,
   setSessionTileWorkspaceScope: (...args: unknown[]) => setSessionTileWorkspaceScope(...args)
 }))
 
 vi.mock('@/store/windows', () => ({
   canOpenSessionWindow: () => canOpenSessionWindow(),
+  isMainWindow: () => true,
   openSessionInNewWindow: (...args: unknown[]) => openSessionInNewWindow(...args)
 }))
 
 vi.mock('./routes', () => ({
   $workspaceIsPage: { get: () => workspaceIsPageGet() },
+  routeSessionId: (path: string) => path.match(/^\/c\/([^/?]+)/)?.[1] ?? null,
   sessionRoute: (id: string) => `/c/${encodeURIComponent(id)}`
 }))
 
@@ -360,6 +364,18 @@ describe('openSession', () => {
 
     expect($sessionResumeRequest.get()?.sessionId).toBe('s2')
     expect($sessionResumeRequest.get()?.sequence ?? 0).toBeGreaterThan(1)
+  })
+
+  it('picker focus on an existing tile does not leave a request for the main route', () => {
+    $selectedStoredSessionId.set('s1')
+    $activeSessionId.set('main-runtime')
+    focusOpenSession.mockReturnValue('tile')
+
+    openSessionFromPicker('s2', navigate)
+
+    expect(focusOpenSession).toHaveBeenCalledWith('s2', { workspaceMode: 'sessions' })
+    expect($sessionResumeRequest.get()).toBeNull()
+    expect(navigate).not.toHaveBeenCalled()
   })
 
   it('window pops out when the bridge supports it', () => {

@@ -99,9 +99,9 @@ function sameDock(a: DockHint, b: DockHint) {
   return a.before === b.before && a.pane === b.pane && a.pos === b.pos
 }
 
-/** Build a `watch*` fn: syncs once, then re-syncs on every source/also change.
- *  Module-level state lives in the returned closure, so call it once per app. */
-export function paneMirror<T>(cfg: PaneMirror<T>): () => void {
+/** Build a `watch*` fn: syncs once, then re-syncs on every source/also change
+ *  until disposed. The mirror's registry lives in the closure; only watch once at a time. */
+export function paneMirror<T>(cfg: PaneMirror<T>): () => () => void {
   const registered = new Map<
     string,
     {
@@ -259,7 +259,12 @@ export function paneMirror<T>(cfg: PaneMirror<T>): () => void {
 
   return () => {
     sync()
-    cfg.source.listen(sync)
-    cfg.also?.forEach(atom => atom.listen(sync))
+    const unlisten = [cfg.source.listen(sync), ...(cfg.also?.map(atom => atom.listen(sync)) ?? [])]
+
+    return () => {
+      for (const off of unlisten.splice(0)) {
+        off()
+      }
+    }
   }
 }

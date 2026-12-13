@@ -25,6 +25,7 @@ import { isBrowserHostedDesktop } from '@/lib/platform'
 import { $preservedDraftReconcile, clearPendingDraftPick } from '@/store/draft-url-sync'
 import { currentNewChatIntent, invalidateNewChatIntent, pinNewChatRoute } from '@/store/profile'
 import { type SessionResumeRequest, setResumeExhaustedSessionId } from '@/store/session'
+import { takeBootSelection } from '@/store/session-open-intent'
 import type { SessionProfileRoute } from '@/store/session-request-router'
 import { beginResumeVisit, expireResumeVisit, rememberResumeRuntime, resumeRetryOwner } from '@/store/session-resume-visit'
 import { markSelectionRestore } from '@/store/session-states'
@@ -206,6 +207,12 @@ function syncRoutedBrowserUrl(
 
   if (urlOwner) {
     clearStaleBrowserProfileSearch(urlOwner)
+  }
+}
+
+function restoreBootSelection(id: string, firstResume: boolean): void {
+  if (takeBootSelection(id) || firstResume) {
+    markSelectionRestore()
   }
 }
 
@@ -599,9 +606,9 @@ export function useRouteResume({
         // focus/tabs to the workspace over the persisted layout (see
         // markSelectionRestore). One-shot: consumed by the selection change
         // resumeSession makes synchronously at entry.
-        if (bootResumeRef.current) {
-          markSelectionRestore()
-        }
+        // On process restart the initial draft at / can consume bootResumeRef
+        // before remembered navigation has resolved the main conversation.
+        restoreBootSelection(routedSessionId, bootResumeRef.current)
 
         bootResumeRef.current = false
 

@@ -55,6 +55,21 @@ beforeEach(() => {
   )
 })
 
+it('normalizes SQLite flags on exact detail without replacing explicit ownership or inventing missing flags', async () => {
+  hermesApi.mockResolvedValueOnce({
+    id: 'root', title: null, connection_id: 'served', profile: 'work',
+    pinned: 1, archived: 0, hidden: 2, is_active: '1', is_internal_child: 0, unread: 1
+  } as never)
+
+  const row = await getSession('root', { connectionId: 'requested', profile: 'default' })
+
+  expect(row).toEqual({
+    id: 'root', title: null, connection_id: 'served', profile: 'work',
+    pinned: true, archived: false, is_internal_child: false, unread: true
+  })
+  expect(row).not.toHaveProperty('scheduler_owned')
+})
+
 describe('immutable list source ownership', () => {
   it.each([listSessions, listAllProfileSessions])('stamps a delayed list with the source it was sent to', async list => {
     const pending = deferred<{ sessions: SessionInfo[] }>()

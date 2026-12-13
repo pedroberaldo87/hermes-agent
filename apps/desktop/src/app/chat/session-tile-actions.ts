@@ -28,9 +28,11 @@ import { notify, notifyError } from '@/store/notifications'
 import { clearPreviewArtifacts } from '@/store/preview-status'
 import { isReadOnlyRuntimeId, isStoredTranscriptReadOnly } from '@/store/read-only-transcript'
 import { $sessions, knownSessionOwner, ownerLookupSessionRows, sessionMatchesStoredId } from '@/store/session'
+import { assertSessionOwnerResolved, SessionOwnerResolutionError } from '@/store/session-owner-resolution'
 import {
+  isSessionOwnerRoute,
   requestForSessionProfile,
-  type SessionOwnerScope,
+  sessionOwnerMatchesRoute,
   type SessionProfileRoute
 } from '@/store/session-request-router'
 import {
@@ -38,6 +40,7 @@ import {
   $sessionTiles,
   isSessionRemote,
   patchSessionTile,
+  runtimeSessionOwner,
   sessionTileDelegate,
   sessionTileOwnerRoute
 } from '@/store/session-states'
@@ -85,6 +88,7 @@ import {
 import { upsertOptimisticSession } from '../session/hooks/use-session-actions/utils'
 
 import type { ComposerScope } from './composer/scope'
+import { assertTileOwnerRouteAvailable, captureTileResumeTarget } from './session-tile-resume'
 
 /**
  * List a tile's session in the sidebar/tab strip on its first send.
@@ -164,8 +168,19 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
   const runtimeIdByStoredSessionIdRef = useRef(new Map([[storedSessionId, runtimeId]]))
   runtimeIdByStoredSessionIdRef.current.set(storedSessionId, runtimeId)
 
+  const verifiedRecovery = useRef<{ owner: SessionProfileRoute; runtimeId: string; storedId: string } | null>(null)
   const bindRecoveredRuntime = useCallback((recoveredId: string) => {
     const storedId = storedIdRef.current
+    const owner = sessionTileOwnerRoute(storedId) ?? knownSessionOwner(ownerLookupSessionRows(), storedId)
+    if (isSessionOwnerRoute(owner) && recoveredId !== runtimeIdRef.current) {
+      const proof = verifiedRecovery.current
+      if (!proof || proof.runtimeId !== recoveredId || proof.storedId !== storedId ||
+          !sessionOwnerMatchesRoute(proof.owner, owner)) {
+        // A cached bare-id recovery is not authority to rebind this tile.
+        throw new SessionOwnerResolutionError(storedId, 'session.resume')
+      }
+      verifiedRecovery.current = null
+    }
 
     runtimeIdRef.current = recoveredId
     runtimeIdByStoredSessionIdRef.current.set(storedId, recoveredId)
@@ -203,16 +218,32 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
   // Tile session RPCs must follow the tile's composite owner even when the
   // active gateway has moved to a same-named profile on another source.
   const requestSessionGateway = useCallback(
-    <T>(method: string, params?: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal) => {
-      const knownOwner: SessionOwnerScope =
-        sessionTileOwnerRoute(storedIdRef.current) ?? knownSessionOwner(ownerLookupSessionRows(), storedIdRef.current)
-
-      // A bare profile is the legacy/unknown tile shape. Preserve its ambient
-      // behavior; only a composite route is strong enough to retarget a tile
-      // across same-named sources.
-      const owner: SessionOwnerScope = knownOwner && typeof knownOwner === 'object' ? knownOwner : undefined
-
-      return requestForSessionProfile<T>(owner, requestGateway, method, params ?? {}, timeoutMs, signal)
+    async <T>(method: string, params?: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal) => {
+      const storedId = storedIdRef.current
+      const owner = sessionTileOwnerRoute(storedId) ?? knownSessionOwner(ownerLookupSessionRows(), storedId)
+      const exact = isSessionOwnerRoute(owner)
+      assertSessionOwnerResolved(exact ? owner : undefined, { method, sessionId: storedId })
+      if (exact) {
+        assertTileOwnerRouteAvailable(storedId, owner)
+        if (method === 'session.resume') {
+          if (params?.session_id !== storedId) {throw new SessionOwnerResolutionError(storedId, method)}
+          const target = captureTileResumeTarget(storedId)
+          try {
+            const result = await requestForSessionProfile<T>(owner, requestGateway, method, params, timeoutMs, signal)
+            target.assertCurrent()
+            const id = (result as { session_id?: unknown } | null)?.session_id
+            if (typeof id === 'string' && id) {verifiedRecovery.current = { owner, runtimeId: id, storedId }}
+            return result
+          } finally {
+            target.stop()
+          }
+        }
+        const bound = typeof params?.session_id === 'string' ? runtimeSessionOwner(params.session_id) : undefined
+        if (isSessionOwnerRoute(bound) && !sessionOwnerMatchesRoute(bound, owner)) {
+          throw new SessionOwnerResolutionError(storedId, method)
+        }
+      }
+      return requestForSessionProfile<T>(exact ? owner : undefined, requestGateway, method, params ?? {}, timeoutMs, signal)
     },
     [requestGateway]
   )

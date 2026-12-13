@@ -12,12 +12,10 @@ import {
 } from '@/lib/chat-messages'
 import { embeddedImageUrls, textWithoutEmbeddedImages } from '@/lib/embedded-images'
 import { parseErrorSurface } from '@/lib/error-surface'
-import { isMessagingSource, normalizeSessionSource } from '@/lib/session-source'
 import { isLiveTailReplyId } from '@/lib/spoken-reply'
 import { requestDesktopOnboardingForCredentialWarning } from '@/store/onboarding'
 import { reconcileRuntimeInfoPending } from '@/store/pending-submissions'
 import { $activeGatewayProfile, $profiles, normalizeProfileKey } from '@/store/profile'
-import { allProjectTreeSessions } from '@/store/project-tree'
 import {
   $cronSessions,
   $currentCwd,
@@ -25,10 +23,13 @@ import {
   $sessions,
   commitWorkspaceCwdForSelectedSession,
   getSessionOwnerHint,
+  getSessionOwnerHints,
   knownSessionOwner,
   ownerLookupSessionRows,
   releaseWorkspaceCwdOwner,
   sessionMatchesStoredId,
+  sessionTitleRowConnection,
+  sessionTitleWasCleared,
   setCronSessions,
   setCurrentBranch,
   setCurrentCwdTransient,
@@ -47,12 +48,7 @@ import {
   setWorkspaceCwdOwner,
   setYoloActive
 } from '@/store/session'
-import {
-  $removedSessionIds,
-  captureSessionTombstoneGenerations,
-  type SessionTombstoneGenerationSnapshot,
-  tombstoneLifecycleChanged
-} from '@/store/session-removal'
+import { captureSessionTombstoneGenerations } from '@/store/session-removal'
 import type { SessionProfileRoute } from '@/store/session-request-router'
 import { $sessionStates, runtimeSessionOwner, sessionTileOwnerRoute } from '@/store/session-states'
 
@@ -93,6 +89,9 @@ import {
 import { withoutStoredPluginCards } from './plugin-card-overlay'
 import { reconcileOwnerApprovalMode } from './runtime-owner'
 import { publishSessionUsage } from './session-usage'
+import { cachedSessionRow, cachedStoredRows, type ListedSessionSlice, listedSliceTarget, preferredStoredRow, upsertResolvedSession } from './stored-session-cache'
+
+export { cachedSessionRow, type ListedSessionSlice, listedSliceTarget }
 export {
   chatMessageArraysEquivalent,
   chatMessagesEquivalent,
@@ -1708,8 +1707,6 @@ export function patchSessionWorkspace(sessionId: string, cwd: string | undefined
 
 export { sessionShouldHaveTranscript } from './transcript-expectation'
 
-export type ListedSessionSlice = 'cron' | 'messaging' | 'sessions'
-
 export function findListedSession(
   storedSessionId: string
 ): { session: SessionInfo; slice: ListedSessionSlice } | undefined {
@@ -1744,14 +1741,6 @@ export function dropListedSession(storedSessionId: string): void {
   setUnlistedSessionOwnerRows(prev => prev.filter(keep))
 }
 
-export function listedSliceTarget(session: SessionInfo): ListedSessionSlice {
-  return isMessagingSource(session.source)
-    ? 'messaging'
-    : normalizeSessionSource(session.source) === 'cron'
-      ? 'cron'
-      : 'sessions'
-}
-
 export function restoreListedSession(session: SessionInfo, slice?: ListedSessionSlice): void {
   const target: ListedSessionSlice = slice ?? listedSliceTarget(session)
 
@@ -1775,110 +1764,6 @@ export function restoreListedSession(session: SessionInfo, slice?: ListedSession
   setSessions(prepend)
 }
 
-function upsertResolvedSession(
-  session: SessionInfo,
-  storedSessionId: string,
-  tombstoneGenerationsAtRequestStart: SessionTombstoneGenerationSnapshot
-) {
-  // Exact-id lookup intentionally resolves internal delegate children so a
-  // watch tile can open them. They are not ordinary user conversations,
-  // though, and the authoritative list endpoints omit them; caching one here
-  // would bypass that boundary and leak it into the Sessions sidebar.
-  if (session.is_internal_child) {
-    return
-  }
-
-  const removed = $removedSessionIds.get()
-  const identities = [storedSessionId, session.id, session._lineage_root_id]
-
-  // A direct by-id resolve may have started just before an archive/delete
-  // (#85163: the archive row click's bubbled resume raced the tombstone).
-  // A stale response must not undo the optimistic eviction while the mutation's
-  // tombstone is active, after the tombstone was already present at request
-  // start, or after an add → remove ABA cycle made membership look unchanged.
-  // Check every identity lineage-aware lookups use. This suppresses only the
-  // sidebar-cache upsert: the resolved row is still returned so an explicit
-  // resume-by-id can open archived history, and a later request after a
-  // settled rollback can publish normally.
-  if (
-    session.archived ||
-    identities.some(id => (id ? removed.has(id) : false)) ||
-    tombstoneLifecycleChanged(tombstoneGenerationsAtRequestStart, identities)
-  ) {
-    return
-  }
-
-  const lineage = session._lineage_root_id ?? session.id
-
-  // A hidden row (canonical Bot Chat, room plumbing) is unlisted by design:
-  // inserting it into $sessions paints a sidebar row until the next refresh,
-  // and the keep-list then holds it there (#113273). Park it on the off-list
-  // owner atom the draft stubs ride — owner resolution still finds it via
-  // ownerLookupSessionRows, the sidebar never does.
-  if (session.hidden) {
-    setUnlistedSessionOwnerRows(prev => [
-      session,
-      ...prev.filter(existing => (existing._lineage_root_id ?? existing.id) !== lineage)
-    ])
-
-    return
-  }
-
-  const prepend = (prev: SessionInfo[]) => [
-    session,
-    ...prev.filter(existing => {
-      if (sessionMatchesStoredId(existing, storedSessionId)) {
-        return false
-      }
-
-      return (existing._lineage_root_id ?? existing.id) !== lineage
-    })
-  ]
-
-  // A resolve can observe a source move (cross-room /resume rewrites the row to
-  // source='matrix', #113827): the row belongs to its current slice, and the
-  // stale copy in every other slice must go or the session shows twice.
-  // Identity-stable when nothing matched — every sidebar memo keys on these
-  // arrays, and a resolve runs on each row open.
-  const evict = (prev: SessionInfo[]) =>
-    prev.some(existing => sessionMatchesStoredId(existing, storedSessionId))
-      ? prev.filter(existing => !sessionMatchesStoredId(existing, storedSessionId))
-      : prev
-
-  const target = listedSliceTarget(session)
-
-  setSessions(target === 'sessions' ? prepend : evict)
-  setMessagingSessions(target === 'messaging' ? prepend : evict)
-  setCronSessions(target === 'cron' ? prepend : evict)
-}
-
-// Every session row reachable through the profile-scoped project tree —
-// preview rows on a collapsed project plus the drill-in lane rows. These are
-// the only rows guaranteed to name their owning profile (the gateway stamps
-// the request scope onto them), so owner resolution has to see them.
-function projectTreeSessions(): SessionInfo[] {
-  return allProjectTreeSessions()
-}
-
-// The best cached row for a stored id, across every list that can hold one.
-// "Best" means self-describing: the same conversation can appear both as an
-// ownerless legacy Recents copy and as a profile-stamped project-tree row, and
-// picking the ownerless one throws away the only routing information we have.
-export function cachedSessionRow(storedSessionId: string): SessionInfo | undefined {
-  const candidates = [
-    ...$sessions.get(),
-    ...$cronSessions.get(),
-    ...$messagingSessions.get(),
-    ...projectTreeSessions()
-  ].filter(session => sessionMatchesStoredId(session, storedSessionId))
-
-  return (
-    candidates.find(session => session.connection_id?.trim()) ??
-    candidates.find(session => session.profile?.trim()) ??
-    candidates[0]
-  )
-}
-
 export type StoredSessionProbe = { status: 'found'; session: SessionInfo } | { status: 'gone' | 'inconclusive' }
 
 export async function resolveStoredSession(
@@ -1888,6 +1773,56 @@ export async function resolveStoredSession(
   const result = await probeStoredSession(storedSessionId, ownerRoute)
 
   return result.status === 'found' ? result.session : undefined
+}
+
+function isExactSessionNotFound(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  return /\b404\b/.test(message) && /session not found/i.test(message)
+}
+
+async function probeExactStoredSession(
+  storedSessionId: string,
+  ownerRoute: SessionProfileRoute,
+  candidates: readonly SessionInfo[],
+  tombstoneGenerationsAtRequestStart: ReturnType<typeof captureSessionTombstoneGenerations>
+): Promise<StoredSessionProbe> {
+  const scope = {
+    connectionId: ownerRoute.connectionId,
+    profile: ownerRoute.targetProfile || ownerRoute.profile
+  }
+
+  const owns = (row: SessionInfo) => sessionTitleRowConnection(row) === scope.connectionId &&
+    normalizeProfileKey(row.profile) === normalizeProfileKey(scope.profile)
+  const cached = preferredStoredRow(candidates.filter(owns), storedSessionId)
+  if (cached && !cached.provisional && (cached.title?.trim() || cached._lineage_root_id || sessionTitleWasCleared(cached))) {
+    return { status: 'found', session: cached }
+  }
+
+  try {
+    const detail = await getSession(storedSessionId, scope)
+    if (!(sessionMatchesStoredId(detail, storedSessionId) || detail.id?.startsWith(storedSessionId)) ||
+        (detail.connection_id?.trim() && detail.connection_id.trim() !== scope.connectionId) ||
+        (detail.profile?.trim() && normalizeProfileKey(detail.profile) !== normalizeProfileKey(scope.profile))) {
+      return { status: 'inconclusive' }
+    }
+    const session = {
+      ...detail,
+      profile: detail.profile || normalizeProfileKey(scope.profile),
+      connection_id: detail.connection_id || scope.connectionId
+    }
+    return { status: 'found', session: upsertResolvedSession(session, storedSessionId, tombstoneGenerationsAtRequestStart) }
+  } catch (error) {
+    // An explicit owner is fail-closed. Probing the ambient or another
+    // profile would turn a stale route into a cross-connection open.
+
+    // A completed list may have arrived while the detail was pending.
+    const listed = preferredStoredRow(cachedStoredRows(storedSessionId).filter(owns), storedSessionId)
+    if (listed?._lineage_root_id && !listed.provisional) {
+      return { status: 'found', session: listed }
+    }
+
+    return { status: isExactSessionNotFound(error) ? 'gone' : 'inconclusive' }
+  }
 }
 
 /** `resolveStoredSession` with the ladder's evidence kept: `gone` only when
@@ -1902,45 +1837,30 @@ export async function probeStoredSession(
   let allGone = true
 
   const recordFailure = (error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error ?? '')
-    allGone &&= /\b404\b/.test(message) && /session not found/i.test(message)
+    allGone &&= isExactSessionNotFound(error)
   }
 
   // Snapshot BEFORE any await: a resolve that started before an archive/delete
   // must reject its own stale response (see upsertResolvedSession).
   const tombstoneGenerationsAtRequestStart = captureSessionTombstoneGenerations()
 
-  const cached = cachedSessionRow(storedSessionId)
+  const candidates = cachedStoredRows(storedSessionId)
+  if (!ownerRoute) {
+    const hints = getSessionOwnerHints(storedSessionId)
+    const owners = new Set([
+      ...hints.map(route => JSON.stringify([route.connectionId, route.targetProfile ?? route.profile])),
+      ...candidates.filter(row => row.profile?.trim() || row.connection_id?.trim()).map(row =>
+        JSON.stringify([sessionTitleRowConnection(row), normalizeProfileKey(row.profile)])
+      )
+    ])
+    if (owners.size > 1) {
+      return { status: 'inconclusive' }
+    }
+    ownerRoute = hints[0] ?? candidates.map(sessionOwnerRouteFromRow).find(route => route !== undefined)
+  }
 
   if (ownerRoute) {
-    const scope = {
-      connectionId: ownerRoute.connectionId,
-      profile: ownerRoute.targetProfile || ownerRoute.profile
-    }
-
-    const cachedOwnerMatches =
-      cached &&
-      cached.connection_id === ownerRoute.connectionId &&
-      (!cached.profile || normalizeProfileKey(cached.profile) === normalizeProfileKey(ownerRoute.profile))
-
-    if (cached && cachedOwnerMatches) {
-      return { status: 'found', session: cached }
-    }
-
-    try {
-      const session = await getSession(storedSessionId, scope)
-      session.profile = normalizeProfileKey(ownerRoute.profile)
-      session.connection_id = ownerRoute.connectionId
-      upsertResolvedSession(session, storedSessionId, tombstoneGenerationsAtRequestStart)
-
-      return { status: 'found', session }
-    } catch (error) {
-      // An explicit owner is fail-closed. Probing the ambient or another
-      // profile would turn a stale route into a cross-connection open.
-      recordFailure(error)
-
-      return { status: allGone ? 'gone' : 'inconclusive' }
-    }
+    return probeExactStoredSession(storedSessionId, ownerRoute, candidates, tombstoneGenerationsAtRequestStart)
   }
 
   // A row with no owning profile can't route a resume when more than one
@@ -1948,6 +1868,7 @@ export async function probeStoredSession(
   // active (#67603 family, cross-profile open asymmetry). Treat such a hit as
   // unresolved and fall through to the by-id lookups, which stamp ownership.
   const multiProfile = $profiles.get().length > 1
+  const cached = cachedSessionRow(storedSessionId)
 
   if (cached && (cached.profile?.trim() || !multiProfile)) {
     return { status: 'found', session: cached }
@@ -1967,9 +1888,7 @@ export async function probeStoredSession(
     // stamp is preserved for backend compatibility.
     session.profile ||= activeKey
 
-    upsertResolvedSession(session, storedSessionId, tombstoneGenerationsAtRequestStart)
-
-    return { status: 'found', session }
+    return { status: 'found', session: upsertResolvedSession(session, storedSessionId, tombstoneGenerationsAtRequestStart) }
   } catch (error) {
     // Not on the active profile — fall through to the cross-profile probe.
     recordFailure(error)
@@ -1994,9 +1913,7 @@ export async function probeStoredSession(
       // forwarding, so that backend answers as its own "default").
       session.profile = profile
 
-      upsertResolvedSession(session, storedSessionId, tombstoneGenerationsAtRequestStart)
-
-      return { status: 'found', session }
+      return { status: 'found', session: upsertResolvedSession(session, storedSessionId, tombstoneGenerationsAtRequestStart) }
     } catch (error) {
       // Not on this profile; try the next.
       recordFailure(error)

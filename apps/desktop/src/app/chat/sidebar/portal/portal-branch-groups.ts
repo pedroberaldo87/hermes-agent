@@ -183,12 +183,12 @@ export function groupPortalBranches(
     options.searching && options.contextSessions?.length ? indexSessionsByOwnerId(options.contextSessions) : undefined
 
   const clustersByParentId = new Map<string, { cluster: PortalBranchCluster; orderIndex: number }>()
-  const nestedIds = new Set<string>()
+  const nestedRows = new Set<SessionInfo>()
+  const position = new Map<SessionInfo, number>()
   const directParentByKey = new Map<string, SessionInfo>()
-  const positionById = new Map<string, number>()
 
   sessions.forEach((session, index) => {
-    positionById.set(session.id, index)
+    position.set(session, index)
   })
 
   // First pass: attach every branch whose parent exists (or is recovered via search context).
@@ -200,7 +200,7 @@ export function groupPortalBranches(
       continue
     }
 
-    nestedIds.add(session.id)
+    nestedRows.add(session)
     directParentByKey.set(rowKeyOf(session), found.direct)
     const parentKey = `${ownerBucketOf(found.parent)}::${found.parent.id}`
     const existing = clustersByParentId.get(parentKey)
@@ -212,7 +212,7 @@ export function groupPortalBranches(
         existing.orderIndex = Math.min(existing.orderIndex, index)
       }
     } else {
-      const parentPos = positionById.get(found.parent.id)
+      const parentPos = position.get(found.parent)
       const orderIndex =
         parentPos !== undefined
           ? options.preserveOrder
@@ -236,7 +236,7 @@ export function groupPortalBranches(
   for (let index = 0; index < sessions.length; index += 1) {
     const session = sessions[index]
 
-    if (nestedIds.has(session.id)) {
+    if (nestedRows.has(session)) {
       continue
     }
 

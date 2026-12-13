@@ -53,7 +53,8 @@ export function orderProjectPage(rows: SessionInfo[], listed: ReadonlyMap<string
 export function orderAgentChats(
   rows: SessionInfo[],
   order: AgentChatOrder | undefined,
-  turnActivity?: TurnActivity
+  turnActivity?: TurnActivity,
+  options: { keepPositions?: boolean } = {}
 ): SessionInfo[] {
   if (!order?.ids.length) {
     return rows
@@ -65,7 +66,7 @@ export function orderAgentChats(
   const rest: SessionInfo[] = []
 
   for (const row of rows) {
-    if (orderingActivity(row, turnActivity) > order.at) {
+    if (orderingActivity(row, turnActivity) > order.at && !(options.keepPositions && rank.has(sessionPinId(row)))) {
       fresh.push(row)
     } else {
       ;(rank.has(sessionPinId(row)) ? arranged : rest).push(row)

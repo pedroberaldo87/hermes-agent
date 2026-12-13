@@ -149,6 +149,30 @@ describe('useSessionTileDelegate resumeTile', () => {
     expect(updateSessionState).not.toHaveBeenCalled()
   })
 
+  it('does not publish an Air response into a same-id tab reopened on Max', async () => {
+    const air = { connectionId: 'local', profile: 'default' }
+    const max = { connectionId: 'max', profile: 'default' }
+    const updateSessionState = vi.fn()
+    const response = Promise.withResolvers<{ session_id: string }>()
+    const routed = vi.mocked(requestGatewayForAgent)
+    routed.mockClear().mockReturnValueOnce(response.promise)
+    $sessionTiles.set([{ ownerRoute: air, storedSessionId: 'twin' }])
+    try {
+      renderTile(vi.fn(), { updateSessionState })
+      const attempt = sessionTileDelegate()!.resumeTile('twin').catch(error => error)
+      await vi.waitFor(() => expect(routed).toHaveBeenCalled())
+      expect(routed.mock.calls[0]?.slice(0, 3)).toEqual(['local', 'default', 'session.resume'])
+      $sessionTiles.set([])
+      $sessionTiles.set([{ ownerRoute: max, storedSessionId: 'twin' }])
+      response.resolve({ session_id: 'air-runtime' })
+      await attempt
+      expect(updateSessionState).not.toHaveBeenCalled()
+    } finally {
+      response.resolve({ session_id: 'air-runtime' })
+      $sessionTiles.set([])
+    }
+  })
+
   it('carries the owning profile into a cold tile resume so it cannot fork profiles', async () => {
     // A tile opens a session owned by another profile. Resuming without the
     // profile lets the gateway fall back to the launch-profile DB and clone the
@@ -1326,6 +1350,21 @@ describe('useSessionTileDelegate submitToSession', () => {
 
   afterEach(() => {
     setSessions([])
+  })
+
+  it('never resends an Air prompt whose transport failed after dispatch', async () => {
+    const ambient = vi.fn()
+    const routed = vi.mocked(requestGatewayForAgent)
+    routed.mockClear().mockRejectedValueOnce(new Error('Connection closed before acknowledgement'))
+    $sessionTiles.set([{ ownerRoute: { connectionId: 'local', profile: 'default' }, runtimeId: 'rt-air', storedSessionId: 'air' }])
+    try {
+      renderTile(ambient)
+      await expect(sessionTileDelegate()!.submitToSession('rt-air', 'not replayable')).rejects.toThrow('Connection closed')
+      expect(routed.mock.calls.map(call => call.slice(0, 3))).toEqual([['local', 'default', 'prompt.submit']])
+      expect(ambient).not.toHaveBeenCalled()
+    } finally {
+      $sessionTiles.set([])
+    }
   })
 
   it('returns the accepted runtime and its stored binding', async () => {

@@ -2,8 +2,10 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { setApiRequestConnection } from '@/api/client'
+import { useSimplifiedPinWrites } from '@/app/chat/sidebar/use-simplified-pin-writes'
 import type { HermesApiRequest, HermesConnection } from '@/global'
 import { _resetCoveredSessionRowsForTests } from '@/store/covered-session-rows'
+import { $pinnedSessionIds } from '@/store/pinned-sessions'
 import {
   $cronSessions,
   $messagingSessions,
@@ -14,8 +16,9 @@ import {
   setMessagingSessions,
   setSessions
 } from '@/store/session'
+import { settleRemotePinWrite } from '@/store/session-pin-sync'
 import { tombstoneSessions, untombstoneSessions } from '@/store/session-removal'
-import { _resetSidebarSnapshotForTests } from '@/store/sidebar-snapshot'
+import { _resetSidebarSnapshotForTests, saveSidebarSnapshot, sidebarSnapshotScopeForProfile } from '@/store/sidebar-snapshot'
 import { makeSessionInfo } from '@/test/session-info'
 
 import { dropListedSession } from './use-session-actions/utils'
@@ -37,15 +40,24 @@ let answer: {
   uncovered?: string[]
 }
 const requests: string[] = []
-
+const pinWrites: HermesApiRequest[] = []
 beforeEach(() => {
   requests.length = 0
+  pinWrites.length = 0
+  $pinnedSessionIds.set([])
   setSessions([])
   setCronSessions([])
   setMessagingSessions([])
   ;(window as Win).hermesDesktop = {
     api: vi.fn(async (request: HermesApiRequest) => {
       requests.push(request.path)
+      if (request.path.includes('/mutation-snapshot')) {
+        return { exists: true, runtime_generation: 4, runtime_revision: 2 }
+      }
+      if (request.method === 'PATCH') {
+        pinWrites.push(request)
+        return { ok: true }
+      }
       const pick = (messaging: boolean) => answer.rows.filter(r => (r.source === 'telegram') === messaging)
       const uncovered = answer.uncovered ? { uncovered_connections: answer.uncovered } : {}
       const errors = answer.errors ? { errors: answer.errors } : {}
@@ -341,4 +353,115 @@ it('preserves secondary partial profile messaging threads during periodic refres
   }
   await act(() => result.current.refreshMessagingSessions())
   expect(ids($messagingSessions.get())).toEqual(['local-tg', 'office-work-tg'])
+})
+
+it('carries a confirmed Air pin to Max but never resurrects its old pin after Air answers empty', async () => {
+  const { result } = renderHook(() => useSessionListActions({ profileScope: 'all' }))
+  const air = { ...row('air-pin', undefined), pinned: true }
+  const max = row('max-chat', 'max')
+  setApiRequestConnection('local')
+  answer = { rows: [air, max], uncovered: [] }
+  await act(() => result.current.refreshSessions())
+  setApiRequestConnection('max')
+  answer = { rows: [max], uncovered: ['local'] }
+  await act(() => result.current.refreshSessions())
+  expect($sessions.get().find(session => session.id === air.id)).toMatchObject({ connection_id: 'local', pinned: true })
+  $pinnedSessionIds.set([air.id]) // Classic's retained id must not override an authoritative Portal page.
+  answer = { rows: [max], uncovered: [] }
+  await act(() => result.current.refreshSessions())
+  answer = { rows: [max], uncovered: ['local'] }
+  await act(() => result.current.refreshSessions())
+  expect(ids($sessions.get())).toEqual(['max-chat'])
+})
+
+it('does not promote a bootstrap-only snapshot pin when that device has not answered', async () => {
+  const { result } = renderHook(() => useSessionListActions({ profileScope: 'all' }))
+  const maxConnection = { baseUrl: 'http://max.test', connectionId: 'max', mode: 'remote' } as HermesConnection
+  setConnection(maxConnection)
+  setApiRequestConnection('max')
+  const scope = sidebarSnapshotScopeForProfile('all')!
+  saveSidebarSnapshot(scope, [{ ...row('old-air-pin', 'local'), pinned: true }])
+  answer = { rows: [row('max-chat', 'max')], uncovered: ['local'] }
+  await act(() => result.current.refreshSessions())
+  expect(ids($sessions.get())).toEqual(['max-chat'])
+})
+
+it('does not replay the last covered page over a cross-owner unpin while that owner is offline', async () => {
+  const { result } = renderHook(() => useSessionListActions({ profileScope: 'all' }))
+  const air = { ...row('shared-pin', 'local'), pinned: true }
+  const max = { ...row('shared-pin', 'max'), pinned: true }
+  const pinnedOwners = () => $sessions.get().filter(session => session.pinned).map(session => session.connection_id)
+  setApiRequestConnection('local')
+  answer = { rows: [air, max], uncovered: [] }
+  await act(() => result.current.refreshSessions())
+  expect(pinnedOwners()).toEqual(['local', 'max'])
+
+  settleRemotePinWrite(max, false)
+  answer = { rows: [air], uncovered: ['max'] }
+  await act(() => result.current.refreshSessions())
+  expect(pinnedOwners()).toEqual(['local'])
+
+  // Only Max's next covered answer supersedes the acknowledged unpin.
+  answer = { rows: [air, max], uncovered: [] }
+  await act(() => result.current.refreshSessions())
+  expect(pinnedOwners()).toEqual(['local', 'max'])
+})
+
+it('sends exactly one cross-owner unpin and lets a newer covered read win after reload', async () => {
+  setApiRequestConnection('local')
+  const list = renderHook(() => useSessionListActions({ profileScope: 'all' }))
+  const pins = renderHook(() => useSimplifiedPinWrites('local', list.result.current.refreshSessions))
+  const air = { ...row('route-pin', 'local'), pinned: true }
+  const max = { ...row('route-pin', 'max'), pinned: true }
+  answer = { rows: [air, max], uncovered: [] }
+  await act(() => list.result.current.refreshSessions())
+  expect(pinWrites).toEqual([])
+
+  answer = { rows: [air], uncovered: ['max'] }
+  await act(() => pins.result.current.setPinned(max, false))
+  expect(pinWrites).toHaveLength(1)
+  expect(pinWrites[0]).toMatchObject({ connectionId: 'max', path: '/api/sessions/route-pin',
+    body: { pinned: false, profile: 'default' } })
+  expect($sessions.get().find(session => session.connection_id === 'max')?.pinned).toBe(false)
+
+  act(() => {
+    windowOn('max')
+    setApiRequestConnection('max')
+    setSessions([])
+  })
+  answer = { rows: [max, air], uncovered: [] }
+  await act(() => list.result.current.refreshSessions())
+  expect($sessions.get().find(session => session.connection_id === 'max')?.pinned).toBe(true)
+  expect(pins.result.current.value(max)).toBeUndefined()
+  expect(pinWrites).toHaveLength(1)
+})
+
+it('drops a search-only pin once a valid newer owner page omits the chat', async () => {
+  setApiRequestConnection('local')
+  const list = renderHook(() => useSessionListActions({ profileScope: 'all' }))
+  const pins = renderHook(() => useSimplifiedPinWrites('local', list.result.current.refreshSessions))
+  const hit = { ...row('search-only', 'max'), pinned: false }
+  answer = { rows: [], uncovered: ['max'] }
+  await act(() => pins.result.current.setPinned(hit, true))
+  expect(pins.result.current.rows.some(session => session.id === hit.id)).toBe(true)
+
+  answer = { rows: [], uncovered: [] }
+  await act(() => list.result.current.refreshSessions())
+  expect(pins.result.current.rows.some(session => session.id === hit.id)).toBe(false)
+  expect(pinWrites).toHaveLength(1)
+})
+
+it('keeps a numeric unpin from a partially answering owner when its next reply is missing', async () => {
+  const list = renderHook(() => useSessionListActions({ profileScope: 'all' }))
+  const air = { ...row('partial-pin', 'local'), pinned: true }
+  const max = { ...row('partial-pin', 'max'), pinned: true }
+  const refresh = () => act(() => list.result.current.refreshSessions())
+  answer = { rows: [air, max], uncovered: [] }
+  await refresh()
+  answer = { rows: [{ ...air, pinned: 0 as unknown as boolean }, max], uncovered: ['local'] }
+  await refresh()
+  answer = { rows: [{ ...max, pinned: undefined }], uncovered: ['local'] }
+  await refresh()
+  const pinByOwner = Object.fromEntries($sessions.get().map(chat => [chat.connection_id, chat.pinned]))
+  expect(pinByOwner).toEqual({ local: false, max: true })
 })
