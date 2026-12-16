@@ -1941,12 +1941,10 @@ def _dispatch_lane_task(
     claimed = claim(conn, task_id, ttl_seconds=ttl_seconds, expect_assignee=assignee)
     if claimed is None:
         return False
+    from hermes_cli import kanban_scv_environment as scv
+
     try:
-        resolved_branch_name = None
-        if claimed.workspace_kind == "worktree":
-            workspace, resolved_branch_name = _kbw._resolve_worktree_workspace(claimed, board=board)
-        else:
-            workspace = _kbw.resolve_workspace(claimed, board=board)
+        workspace, resolved_branch_name = scv.claimed_workspace(claimed, board=board)
     except Exception as exc:
         if _record_task_failure(
             conn, claimed.id, f"workspace: {exc}",
@@ -1954,16 +1952,14 @@ def _dispatch_lane_task(
         ):
             result.auto_blocked.append(claimed.id)
         return False
-    _kbw.set_workspace_path(conn, claimed.id, str(workspace))
-    if claimed.workspace_kind == "worktree":
-        _kbw.set_branch_name(conn, claimed.id, resolved_branch_name or (claimed.branch_name or "").strip() or f"wt/{claimed.id}")
+    scv.record_claimed_workspace(conn, claimed, workspace, resolved_branch_name)
     _kbw._maybe_emit_scratch_tip(conn, claimed.id, claimed.workspace_kind)
     if lane == "review":
         # Force-load sdlc-review; the kanban lifecycle is already in every
         # worker's system prompt via KANBAN_GUIDANCE.
         claimed.skills = list(dict.fromkeys([*(claimed.skills or []), "sdlc-review"]))
     try:
-        pid = (spawn_fn if spawn_fn is not None else _default_spawn)(claimed, str(workspace), board=board)
+        pid = scv.dispatch_spawn(conn, claimed, str(workspace), board, spawn_fn, _default_spawn)
         if pid:
             _set_worker_pid(conn, claimed.id, int(pid), run_id=claimed.current_run_id, claim_lock=claimed.claim_lock)
         # Fires AFTER the PID (when reported) is durably persisted. Best-effort.
@@ -1974,6 +1970,8 @@ def _dispatch_lane_task(
         result.spawned.append((claimed.id, claimed.assignee or "", str(workspace)))
         _count_spawn(claimed.assignee)
         return True
+    except scv.AdmissionLost:
+        return False
     except Exception as exc:
         from hermes_cli.kanban_worker_preflight import ProfileConfigUnavailable
         from gateway.systemd_scope import RestartSafeScopeUnavailable
@@ -2113,6 +2111,9 @@ def _any_spawnable_review(
         if profile_exists is not None and not profile_exists(assignee):
             continue
         if per_profile_cap is not None and running.get(assignee, 0) >= per_profile_cap:
+            continue
+        from hermes_cli import kanban_scv_environment as scv
+        if assignee in scv.ROLES and not scv.has_unconsumed(conn, row["id"]):
             continue
         if check_respawn_guard(conn, row["id"], lane="review") is None:
             return True
@@ -2496,7 +2497,8 @@ def _restart_safe_worker_argv(task: Task, command: list[str]) -> list[str]:
     ).argv
 
 
-def _default_spawn(task: Task, workspace: str, *, board: Optional[str] = None) -> Optional[int]:
+def _default_spawn(task: Task, workspace: str, *, board: Optional[str] = None,
+                   scv_conn: Optional[sqlite3.Connection] = None) -> Optional[int]:
     """Fire-and-forget worker client (``-m hermes_cli.kanban_worker_client``) for the claim.
 
     Returns the child's PID so the dispatcher can detect crashes before the
@@ -2505,6 +2507,9 @@ def _default_spawn(task: Task, workspace: str, *, board: Optional[str] = None) -
     ``HERMES_KANBAN_DB`` / ``HERMES_KANBAN_BOARD`` / workspaces_root to the
     board the task was claimed from, so workers cannot see other boards.
     """
+    from hermes_cli import kanban_scv_environment as scv
+
+    scv.require_spawn_connection(task, scv_conn)
     if not task.assignee:
         raise ValueError(f"task {task.id} has no assignee")
     from hermes_cli.kanban_worker_preflight import refuse_unresolved_model
@@ -2620,25 +2625,7 @@ def _default_spawn(task: Task, workspace: str, *, board: Optional[str] = None) -
     from gateway.systemd_scope import systemd_user_bus_env
     env = systemd_user_bus_env(env)
     log_f = _open_worker_log(task, board)
-    try:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=workspace if os.path.isdir(workspace) else None,
-            stdin=subprocess.DEVNULL,
-            stdout=log_f,
-            stderr=subprocess.STDOUT,
-            env=env,
-            start_new_session=True,  # detached-spawn: ok — restart-safe kanban worker, must survive the dispatcher
-            creationflags=subprocess.CREATE_NO_WINDOW if _kb._IS_WINDOWS else 0,
-        )
-    except FileNotFoundError:
-        log_f.close()
-        raise RuntimeError(
-            "`hermes` executable not found on PATH. "
-            "Install Hermes Agent or activate its venv before running the kanban dispatcher."
-        )
-    # Intentionally NOT closing log_f: the child keeps writing after return;
-    # the OS-level FD stays open in the child until it exits.
+    proc = scv.launch_worker(scv_conn, task, workspace, cmd, env, log_f)
     if _kb._IS_WINDOWS:
         _live_worker_procs[proc.pid] = proc
     return proc.pid
