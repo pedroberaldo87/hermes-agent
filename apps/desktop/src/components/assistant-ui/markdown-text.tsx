@@ -53,6 +53,7 @@ import {
   validImageDimensions
 } from '@/lib/media'
 import { previewTargetFromMarkdownHref } from '@/lib/preview-targets'
+import { remarkProseRoles } from '@/lib/remark-prose-roles'
 import { remarkSoftBreaks } from '@/lib/remark-soft-breaks'
 import { remarkWrittenListNumbers } from '@/lib/remark-written-list-numbers'
 import { sessionRefFromMarkdownHref } from '@/lib/session-refs'
@@ -93,6 +94,8 @@ const REMARK_PLUGINS = [
   ...Object.values(defaultRemarkPlugins),
   remarkTranscriptDirectives,
   remarkSoftBreaks,
+  // After remarkSoftBreaks: a bold line followed by a newline is split off by its `break` node.
+  remarkProseRoles,
   remarkWrittenListNumbers
 ]
 

@@ -901,6 +901,108 @@
   font-weight: var(--portal-weight-medium);
 }
 
+/* Reading hierarchy for reply prose (local). The rules above draw body at the
+   shell's 500 "regular", strong at 600, h1/h2 at 1.15em and h3/h4 at the body
+   size, with rem gaps that do not grow with the chat text scale: at a large
+   scale a structured reply reads as one block. Here body is 400 and dimmed,
+   strong and headings carry the ink, a section (h2) opens with a rule above
+   it, a sub-section (h3) with an accent tick, `---` is drawn, and every gap is
+   in em so it follows the text scale. Tables and code keep the rules above. */
+:root[data-shell='portal'] :is([data-slot='aui_assistant-message-content'], [data-room-transcript]) .aui-md {
+  --paragraph-gap: 0.9em;
+  font-weight: var(--portal-weight-prose);
+}
+
+:root[data-shell='portal']
+  :is([data-slot='aui_assistant-message-content'], [data-room-transcript])
+  .aui-md
+  :where(p, ul, ol, h1, h2, h3, h4, blockquote) {
+  max-width: 68ch;
+}
+
+:root[data-shell='portal']
+  :is([data-slot='aui_assistant-message-content'], [data-room-transcript])
+  .aui-md
+  :where(p, li):not(blockquote *) {
+  color: color-mix(in srgb, var(--ui-text-primary) 80%, transparent);
+}
+
+:root[data-shell='portal']
+  :is([data-slot='aui_assistant-message-content'], [data-room-transcript])
+  .aui-md
+  :is(strong, [data-streamdown='strong']) {
+  color: var(--ui-text-primary);
+  font-weight: var(--portal-weight-strong);
+}
+
+:root[data-shell='portal']
+  :is([data-slot='aui_assistant-message-content'], [data-room-transcript])
+  .aui-md
+  :is(h1, h2, h3, h4) {
+  font-weight: var(--portal-weight-heading);
+}
+
+:root[data-shell='portal'] :is([data-slot='aui_assistant-message-content'], [data-room-transcript]) .aui-md h1 {
+  margin-block: 1.5em 0.5em;
+  font-size: 1.5em;
+  line-height: 1.2;
+  letter-spacing: var(--portal-tracking-prose-h1);
+}
+
+:root[data-shell='portal'] :is([data-slot='aui_assistant-message-content'], [data-room-transcript]) .aui-md h1 + p {
+  color: var(--ui-text-primary);
+  font-size: 1.06em;
+}
+
+:root[data-shell='portal'] :is([data-slot='aui_assistant-message-content'], [data-room-transcript]) .aui-md h2 {
+  margin-block: 1.7em 0.5em;
+  border-top: 1px solid var(--ui-stroke-secondary);
+  padding-top: 1.1em;
+  font-size: 1.25em;
+  letter-spacing: var(--portal-tracking-prose-h2);
+}
+
+:root[data-shell='portal'] :is([data-slot='aui_assistant-message-content'], [data-room-transcript]) .aui-md h3 {
+  margin-block: 1.5em 0.35em;
+  border-inline-start: 3px solid var(--ui-accent);
+  padding-inline-start: 0.65em;
+  font-size: 1.06em;
+  line-height: 1.35;
+}
+
+:root[data-shell='portal'] :is([data-slot='aui_assistant-message-content'], [data-room-transcript]) .aui-md h4 {
+  margin-block: 1.3em 0.3em;
+}
+
+/* A leading heading stays flush, and a leading h2 has nothing to divide from. */
+:root[data-shell='portal']
+  :is([data-slot='aui_assistant-message-content'], [data-room-transcript])
+  .aui-md
+  > :first-child > :is(h1, h2, h3, h4):first-child {
+  margin-top: 0;
+}
+
+:root[data-shell='portal']
+  :is([data-slot='aui_assistant-message-content'], [data-room-transcript])
+  .aui-md
+  > :first-child > h2:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+:root[data-shell='portal'] :is([data-slot='aui_assistant-message-content'], [data-room-transcript]) .aui-md li + li {
+  margin-top: 0.45em;
+}
+
+/* `---` renders as an empty spacer (markdown-text.tsx `hr`), so the `hr` rule above never matches. */
+:root[data-shell='portal']
+  :is([data-slot='aui_assistant-message-content'], [data-room-transcript])
+  .aui-md
+  div[aria-hidden].my-3 {
+  margin-block: 1.6em;
+  border-top: 1px solid var(--ui-stroke-secondary);
+}
+
 /* Blocked-image placeholders (rehype-harden): its span asks for `bg-gray-200` and
    `dark:bg-gray-700` plus `text-gray-600 dark:text-gray-400`. Those variants come
    from node_modules and are not compiled here, so Dark painted near-white paper
@@ -1747,4 +1849,68 @@
     animation: none;
     background-color: color-mix(in srgb, var(--ui-accent) 12%, transparent);
   }
+}
+
+/* Bold lines that stand in for headings (lib/remark-prose-roles.ts). Replies far more often write
+   "**Next steps**" on its own line than "## Next steps", so without this the hierarchy above never
+   reaches most of them. A `label` opens a section (the h2 look, slightly smaller: a rule above it);
+   a `lead` is a bold statement ("**Not a patch of ours.**") and reads as the answer in a slightly
+   larger size. */
+:root[data-shell='portal']
+  :is([data-slot='aui_assistant-message-content'], [data-room-transcript])
+  .aui-md
+  p[data-md-role='label']:not(blockquote *) {
+  margin-block: 1.6em 0.35em;
+  border-top: 1px solid var(--ui-stroke-secondary);
+  padding-top: 0.9em;
+  color: var(--ui-text-primary);
+  font-size: 1.2em;
+  font-weight: var(--portal-weight-heading);
+  letter-spacing: var(--portal-tracking-prose-h2);
+  line-height: 1.3;
+}
+
+:root[data-shell='portal']
+  :is([data-slot='aui_assistant-message-content'], [data-room-transcript])
+  .aui-md
+  p[data-md-role='label']
+  :is(strong, [data-streamdown='strong']) {
+  font-weight: inherit;
+}
+
+:root[data-shell='portal']
+  :is([data-slot='aui_assistant-message-content'], [data-room-transcript])
+  .aui-md
+  p[data-md-role='lead']:not(blockquote *) {
+  color: var(--ui-text-primary);
+  font-size: 1.06em;
+  line-height: 1.45;
+}
+
+:root[data-shell='portal']
+  :is([data-slot='aui_assistant-message-content'], [data-room-transcript])
+  .aui-md
+  > :first-child
+  > p[data-md-role]:first-child {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* Each markdown block renders in its own wrapper, so a heading and the list under it are siblings
+   only through their wrappers: pull the block after a heading or a label close to it. */
+:root[data-shell='portal']
+  :is([data-slot='aui_assistant-message-content'], [data-room-transcript])
+  .aui-md
+  > :has(> :is(h1, h2, h3, h4, p[data-md-role='label']):last-child)
+  + * {
+  margin-top: 0.35em;
+}
+
+:root[data-shell='portal']
+  :is([data-slot='aui_assistant-message-content'], [data-room-transcript])
+  .aui-md
+  p[data-md-role='label']
+  + * {
+  margin-top: 0.35em;
 }
