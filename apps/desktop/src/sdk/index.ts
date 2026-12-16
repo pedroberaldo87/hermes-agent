@@ -47,7 +47,7 @@ import { servedByHermesCloud } from '@/lib/hermes-cloud-host'
 import { traceIdentityChange } from '@/lib/identity-trace'
 import { completeMcpOAuth as completeMcpOAuthForHost } from '@/lib/mcp-oauth-host'
 import { stableRecord } from '@/lib/stable-array'
-import { $focusedAgentOwner, $focusedAgentProfile, type FocusedAgentOwner } from '@/store/focused-agent'
+import { $focusedAgentOwner, $focusedAgentProfile, $pluginAgentProfile, type FocusedAgentOwner } from '@/store/focused-agent'
 import {
   $gateway,
   activeGatewayConnectionId,
@@ -546,8 +546,9 @@ export const host = {
     /** True while the Portal Overview side-panel tab is open and visible. */
     overviewOpen: readonlyAtom<boolean>($overviewPaneVisible),
     /** The agent the plugin is being used for: the focused chat's owner, a draft's agent, else the
-     *  window's own agent. Same derivation as `focusedSessionOwner`; follows focus live. */
-    profile: readonlyAtom<string>($focusedAgentProfile),
+     *  window's own agent, always on the window's machine (an agent on another machine falls back to
+     *  the window's own). The same agent `ctx.rest` / `ctx.socket` reach; follows focus live. */
+    profile: readonlyAtom<string>($pluginAgentProfile),
     /** The agent the window's gateway socket is homed on. One backend serves every agent, so this
      *  does not follow the chat on screen — read it only to fence work to that socket (with
      *  `connectionId` and `gateway`). */
