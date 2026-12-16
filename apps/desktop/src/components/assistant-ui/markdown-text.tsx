@@ -62,6 +62,7 @@ import {
 import { isWebKitEngine } from '@/lib/platform'
 import { previewMarkdownHref, previewTargetFromMarkdownHref } from '@/lib/preview-targets'
 import { proseLanguage } from '@/lib/prose-language'
+import { remarkProseRoles } from '@/lib/remark-prose-roles'
 import { remarkSoftBreaks } from '@/lib/remark-soft-breaks'
 import { remarkWrittenListNumbers } from '@/lib/remark-written-list-numbers'
 import { sessionRefFromMarkdownHref } from '@/lib/session-refs'
@@ -133,6 +134,8 @@ const REMARK_PLUGINS = [
   remarkFileLinks,
   remarkTranscriptDirectives,
   remarkSoftBreaks,
+  // After remarkSoftBreaks: a bold line followed by a newline is split off by its `break` node.
+  remarkProseRoles,
   remarkWrittenListNumbers
 ]
 
