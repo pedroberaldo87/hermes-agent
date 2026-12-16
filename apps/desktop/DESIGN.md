@@ -1050,12 +1050,17 @@ blocks'; an override under a media query (a width class, a coarse pointer) is no
 | `--portal-weight-semibold` | `600` | ″ |  |
 | `--font-weight-normal` | `500` | ″ |  |
 | `--font-weight-medium` | `600` | ″ |  |
+| `--portal-weight-prose` | `400` | ″ | Assistant prose (chat replies): body 400, strong 650, headings 700. |
+| `--portal-weight-strong` | `650` | ″ |  |
+| `--portal-weight-heading` | `700` | ″ |  |
 | `--portal-tracking-title` | `-1px` | ″ | Tracking per role: display headers take -1px (HADESK-332), small UI opens up, captions and chips open most. |
 | `--portal-tracking-overview` | `-1px` | ″ |  |
 | `--portal-tracking-display` | `-1px` | ″ |  |
 | `--portal-tracking-ui` | `0.01em` | ″ |  |
 | `--portal-tracking-chip` | `0.04em` | ″ |  |
 | `--portal-tracking-caption` | `0.06em` | ″ |  |
+| `--portal-tracking-prose-h1` | `-0.02em` | ″ |  |
+| `--portal-tracking-prose-h2` | `-0.01em` | ″ |  |
 
 #### Space and layout (`space.css`)
 
