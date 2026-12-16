@@ -205,11 +205,12 @@ export function useSelectModelFamily({
   defaultEffort: string
   recordRecent: boolean
   trackSelection: (phase: SelectionPhase, inputMethod?: PickerInputMethod) => void
-}): (family: ModelFamily, provider: ModelOptionProvider) => Promise<boolean> {
+}): (family: ModelFamily, provider: ModelOptionProvider, picked?: { effort?: string }) => Promise<boolean> {
   return useCallback(
-    async (family, provider) => {
+    async (family, provider, picked) => {
       const caps = provider.capabilities?.[family.id]
-      const preset = controller.presetFor(provider.slug, family.id)
+      // `picked` is a level chosen on this row's own submenu in the same gesture: it wins over the remembered one.
+      const preset = { ...controller.presetFor(provider.slug, family.id), ...picked }
 
       // Variant-fast models (no speed param) express "fast" as a separate `-fast`
       // id, so honor the remembered preset by selecting that sibling. Param-fast
