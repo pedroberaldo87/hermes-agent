@@ -945,6 +945,29 @@ describe('the per-row options submenu is discoverable', () => {
     expect(screen.getByRole('menuitemradio', { name: 'Extra High' })).not.toBeNull()
   })
 
+  it("picks the model when a level is chosen on another model's row, at that level", async () => {
+    const applyPreset = vi.fn()
+    const select = renderMenu({ model: 'gemini-2.5-flash', provider: 'google' }, { applyPreset })
+    const input = await screen.findByRole('textbox', { name: 'Search models' })
+
+    // Search narrows the list to the one row that is not the session's model.
+    fireEvent.change(input, { target: { value: '3.1' } })
+    await waitFor(() => expect(screen.queryByText(/Gemini 2\.5 Flash/i)).toBeNull())
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'ArrowRight' })
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'High' }))
+
+    await waitFor(() => expect(select).toHaveBeenCalledWith('gemini-3.1-pro', 'google', undefined))
+    await waitFor(() =>
+      expect(applyPreset).toHaveBeenCalledWith(
+        expect.objectContaining({ effort: 'high' }),
+        { model: 'gemini-3.1-pro', provider: 'google' },
+        undefined
+      )
+    )
+    expect(closeMenu).toHaveBeenCalled()
+  })
+
   it('returns focus to the search field when the keyboard closes the sub again', async () => {
     renderMenu()
     await screen.findByText(/Gemini 3\.1 Pro/i)
