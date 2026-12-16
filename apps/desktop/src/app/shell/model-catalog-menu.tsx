@@ -1088,7 +1088,11 @@ interface ModelFamilyRowProps {
   kbProps: KbRowProps
   loadingModels: Record<string, LocalModelLoadProgress>
   /** Commit this family — what a click means belongs to the host that owns it. */
-  onSelect: (family: ModelFamily, provider: ModelOptionProvider) => Promise<boolean | void> | void
+  onSelect: (
+    family: ModelFamily,
+    provider: ModelOptionProvider,
+    picked?: { effort?: string }
+  ) => Promise<boolean | void> | void
   /** Keyboard-focus round trip for the sub this row opens (#86966). */
   onSubOpenChange?: (open: boolean, key: string) => void
   provider: ModelOptionProvider
@@ -1359,13 +1363,21 @@ function ModelFamilyRow({
           onSelectModel={(nextModel, awaitOutcome) =>
             controller.select(nextModel, provider.slug, undefined, awaitOutcome)
           }
-          onSetOptions={(patch, rememberOnly) =>
+          onSetOptions={(patch, rememberOnly) => {
             controller.setOptions(patch, {
               isActive: isCurrent && !rememberOnly,
               model: family.id,
               provider: provider.slug
             })
-          }
+
+            // A level picked on another model's row picks that model at that level,
+            // the same commit as clicking the row. Only remembering it read as an
+            // ignored click: the session stayed on its model and its effort.
+            if (!isCurrent && patch.effort !== undefined) {
+              void onSelect(family, provider, { effort: patch.effort })
+              closeMenu()
+            }
+          }}
           persistentSupported={persistentReasoningOffered(provider.capabilities, activeId || family.id)}
           profileEffort={defaultEffort}
           provider={provider.slug}
