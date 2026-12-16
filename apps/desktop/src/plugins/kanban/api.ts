@@ -171,17 +171,19 @@ export function useKanbanScope(): string {
   return restMachine(useValue(host.state.connectionId), useValue(host.state.focusedSessionOwner))
 }
 
-/** The machine `ctx.rest` reaches: that of the chat in front, else the window's. A chat on another machine
- *  shows that machine's boards, so they are filed under it and never under the window's. */
+/** The machine `ctx.rest` reaches: the window's, even with a chat of another machine in front. Only a window
+ *  that cannot name its own machine follows the chat's. */
 function restMachine(window: null | string, owner = host.state.focusedSessionOwner.get()): string {
-  return owner?.connectionId || window || LOCAL_SCOPE
+  return window || owner?.connectionId || LOCAL_SCOPE
 }
 
 /** Where a request issued NOW is routed, as a cache scope. The request tag
  *  moves before the connection descriptor publishes, and React re-keys the
  *  observers later still — so between the two an observer can sit on the
  *  outgoing scope's key while a fetch would land on the incoming backend. */
-const routedScope = (): string => restMachine(host.activeConnectionId())
+const routedScope = (): string =>
+  // The local pool tags no request; the window still names it, and it outranks a chat of another machine.
+  restMachine(host.activeConnectionId() || (host.state.connectionId.get() === LOCAL_SCOPE ? LOCAL_SCOPE : null))
 
 /** `enabled` for every kanban query: only fetch while the key's scope is the
  *  routed one. A switch's app-wide invalidation then leaves the outgoing

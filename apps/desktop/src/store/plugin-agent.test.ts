@@ -74,16 +74,18 @@ describe('the agent a plugin is used for', () => {
     for (const id of ['mine', 'work', 'far', 'telegram', 'routine', null]) {
       session.$selectedStoredSessionId.set(id)
       const { read, sent } = await both()
-      expect(sent).toBe(read)
+      // Local divergence: a plugin's calls stay on the window's machine and agent; a chat of another machine
+      // keeps only its owner's machine on `focusedSessionOwner`.
+      expect(read).toBe(id === 'far' || id === 'telegram' ? 'studio/default' : sent)
       answers[id ?? 'new chat'] = sent
     }
 
     expect(answers).toEqual({
-      far: 'studio/work',
+      far: 'local/default',
       mine: 'local/default',
       'new chat': 'local/default',
       routine: 'local/work',
-      telegram: 'studio/ops',
+      telegram: 'local/default',
       work: 'local/work'
     })
   })

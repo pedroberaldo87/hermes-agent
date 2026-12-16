@@ -40,9 +40,9 @@ describe('kanban connection scope', () => {
     expect(boardsKey(result.current)).toEqual(['kanban', 'boards', 'spark'])
   })
 
-  // `ctx.rest` reads the boards of the machine the chat in front lives on: under the window's key they
-  // would paint as the window machine's own boards.
-  it('files boards under the machine of the chat in front', async () => {
+  // Local divergence: `ctx.rest` stays on the window's machine with a chat of another one in front, so the
+  // boards it reads are filed under the window's.
+  it("keeps boards filed under the window's machine with another machine's chat in front", async () => {
     const socket = vi.fn(() => vi.fn())
     const dispose = bindApi(async () => ({}) as never, noopStorage, socket)
     setConnection({ mode: 'local' } as never)
@@ -54,10 +54,10 @@ describe('kanban connection scope', () => {
       $selectedStoredSessionId.set('there')
     })
 
-    expect(boardsKey(result.current)).toEqual(['kanban', 'boards', 'spark'])
-    expect(routedToScope({ queryKey: boardsKey('local') })).toBe(false)
-    expect(routedToScope({ queryKey: boardsKey('spark') })).toBe(true)
-    await vi.waitFor(() => expect(socket).toHaveBeenCalledTimes(2))
+    expect(boardsKey(result.current)).toEqual(['kanban', 'boards', 'local'])
+    expect(routedToScope({ queryKey: boardsKey('local') })).toBe(true)
+    expect(routedToScope({ queryKey: boardsKey('spark') })).toBe(false)
+    expect(socket).toHaveBeenCalledTimes(1)
     dispose()
   })
 

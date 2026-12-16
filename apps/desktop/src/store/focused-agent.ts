@@ -10,12 +10,22 @@
  * profile `pinNewChatProfile` pinned while the window's socket is still on the previous agent). A row
  * with no connection belongs to the backend the window talks to. Only when no single owner is known
  * does it fall back to the window's own agent. The fallbacks live in `$pluginAgent` and nowhere else.
+ *
+ * A PAGE in front (a plugin route such as Kanban shown in the workspace pane, or a page tile) is not a
+ * chat: it falls back to the window's own agent instead of the last chat the workspace pane held. And
+ * a plugin's own backend calls always ride the window's machine (`$pluginAgentOwner`): the agent of
+ * the chat on screen is kept only when that chat lives on the same machine. Otherwise a chat from
+ * another machine in the first tab sent Kanban to that machine's board while its cache stayed keyed
+ * by the window's connection, so the board flipped between the two machines.
  */
 
 import { computed } from 'nanostores'
 
 import { $apiRequestScope } from '@/api/client'
 import { setPluginRequestOwner } from '@/api/plugins'
+import { $workspaceIsPage } from '@/app/routes'
+import { findGroup } from '@/components/pane-shell/tree/model'
+import { $activeTreeGroup, $layoutTree } from '@/components/pane-shell/tree/store'
 
 import { $connectionsRegistry } from './connection-registry-state'
 import {
@@ -27,6 +37,7 @@ import {
   normalizeProfileKey,
   resolveNewChatOwnerRoute
 } from './profile'
+import { ROUTE_TILE_PREFIX } from './route-tiles'
 import {
   $connection,
   $cronSessions,
@@ -39,7 +50,7 @@ import {
   ownerLookupSessionRows,
   sessionMatchesStoredId
 } from './session'
-import { $focusedStoredSessionId, isSameChat } from './session-focus'
+import { $focusedStoredSessionId, $focusedTreePaneId, isSameChat } from './session-focus'
 
 export interface FocusedAgentOwner {
   connectionId: string
@@ -165,6 +176,21 @@ const $focusedClaim = computed(
 // Kept mounted: what stood before a gap is only known if every step was seen.
 $focusedClaim.listen(() => {})
 
+/** True while a page, not a chat, is in front: the workspace pane showing a page route, or a page
+ *  tile fronting its zone. Chrome focus (sessions list, Files, Terminal) does not count. */
+const $pageInFront = computed(
+  [$focusedTreePaneId, $workspaceIsPage, $activeTreeGroup, $layoutTree],
+  (focusedPane, workspaceIsPage, groupId, tree) => {
+    const activePane = groupId && tree ? findGroup(tree, groupId)?.active : undefined
+
+    // Fronting a page clears the active group (`revealWorkspacePane`), so no focused pane also
+    // means the workspace pane, and the page it shows, is what is on screen.
+    const workspaceInFront = !focusedPane || focusedPane === 'workspace'
+
+    return (workspaceInFront && workspaceIsPage) || Boolean(activePane?.startsWith(`${ROUTE_TILE_PREFIX}:`))
+  }
+)
+
 /**
  * Connection-qualified owner of the focused chat. Recomputes when an owner hint lands
  * (`$sessionOwnerHintsVersion`): a chat opened from another agent's card is focused before its
@@ -179,10 +205,27 @@ export const $focusedAgentOwner = computed(
     $newChatProfile,
     $newChatConnectionId,
     $activeGatewayProfile,
-    $connection
+    $connection,
+    $pageInFront
   ],
-  (focused, claim, _route, pinned, _pinnedConnection, activeProfile, connection): FocusedAgentOwner | null =>
-    focused ? (claim?.owner ?? null) : draftOwner(pinned, activeProfile, connection)
+  (
+    focused,
+    claim,
+    _route,
+    pinned,
+    _pinnedConnection,
+    activeProfile,
+    connection,
+    pageInFront
+  ): FocusedAgentOwner | null => {
+    if (pageInFront) {
+      const connectionId = windowConnectionId(connection)
+
+      return connectionId ? { connectionId, profile: normalizeProfileKey(activeProfile) } : null
+    }
+
+    return focused ? (claim?.owner ?? null) : draftOwner(pinned, activeProfile, connection)
+  }
 )
 
 /** The agent a draft's Send goes to: `resolveNewChatOwnerRoute`, which reads the draft route, the
@@ -291,5 +334,21 @@ export const $focusedWindowProfile = computed(
   (foreign, focusedProfile, activeProfile): string => normalizeProfileKey(foreign ? activeProfile : focusedProfile)
 )
 
+/** The agent a plugin's own backend calls (`ctx.rest`, `ctx.socket`) go to: `$pluginAgent`, always on
+ *  the window's machine. A chat or draft owned by another machine falls back to the window's own agent. */
+export const $pluginAgentOwner = computed(
+  [$focusedAgentOwner, $pluginAgent, $activeGatewayProfile, $connection],
+  (owner, agent, activeProfile, connection): { connectionId: null | string; profile: string } => {
+    const connectionId = windowConnectionId(connection)
+
+    return connectionId && owner?.connectionId && owner.connectionId !== connectionId
+      ? { connectionId, profile: normalizeProfileKey(activeProfile) }
+      : agent
+  }
+)
+
+/** The profile `host.state.profile` names: the same agent `ctx.rest` / `ctx.socket` reach. */
+export const $pluginAgentProfile = computed($pluginAgentOwner, agent => agent.profile)
+
 // A plugin's `ctx.rest` / `ctx.socket` go to the same agent `host.state.profile` names.
-setPluginRequestOwner($pluginAgent)
+setPluginRequestOwner($pluginAgentOwner)
