@@ -161,7 +161,8 @@ async def apply_deferred_pick(authority, ref, live):
         return
     await store.aio.runtime.forget_deferred_pick(ref.session_id, stored=raw)
     if result.get('status') == 'refused':
-        logger.warning('Deferred model pick on %s not applied: %s', ref.session_id, result.get('reason'))
+        logger.warning('Deferred model pick on %s not applied: %s%s', ref.session_id, result.get('reason'),
+                       f" detail={result['detail']}" if result.get('detail') else '')
         # Named for the viewers that showed "applies from your next message": the target that was
         # refused, and the committed model they must show again.
         current = await store.aio.sessions.get(ref.session_id)
