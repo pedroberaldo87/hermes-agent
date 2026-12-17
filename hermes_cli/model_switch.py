@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Optional
 
 from hermes_cli.providers import (
-    LLAMACPP_ALIASES, ProviderDef, custom_provider_aliases, determine_api_mode, get_label,
+    ProviderDef, custom_provider_aliases, determine_api_mode, get_label,
     host_mandated_api_mode, is_aggregator, normalize_provider, overlay_profile_id, resolve_provider_full)
 from hermes_cli.model_normalize import normalize_model_for_provider
 from agent.models_dev import (
@@ -24,6 +24,7 @@ from utils import base_url_host_matches, base_url_hostname, base_url_origin
 from hermes_cli.model_switch_providers import (
     _extra_headers_from_config, _saved_entry_on_other_origin, alias_credential_on_disk, alias_route_provider,
     list_authenticated_providers, named_alias_needs_custom_route, user_alias_table)
+from hermes_cli.model_switch_providers import switched_provider_failure_message
 from hermes_cli.route_identity import normalize_route_base_url
 
 
@@ -1510,14 +1511,8 @@ def _creds_for_switched_provider(st: _Switch) -> Optional[ModelSwitchResult]:
         try:
             st.resolve_runtime(requested=st.target_provider, explicit_base_url=alias_url or None)
         except Exception as e:
-            if st.target_provider.strip().lower() in LLAMACPP_ALIASES:
-                # A local-runtime alias has no credential to add: the seam's own message ("server
-                # isn't running" / "turned off") is the actionable one, the auth hint below is noise.
-                return st.fail_on_target(str(e))
             return st.fail_on_target(
-                f"{st.provider_label} is not connected: no API key or login was found for it. Add one with "
-                f"`hermes auth add {st.target_provider}`, or pick a connected provider in /model.\n"
-                f"  Details: {e}")
+                switched_provider_failure_message(e, provider=st.target_provider, label=st.provider_label))
     return None
 
 

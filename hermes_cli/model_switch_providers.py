@@ -1,8 +1,8 @@
-"""Picker provider listing: credential discovery, curated/live model lists, row builders for
-list_authenticated_providers / list_picker_providers, and the parallel cache prefetch.
+"""Provider helpers for model switching and the picker: credential discovery and failures,
+curated/live model lists, picker row builders, and parallel cache prefetch.
 
-Split out of ``hermes_cli/model_switch.py``; every moved name is re-imported there so
-``hermes_cli.model_switch.<name>`` keeps resolving (and monkeypatching) as before."""
+Existing picker names moved from ``hermes_cli.model_switch`` remain importable there for callers
+and tests that patch those names."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import threading as _threading
 from dataclasses import dataclass, field
 from typing import Any, List, Optional
 from agent.command_token_source import build_command_token_provider, materialize_probe_api_key
-from hermes_cli.providers import custom_provider_aliases, custom_provider_slug, get_label
+from hermes_cli.providers import LLAMACPP_ALIASES, custom_provider_aliases, custom_provider_slug, get_label
 from utils import base_url_host_matches, same_base_url_origin
 
 # Log-record parity with the origin module.
@@ -24,6 +24,20 @@ logger = logging.getLogger("hermes_cli.model_switch")
 # rows that are already a curated list (Nous = curated + Portal picks, OpenRouter = curated ∩ live),
 # where the cap only cut the bottom "Free tier" block and the Portal's appended recommendations.
 _UNCAPPED_PICKER_PROVIDERS: frozenset[str] = frozenset({"opencode-zen", "opencode-go", "nous", "openrouter"})
+
+
+def switched_provider_failure_message(error: Exception, *, provider: str, label: str) -> str:
+    if provider.strip().lower() in LLAMACPP_ALIASES:
+        # A local runtime has no credential to add: "server isn't running" is already actionable.
+        return str(error)
+    from hermes_cli.auth import is_rate_limited_auth_error
+
+    if is_rate_limited_auth_error(error):
+        # Quota leaves the login valid (#117482); lead with the cause before the detail is capped.
+        return f"{label}: {error} Pick another model in /model."
+    return (f"{label} is not connected: no API key or login was found for it. Add one with "
+            f"`hermes auth add {provider}`, or pick a connected provider in /model.\n"
+            f"  Details: {error}")
 
 
 def _save_discovered_models_to_config(
