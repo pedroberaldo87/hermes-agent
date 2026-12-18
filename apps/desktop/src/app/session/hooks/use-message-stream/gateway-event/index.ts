@@ -18,6 +18,8 @@ import { isSessionGone } from '@/store/session-gone-latch'
 import { noteSessionEvent } from '@/store/session-states'
 import { closeSessionDraftingTool, setSessionDraftingTool } from '@/store/tool-drafting'
 
+import { handleLiveUserRowEvent } from '../live-user-row'
+
 import { handleDeferredPickEvent } from './deferred-pick'
 import { handleDesktopBridgeEvent } from './desktop-bridge'
 import { handleFreeTierEvent } from './free-tier'
@@ -125,6 +127,7 @@ const HANDLERS: GatewayEventHandler[] = [
   handleDeferredPickEvent,
   handleSessionUpdatedEvent,
   handleControlEvent,
+  handleLiveUserRowEvent,
   handleMessageStreamEvent,
   handleToolProgressEvent,
   handleToolEvent,
