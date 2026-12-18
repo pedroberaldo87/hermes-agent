@@ -161,6 +161,32 @@ def publish_progress(turn, event_type, name, preview, kwargs) -> None:
     turn._publish_execution(event_type, payload)
 
 
+# Display kinds of a projected user row a reader sees as their own words (``message.user``): a plain prompt, a
+# mid-turn /steer (shown unwrapped) and a skill invocation (shown as the command). Every other typed row
+# (auto-continue notes, model switches, async results, …) is a machine notice the transcript read draws.
+_LIVE_USER_ROW_KINDS = frozenset({None, "steer", "skill_invocation"})
+
+
+def publish_user_rows(turn, rows) -> None:
+    """``agent.user_row_committed_callback`` of an authority-owned turn (``TurnRunner._wire_turn_agent_callbacks``):
+    each user row the turn just committed that a reader sees (its prompt, a queued prompt now running, a
+    redirect/steer correction) goes out as ``message.user`` on the claim's stream, before the reply it provokes,
+    so every window of the session draws the question above its answer. The row is ``session.resume``'s own
+    ``display_messages`` projection of it: a hidden, model-only or scaffold row (and every internal key of the
+    stored dict, the redirect's model-facing ``api_content`` included) never leaves."""
+    owner = getattr(turn, "_approval_owner", None)
+    if owner is None or not turn._ctx._run_still_current():
+        return
+    from gateway.session_controls import display_projection, model_only
+    for row in rows:
+        if model_only(row):
+            continue
+        for message in display_projection([row], owner[0].profile_id):
+            if (message.get("role") == "user" and type(message.get("row_id")) is int
+                    and message.get("display_kind") in _LIVE_USER_ROW_KINDS):
+                turn._publish_execution("message.user", {"message": message})
+
+
 def restore(agent, previous: dict | None) -> None:
     if not previous:
         return

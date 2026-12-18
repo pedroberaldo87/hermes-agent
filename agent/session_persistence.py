@@ -384,6 +384,25 @@ def _reserve_tool_batch_uids(agent, rows: list[dict], messages: list[dict]) -> N
             issued.add(row[MESSAGE_UID])
 
 
+def _announce_committed_user_rows(agent, appended: list[dict[str, Any]]) -> None:
+    """Hand the user rows this write just appended to ``agent.user_row_committed_callback`` (the session
+    authority's viewer stream wires it per turn), in batch order, after the commit and before the turn
+    goes on: the prompt row lands before the first model call, a redirect's before the retried call.
+    Only freshly appended rows: a repaired or re-adopted row was announced (or shown) already. Whether a
+    row is visible is the callback's projection, not decided here. A failing callback never fails the write."""
+    callback = getattr(agent, "user_row_committed_callback", None)
+    if callback is None:
+        return
+    rows = [row for row in appended if row.get("role") == "user" and isinstance(row.get("_row_id"), int)]
+    if not rows:
+        return
+    try:
+        callback(rows)
+    except Exception:  # health: allow BLE001 -- display fan-out must not fail the durable write
+        logger.warning("Committed user row announcement failed for session=%s",
+                       getattr(agent, "session_id", None), exc_info=True)
+
+
 def _db_flush_write(agent, batch_rows: list[dict[str, Any]], batch_msgs: list[dict], messages: list[dict]) -> None:
     """One transaction for the turn's new rows; markers are stamped only on acknowledgement. A write that raises
     may still have committed; the uids reserved before it stay on the live dicts and in the session uid set, so
@@ -395,6 +414,7 @@ def _db_flush_write(agent, batch_rows: list[dict[str, Any]], batch_msgs: list[di
         "turn_lease_holder": getattr(agent, "_active_session_turn_lease_holder", None),
         "turn_lease_ttl_seconds": getattr(agent, "_active_session_turn_lease_ttl_seconds", 300.0) or 300.0,
     }
+    appended: list[dict[str, Any]] = []
     if (store := agent_interface(agent)) is not None:
         _reserve_tool_batch_uids(agent, batch_rows, batch_msgs)
         result = store.messages.append_batch(agent.session_id, [_new_message(row) for row in batch_rows], **guards)
@@ -405,11 +425,16 @@ def _db_flush_write(agent, batch_rows: list[dict[str, Any]], batch_msgs: list[di
                     and row.get("_row_id") is None and row.get(DB_ROW_SNAPSHOT) is None):
                 continue
             row.update((key, value) for key, value in outcome.as_row_annotation().items() if value is not None)
+            if outcome.disposition is RowDisposition.APPENDED:
+                appended.append(row)
     else:
+        addressed = {id(row) for row in batch_rows if isinstance(row.get("_row_id"), int)}
         agent._session_db.append_messages_batch(
             session_id=agent.session_id, messages=batch_rows,
             compression_lock_holder=getattr(agent, "_active_compression_lock_holder", None), **guards)
+        appended = [row for row in batch_rows if id(row) not in addressed and isinstance(row.get("_row_id"), int)]
     sync_flushed_message_markers(batch_msgs, batch_rows)
+    _announce_committed_user_rows(agent, appended)
     issued, pending = _db_flush_uid_sets(agent)
     for msg in batch_msgs:
         if (uid := message_uid_or_none(msg)) is not None:
