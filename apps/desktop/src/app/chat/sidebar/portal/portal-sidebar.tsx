@@ -93,6 +93,7 @@ import { filterPortalSessions, sortPortalSessions } from './portal-session-filte
 import { PortalSidebarHead, PortalSidebarSearchField, usePortalSidebarSearch } from './portal-sidebar-head'
 import { PortalSidebarLiveRegion } from './portal-sidebar-live-region'
 import { PortalSubagentPopoverHost } from './portal-subagent-popover'
+import { titleMatchesFirst } from './search-title-rank'
 import { UsageStatsCard } from './usage-stats-card'
 import { useSyncPortalBackendProjects } from './use-sync-portal-backend-projects'
 
@@ -789,8 +790,8 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
                 sessions.filter(row => !row.provisional).map(row => [row.id, row])
               )
               const { draftsByProject, loadedByProject, looseSessions } = showArchived
-                ? { draftsByProject: new Map<string, typeof ordered>(), loadedByProject: new Map<string, typeof ordered>(), looseSessions: ordered }
-                : bucketAgentSessions(ordered, {
+                ? { draftsByProject: new Map<string, typeof ordered>(), loadedByProject: new Map<string, typeof ordered>(), looseSessions: searching ? titleMatchesFirst(ordered, query) : ordered }
+                : bucketAgentSessions(searching ? titleMatchesFirst(ordered, query) : ordered, {
                     agentProjects,
                     backendOwnerMap,
                     backendSupportsProjectId,
@@ -873,7 +874,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
                           {...shared}
                           branchTags={worktreeTags}
                           searching={searching}
-                          sessions={projectChats}
+                          sessions={searching ? titleMatchesFirst(projectChats, query) : projectChats}
                         />
                       )}
                       searching={searching || statusOrArchivedFiltering}

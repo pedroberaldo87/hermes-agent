@@ -16,6 +16,12 @@ interface SearchScope {
   profile: string
 }
 
+// Worker runs the sidebar never lists (Kanban tasks, one-shot calls, delegated subagents, tool
+// runs) are not chats to find. The server caps hits per agent, so leaving them in lets their
+// message text take every slot and push real chats (title matches included) out of the answer.
+// Routine runs stay searchable on purpose: the agent list shows them only while searching.
+const SEARCH_EXCLUDED_SOURCES = encodeURIComponent(['kanban', 'oneshot', 'subagent', 'tool'].join(','))
+
 /** Only v2 searches the union of agents; classic keeps its existing search contract. */
 export function useSimplifiedSessionSearch(query: string) {
   const profiles = useStore($profiles)
@@ -104,7 +110,7 @@ export function useSimplifiedSessionSearch(query: string) {
         targets.map(async scope => {
           const response = await hermesApi<SessionSearchResponse>({
             ...capabilityScoped(scope),
-            path: `/api/sessions/search?q=${encodeURIComponent(query)}&profile=${encodeURIComponent(scope.profile)}`
+            path: `/api/sessions/search?q=${encodeURIComponent(query)}&profile=${encodeURIComponent(scope.profile)}&exclude_sources=${SEARCH_EXCLUDED_SOURCES}`
           })
 
           // Tag the row with the owner its actions must route to. A scope that resolves to the

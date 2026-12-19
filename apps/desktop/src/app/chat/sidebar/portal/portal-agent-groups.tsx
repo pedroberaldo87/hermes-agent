@@ -92,6 +92,7 @@ import { useCollapsedLiveSummary } from './portal-live-mark'
 import { useRevealWhenSelected } from './portal-reveal'
 import { PortalSectionHeader } from './portal-section-header'
 import { useAgentOutline, useCaretFlip } from './portal-sidebar-motion'
+import { leadingFirst, sessionTitleMatches } from './search-title-rank'
 
 interface PortalAgentGroupsProps {
   agents: ReturnType<typeof useSimplifiedAgents>
@@ -758,6 +759,12 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
     )
     .map(([key]) => key)
   const shownMachines = new Set(machineKeys)
+  // While searching, a machine and an agent holding a chat whose own title matches lead the list,
+  // in their usual order otherwise; content-only matches follow. Render order only: drag, Move
+  // up / Move down and the saved order keep reading the unranked lists.
+  const titleHit = (agent: SimplifiedAgent) => chatsOf(agent).some(row => sessionTitleMatches(row, query))
+  const searchRanked = (agents: SimplifiedAgent[]) => (query ? leadingFirst(agents, titleHit) : agents)
+  const shownGroups = query ? leadingFirst(orderedGroups, ([, entry]) => entry.agents.some(titleHit)) : orderedGroups
 
   const moveMachine = (machineKey: string, delta: -1 | 1) => {
     const next = moveMachineOrder(machineKeys, machineKey, delta)
@@ -837,7 +844,7 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
     const blocks = sectionsOf?.(group).filter(block => block.rows.length > 0)
 
     if (!blocks?.some(block => block.id)) {
-      return group.map(agent => renderCard(agent, machineKey, group, machineKey, deviceOpen))
+      return searchRanked(group).map(agent => renderCard(agent, machineKey, group, machineKey, deviceOpen))
     }
 
     return blocks.map(block => {
@@ -859,7 +866,7 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
             open={open}
           />
           {open &&
-            block.rows.map(agent =>
+            searchRanked(block.rows).map(agent =>
               renderCard(agent, machineKey, block.rows, `${machineKey}:${block.key}`, deviceOpen)
             )}
         </div>
@@ -870,7 +877,7 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
   return (
     <>
       <FadeScroll className="portal-section-scroll" maxHeight="none" ref={props.scrollRef}>
-        {orderedGroups.map(([machineKey, { connectionId, agents: group, total }]) => {
+        {shownGroups.map(([machineKey, { connectionId, agents: group, total }]) => {
           // All-hidden machines, and machines a search matched nothing on, keep no orphan heading:
           // Hidden agents below the list (or clearing search) is the way back.
           if (!shownMachines.has(machineKey)) {
