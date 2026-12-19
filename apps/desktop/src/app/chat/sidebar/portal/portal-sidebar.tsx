@@ -800,6 +800,7 @@ export function PortalSidebar(props: ComponentProps<typeof ChatSidebar>) {
                   sessions={sessions}
                   showArchived={showArchived}
                   statusFilter={statusFilter}
+                  titleQuery={searching ? query : ''}
                   turnActivity={turnActivity && (turnActivityByAgent.get(key) ?? NO_TURNS)}
                 />
               )

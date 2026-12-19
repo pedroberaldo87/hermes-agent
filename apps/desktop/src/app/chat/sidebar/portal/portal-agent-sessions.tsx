@@ -36,6 +36,7 @@ import { bucketAgentSessions } from './agent-session-buckets'
 import { PortalAgentProjects, type RenderProjectChats } from './portal-agent-projects'
 import { countPortalTopLevelClusters } from './portal-branch-groups'
 import { filterPortalSessions, sortPortalSessions } from './portal-session-filter'
+import { titleMatchesFirst } from './search-title-rank'
 
 type Sidebar = ReturnType<typeof useAgentSidebar>
 
@@ -216,6 +217,8 @@ interface AgentSessionsProps
   removedIds: ReadonlySet<string>
   resolvedMap?: ReadonlyMap<string, string | null>
   sessions: SessionInfo[]
+  /** The search text, '' while not searching: chats titled with it lead their lists. */
+  titleQuery: string
 }
 
 /** The projects and chats under one agent's card. */
@@ -249,6 +252,7 @@ export const AgentSessions = memo(function AgentSessions({
   sessions,
   showArchived,
   statusFilter,
+  titleQuery,
   turnActivity
 }: AgentSessionsProps) {
   const { searching } = list
@@ -260,7 +264,8 @@ export const AgentSessions = memo(function AgentSessions({
   const listedSessions = searching
     ? sessions
     : sessions.filter(row => !list.pinnedIds.has(sessionRowKey(row)))
-  const ordered = sortPortalSessions(listedSessions, ordering, dotStates, chatOrder, turnActivity)
+  const sorted = sortPortalSessions(listedSessions, ordering, dotStates, chatOrder, turnActivity)
+  const ordered = searching ? titleMatchesFirst(sorted, titleQuery) : sorted
   const allAgentSessionsById = new Map(
     sessions.filter(row => !row.provisional).map(row => [row.id, row])
   )
@@ -348,7 +353,7 @@ export const AgentSessions = memo(function AgentSessions({
               fold={fold}
               limit={projectLimits[portalProjectCacheKey(owner, fold.projectId)] ?? AGENT_CHAT_CAP}
               list={list}
-              sessions={projectChats}
+              sessions={searching ? titleMatchesFirst(projectChats, titleQuery) : projectChats}
               view={view}
             />
           )}
