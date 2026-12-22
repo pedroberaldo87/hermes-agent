@@ -19,6 +19,7 @@ from typing import Any
 from gateway import hosted_room_discussion as discussion
 from gateway import hosted_room_driver as driver
 from gateway import hosted_room_links
+from gateway import hosted_room_member_media as member_media
 from gateway import hosted_rooms
 from gateway import hosted_room_router as router
 from gateway.hosted_room_context import ROUTING_MODES, room_context
@@ -817,23 +818,76 @@ class HostedRoomService:
             plan = discussion.reconstruct_task_plan(
                 room, task_events, task, local_profiles=local_profiles)
             message_id = f"dmessage:{task['identity'].task_id.removeprefix('dtask:')}"
-            if any(event.get("event_id") == message_id and event["kind"] == "message.member" for event in task_events):
+            committed = next((event for event in task_events if event.get("event_id") == message_id
+                              and event["kind"] == "message.member"), None)
+            if committed is not None:
                 # Finish an already visible immutable reply even if a later request arrived.
                 task_events = [event for event in task_events if event["kind"] != "message.user"
                                or int(event["seq"]) <= int(task["payload"]["source_event_seq"])]
-            publication = discussion.plan_publication(
-                room, task_events, plan, status=status, result=task.get("result"),
+            plan_effects = functools.partial(
+                discussion.plan_publication, room, task_events, plan, status=status,
                 execution_generation=execution_generation if status == "deferred" else None,
                 local_profiles=local_profiles)
+            publication = plan_effects(result=task.get("result"))
+            if committed is not None:
+                # The visible reply is immutable: never read its images again.
+                publication = member_media.with_message_payload(publication, committed["payload"])
+            elif member_media.member_message(publication) is not None:
+                publication = self._share_member_images(room, task, publication, plan_effects)
             for event in publication.events:
-                appended = hosted_rooms.append_event(
-                    self.store, placement=self.placement, **event.append_kwargs(room_id),
-                    expected_latest_seq=cursor)
-                cursor = max(cursor, int(appended["seq"]))
+                cursor = self._append_publication_event(room, event, cursor)
             changed = True
             if publication.record is not None:
                 cursor = self._append_tool_record(room_id, publication.record, cursor)
         return changed
+
+    def _share_member_images(
+        self, room: Mapping[str, Any], task: Mapping[str, Any], publication: discussion.PublicationPlan,
+        plan_effects: Callable[..., discussion.PublicationPlan]) -> discussion.PublicationPlan:
+        """Turn the images a local member's reply names into this message's attachments."""
+        from gateway.session_hosted_attachments import _room_attachments
+        room_id, result = str(room["room_id"]), task.get("result")
+        text = str((result.get("text") if isinstance(result, Mapping) else result) or "")
+        if "media:" not in text.lower() or self._member_is_peer(room_id, task_member_id(task)):
+            return publication  # another gateway's path names nothing on this host
+        with _room_attachments(self) as store:
+            images = member_media.store_member_images(
+                store, room_id=room_id, task_id=task["identity"].task_id, text=text,
+                home=self.profile_homes().get(task["payload"]["target_profile"]))
+        if images is None:
+            return publication
+        publication = plan_effects(
+            result={**result, "text": images.text} if isinstance(result, Mapping) else images.text)
+        message = member_media.member_message(publication)
+        if message is None or not images.manifest:
+            return publication
+        recipients, everyone = member_media.file_recipients(room["members"])
+        return member_media.with_message_payload(publication, {
+            **message.payload, "attachments": list(images.manifest),
+            **({} if everyone else {"recipient_member_ids": recipients})})
+
+    def _append_publication_event(self, room: Mapping[str, Any], event: discussion.EventPlan, cursor: int) -> int:
+        """Append one planned effect at *cursor*; a message's files are bound to it first, and released
+        again when the append is refused."""
+        from gateway.session_hosted_attachments import _room_attachments
+        room_id = str(room["room_id"])
+        manifest = event.payload.get("attachments") if event.kind == "message.member" else None
+        append = functools.partial(
+            hosted_rooms.append_event, self.store, placement=self.placement, **event.append_kwargs(room_id),
+            expected_latest_seq=cursor)
+        if not manifest:
+            return max(cursor, int(append()["seq"]))
+        with _room_attachments(self) as store:
+            _, transitioned = store.commit_message_with_receipt(
+                room_id=room_id, event_id=event.event_id, manifest=manifest, viewer_access=True, hold_until_event=True,
+                recipient_member_ids=member_media.file_recipients(room["members"])[0])
+            try:
+                return max(cursor, int(append()["seq"]))
+            except Exception:
+                if transitioned:
+                    store.abort_message_commit(
+                        room_id=room_id, event_id=event.event_id, attachment_ids=transitioned)
+                raise
 
     def _append_tool_record(self, room_id: str, record: discussion.EventPlan, cursor: int) -> int:
         """Append a settled reply's optional tool record after its settlement. The reply and settlement
@@ -977,7 +1031,8 @@ class HostedRoomService:
             return decision.status
 
     def profile_homes(self) -> Mapping[str, Path]:
-        """Profile name -> home, for the router's member roles (``profile.yaml`` descriptions)."""
+        """Profile name -> home, for the router's member roles (``profile.yaml`` descriptions)
+        and the images a member's reply names."""
         return {name: self.root if name == "default" else self.root / "profiles" / name
                 for name in self.local_profiles()}
 

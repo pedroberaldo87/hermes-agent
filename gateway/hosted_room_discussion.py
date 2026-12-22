@@ -665,6 +665,9 @@ def _build_prompt(
         "", "Rules for this Discussion:", *participation,
         "- Mention a teammate by handle to pull them into the next round; do not repeat points already made.",
         "- Never reveal content from private conversations. Your reply is published verbatim."]
+    if _peer_id(member) is None:  # a member on another gateway cannot hand its files to this room
+        rules.append("- To show an image in the room, write MEDIA: followed by its absolute path on its own line "
+                     "(PNG, JPEG, GIF or WebP). Other files are not delivered here.")
     fixed_bytes = len("\n".join([*opening, *rules]).encode("utf-8"))
     available = max(0, driver.MAX_PROMPT_BYTES - fixed_bytes - 1)
     selected: list[str] = []

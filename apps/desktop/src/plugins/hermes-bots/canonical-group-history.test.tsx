@@ -118,3 +118,38 @@ it('binds user/member history downloads to their real event and refuses missing 
   expect(reads.every(call => call[2].room_id === binding.roomId && call[2].profile === binding.profile)).toBe(true)
   expect(history.queryByRole('button', { name: 'Remove attachment' })).toBeNull()
 })
+
+it('previews an image a bot attached and never opens a MEDIA: path written in its text', async () => {
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private readonly report: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe() { this.report([{ isIntersecting: true }]) }
+    disconnect() {}
+  })
+  const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:bot-image')
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  const image = { ...manifest, kind: 'image', name: 'chart.png', mime: 'image/png' }
+  request.mockImplementation(async (_route, method, params) => {
+    if (method === 'groups.capabilities') {return CANONICAL_GROUP_CAPABILITIES}
+
+    if (method === 'groups.state') {return { room: { name: 'Room' } }}
+
+    if (method === 'groups.log') {return { events: [
+      { seq: 1, room_id: binding.roomId, event_id: 'bot-image', kind: 'message.member', actor: { kind: 'member', id: 'helper' },
+        payload: { text: 'Here is the chart', attachments: [image] } },
+      { seq: 2, room_id: binding.roomId, event_id: 'bot-text', kind: 'message.member', actor: { kind: 'member', id: 'helper' },
+        payload: { text: 'MEDIA:/private/secret.png' } }
+    ] }}
+
+    if (method === 'groups.attachment.download') {return { ...image, event_id: params.event_id, data_base64: 'QQ==' }}
+    throw new Error(`Unexpected method ${method}`)
+  })
+  render(<CanonicalGroupWorkspace binding={binding} />)
+  const history = within(screen.getByRole('log'))
+  const preview = await waitFor(() => history.getByRole('img', { name: 'chart.png' }))
+  expect(preview.getAttribute('src')).toBe('blob:bot-image')
+  expect(createObjectURL).toHaveBeenCalledTimes(1)
+  expect(history.getAllByRole('img', { name: /\.png$/ })).toHaveLength(1)
+  expect(history.getByText('MEDIA:/private/secret.png')).toBeTruthy()
+  expect(history.getAllByRole('button', { name: 'Download' })).toHaveLength(1)
+  expect(request.mock.calls.filter(call => call[1] === 'groups.attachment.download').map(call => call[2].event_id)).toEqual(['bot-image'])
+})
