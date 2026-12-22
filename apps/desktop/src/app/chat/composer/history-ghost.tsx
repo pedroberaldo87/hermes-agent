@@ -3,7 +3,7 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import type { HermesGateway } from '@/hermes'
 import { useResizeObserver } from '@/hooks/use-resize-observer'
 import { hasCredentialShape } from '@/lib/browser-client-log-redaction'
-import { chatMessageText } from '@/lib/chat-messages'
+import { type ChatMessage, chatMessageText } from '@/lib/chat-messages'
 import { deriveUserHistory } from '@/store/composer-input-history'
 import { $gatewaySocketStates } from '@/store/gateway-socket-states'
 
@@ -21,6 +21,24 @@ import { useComposerScope } from './scope'
 interface Ghost {
   text: string
   suffix: string
+}
+
+/** {@link offeredText} by the message's parts: new content is a new parts array, so it is scanned again. */
+const offeredTexts = new WeakMap<ChatMessage['parts'], string>()
+
+/** What this chat's own copy of a prompt may offer: its text, or '' when it holds a credential shape. The scan
+ *  reads the whole prompt, and the candidates are gathered on every keystroke. */
+function offeredText(message: ChatMessage): string {
+  let text = offeredTexts.get(message.parts)
+
+  if (text === undefined) {
+    const sent = chatMessageText(message).trim()
+
+    text = hasCredentialShape(sent) ? '' : sent
+    offeredTexts.set(message.parts, text)
+  }
+
+  return text
 }
 
 /** Copied from the editor so the ghost's hidden copy of the draft wraps exactly as the draft does. */
@@ -118,7 +136,7 @@ export function useHistorySuggestion({
 
     // The owner keeps a credential shape out of the shared history; this chat's own copy follows the same rule.
     return [
-      ...deriveUserHistory(scope.$messages.get(), chatMessageText).filter(text => !hasCredentialShape(text)),
+      ...deriveUserHistory(scope.$messages.get(), offeredText),
       ...promptHistoryEntries(owner, profile, gateway)
     ]
   }, [gateway, profile, scope, sessionId])

@@ -4,6 +4,7 @@ import { useRef } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 
 import type { HermesGateway } from '@/hermes'
+import type * as Redaction from '@/lib/browser-client-log-redaction'
 import type { ChatMessage } from '@/lib/chat-messages'
 import { $composerAutopredict, setComposerAutopredict } from '@/store/composer-autopredict'
 import { noteGatewaySocketState } from '@/store/gateway-socket-states'
@@ -12,6 +13,20 @@ import { $messages } from '@/store/session'
 import { HistoryGhost, useHistorySuggestion } from './history-ghost'
 import { rememberPrompt, resetPromptHistoryCache } from './prompt-history'
 import { RICH_INPUT_SLOT } from './rich-editor'
+
+const scans = vi.hoisted(() => ({ count: 0 }))
+vi.mock('@/lib/browser-client-log-redaction', async importOriginal => {
+  const real = await importOriginal<typeof Redaction>()
+
+  return {
+    ...real,
+    hasCredentialShape: (text: string) => {
+      scans.count++
+
+      return real.hasCredentialShape(text)
+    }
+  }
+})
 
 function Composer({
   gateway,
@@ -224,6 +239,32 @@ it("skips a credential in this chat's own transcript and still completes its ord
   await typeDraft('use ')
   expect(screen.queryByText('sk-made-up-key-0000 for staging')).toBeNull()
   expect(screen.queryByText('the staging box')).not.toBeNull()
+})
+
+it("does not rescan this chat's prompts on each keystroke, but scans a prompt whose content changed", async () => {
+  const { gateway } = pendingSaveGateway()
+  const message = (id: string, text: string) =>
+    ({ id, parts: [{ text, type: 'text' }], role: 'user' }) as unknown as ChatMessage
+  const older = message('u1', 'use the staging box')
+  $messages.set([older, message('u2', 'deploy it')])
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList)
+  render(<Composer gateway={gateway} />)
+  await typeDraft('use')
+  const before = scans.count
+
+  for (const text of ['use ', 'use t', 'use th']) {
+    await typeDraft(text)
+  }
+
+  expect(screen.queryByText('e staging box')).not.toBeNull()
+  expect(scans.count - before).toBe(0)
+
+  // The same message now holds a key: the kept result must not offer it.
+  older.parts = message('u1', 'use this password=hunter2-made-up').parts
+  $messages.set([older])
+  await typeDraft('use t')
+  expect(scans.count - before).toBe(1)
+  expect(screen.queryByText('his password=hunter2-made-up')).toBeNull()
 })
 
 const autopredictGateway = (entries: string[]) =>
