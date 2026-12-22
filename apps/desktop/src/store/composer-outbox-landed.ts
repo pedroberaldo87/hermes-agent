@@ -3,7 +3,7 @@ import { storedSubmissionIds } from '@/lib/chat-messages/submission-ids'
 import type { SessionMessage } from '@/types/hermes'
 
 import { listedSubmissions } from './admitted-submissions'
-import { isFreshDraftScope } from './composer'
+import { isSessionlessScope } from './composer'
 
 // A window can close after the backend admitted a send but before the submit ack came back. Its
 // outbox entry then outlives a send that DID land: re-offering it as the draft would show the words
@@ -32,7 +32,7 @@ const predates = (message: SessionMessage, sentAt: number) =>
 export async function landedSends(scope: string, submissionIds: string[], sentAt?: number): Promise<Set<string>> {
   const landed = new Set<string>()
 
-  if (!submissionIds.length || !scope || isFreshDraftScope(scope)) {
+  if (!submissionIds.length || !scope || isSessionlessScope(scope)) {
     return landed
   }
 

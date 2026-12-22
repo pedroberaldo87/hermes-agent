@@ -20,6 +20,7 @@ import { GroupChatWorkspace } from './group-chat-view'
 import { durableGroupChatMembers } from './group-membership'
 import { scriptedStorage } from './group-test-utils'
 import { translateBots } from './i18n-test-helper'
+import { roomBox, roomSend, roomType } from './room-composer-test-utils'
 import { setPluginCtx } from './shared'
 import type { RosterRow } from './types'
 
@@ -380,10 +381,9 @@ it('opens and sends to the created owner despite a cached same-name alias', asyn
   render(<GroupChatWorkspace group="Team" members={roster} />)
   await waitFor(() => expect(request.mock.calls.some(call => call[1] === 'groups.state')).toBe(true))
   expect(request.mock.calls.filter(call => call[1] === 'groups.state').map(call => call[2].room_id)).toEqual([state.room.room_id])
-  const input = screen.getByRole('textbox', { name: 'Group message' }) as HTMLTextAreaElement
-  await waitFor(() => expect(input.disabled).toBe(false))
-  fireEvent.change(input, { target: { value: 'To the newly created room' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  await roomType('To the newly created room')
+  await roomSend()
   await waitFor(() => expect(request.mock.calls.find(call => call[1] === 'groups.send')?.[2]).toMatchObject({ room_id: state.room.room_id }))
 })
 

@@ -9,6 +9,7 @@ import { useShownMembers } from './canonical-group-names'
 import { CanonicalGroupWorkspace } from './canonical-group-workspace'
 import type { CanonicalRoomMember } from './canonical-groups'
 import { $botMeta, $lastRoster } from './data'
+import { roomBox, roomType } from './room-composer-test-utils'
 
 const request = vi.hoisted(() => vi.fn())
 vi.mock('@hermes/plugin-sdk', async importOriginal =>
@@ -76,13 +77,12 @@ it('shows an existing group\'s members by their agents\' current names, and foll
 it('offers a member by name in the mention list and still inserts its handle', async () => {
   const { container } = render(<CanonicalGroupWorkspace binding={{ connectionId: 'local', profile: 'default', roomId: 'names' }} visible />)
   await waitFor(() => expect(speakers(container)).toHaveLength(4))
-  const input = screen.getByRole<HTMLTextAreaElement>('textbox')
-  await waitFor(() => expect(input.disabled).toBe(false))
-  fireEvent.change(input, { target: { value: '@may', selectionStart: 4 } })
-  const option = container.querySelector('[data-room-mention-popover] button')!
-  expect(option.textContent).toBe('@wrenMaya Lind')
-  fireEvent.mouseDown(option)
-  expect(input.value).toBe('@wren ')
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  await roomType('@may')
+  const option = (await screen.findByText('@wren', { selector: '[role="option"] *, button *' })).closest('button, [role="option"]')!
+  expect(option.textContent).toContain('Maya Lind')
+  fireEvent.click(option)
+  await waitFor(() => expect(roomBox().value).toBe('@wren '))
 })
 
 it('shows the handle beside a name two members share, wherever one of them is chosen or approved', async () => {

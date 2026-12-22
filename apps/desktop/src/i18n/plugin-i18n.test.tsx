@@ -167,6 +167,27 @@ describe('usePluginI18n', () => {
     dispose()
   })
 
+  it('hands every reader the same translator, and a new one once a bundle changes', () => {
+    const seen: unknown[] = []
+
+    function Reader() {
+      seen.push(usePluginI18n('shared'))
+
+      return null
+    }
+
+    const readers = () => render(<I18nProvider configClient={null} initialLocale="en"><Reader /><Reader /></I18nProvider>)
+    readers()
+    const before = new Set(seen)
+    expect(before.size).toBe(1)
+
+    seen.length = 0
+    const dispose = registerPluginLocales('shared', { en: { title: 'Late' } })
+    readers()
+    expect(before.has(seen.at(-1))).toBe(false)
+    dispose()
+  })
+
   it('picks up a bundle registered after mount', () => {
     render(
       <I18nProvider configClient={null}>

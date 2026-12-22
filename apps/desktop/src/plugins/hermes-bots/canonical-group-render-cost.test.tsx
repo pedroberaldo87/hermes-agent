@@ -45,6 +45,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
   return { ...await pluginSdkMock(gateway.host), atom, useValue: useStore, ConfirmDialog,
     useQuery: (await import('@tanstack/react-query')).useQuery,
     useI18n: () => ({ t: en }),
+    relativeTime: (await import('@/lib/time')).relativeTime,
     usePluginI18n: () => (key: string) => CANONICAL_GROUP_LOCALES.en[key.replace('canonical.', '') as keyof typeof CANONICAL_GROUP_LOCALES.en] ?? key,
     Button: (p: ComponentProps<'button'>) => <button {...p} />,
     Input: (p: ComponentProps<'input'>) => <input {...p} />,
@@ -53,6 +54,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
 })
 
 import { CanonicalGroupWorkspace } from './canonical-group-workspace'
+import { roomBox, roomType } from './room-composer-test-utils'
 
 const members = [{ member_id: 'ops', profile: 'ops', handle: 'ops', display_name: 'Ops' }]
 const binding = { connectionId: 'local', profile: 'team', roomId: 'busy', roomName: 'Room' }
@@ -117,13 +119,14 @@ it('does not rescan the log for handoffs on each keystroke in the composer', asy
       ? { events: [{ seq: 1, event_id: 'u1', kind: 'message.user', actor: { kind: 'user', id: 'u' }, payload: { text: 'hi', thread_id: 't' } }] }
       : {})
   render(<CanonicalGroupWorkspace binding={binding} />)
-  const input = await screen.findByRole('textbox') as HTMLTextAreaElement
+  const input = await vi.waitFor(() => { void roomBox().editor; return roomBox() })
   await vi.waitFor(() => expect(input.disabled).toBe(false))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
   const scans = handoffScans.count
   const outcomes = outcomeRuns.count
 
   for (const text of ['h', 'he', 'hel', 'hell', 'hello']) {
-    await act(async () => { fireEvent.change(input, { target: { value: text } }) })
+    await roomType(text)
   }
 
   expect(input.value).toBe('hello')
@@ -131,6 +134,42 @@ it('does not rescan the log for handoffs on each keystroke in the composer', asy
   expect(outcomeRuns.count - outcomes).toBe(0)
 })
 
+it('renders the transcript for a room read, not for a keystroke in the composer', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  vi.setSystemTime(new Date(6_000_000_000))
+  const said = (seq: number, text: string) => ({ seq, event_id: `m${seq}`, kind: 'message.member', created_at: 6_000_000 - 120, actor: { kind: 'member', id: 'ops' }, payload: { text, thread_id: 't' } })
+  const log = [said(1, 'done')]
+  request.mockImplementation(async (_route, method, params: { since_seq?: number }) => method === 'groups.state'
+    ? { room: { name: 'Room', members, latest_seq: log.length }, driver_status: {} }
+    : method === 'groups.log'
+      ? { events: log.filter(event => event.seq > (params.since_seq ?? 0)) }
+      : {})
+  render(<CanonicalGroupWorkspace binding={binding} />)
+  const input = await vi.waitFor(() => roomBox())
+  await vi.waitFor(() => { expect(input.disabled).toBe(false); expect(screen.getByText('done')).toBeTruthy() })
+  await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+  const time = () => document.querySelector('[data-room-message] time')?.textContent
+  const shown = time()
+  const renders = historyRenders.count
+
+  for (const text of ['h', 'he', 'hel', 'hell', 'hello']) {
+    await roomType(text)
+  }
+
+  expect(input.value).toBe('hello')
+  expect(historyRenders.count - renders).toBe(0)
+
+  // Reply, held by the unrendered transcript, still adds to the draft typed since.
+  act(() => { fireEvent.click(screen.getByRole('button', { name: /reply to/i })) })
+  await vi.waitFor(() => expect(input.value).toBe('@ops hello'))
+
+  // A quiet room is not redrawn (each time label moves on by itself); a read that brings a message redraws it.
+  log.push(said(2, 'more'))
+  await act(async () => { await vi.advanceTimersByTimeAsync(180_000) })  // the polls of the next 3 min
+  expect(historyRenders.count - renders).toBeGreaterThan(0)
+  expect(shown).toBeTruthy()
+  expect(time()).not.toBe(shown)  // the message's relative time moved on with them
+})
 
 it('moves the round strip when only groups.state changes (the log stays the same)', async () => {
   let round = 0
@@ -141,9 +180,9 @@ it('moves the round strip when only groups.state changes (the log stays the same
       ? { events: [{ seq: 1, event_id: 'u1', kind: 'message.user', actor: { kind: 'user', id: 'u' }, payload: { text: 'go', thread_id: 't' } }] }
       : {})
   render(<CanonicalGroupWorkspace binding={binding} />)
-  await vi.waitFor(() => expect(screen.getByRole('status').textContent).toContain('Round 1 of 3'))
+  await vi.waitFor(() => expect(document.querySelector('[data-room-cycle]')?.textContent).toContain('Round 1 of 3'))
   round = 1
-  await vi.waitFor(() => expect(screen.getByRole('status').textContent).toContain('Round 2 of 3'), { timeout: 4000 })
+  await vi.waitFor(() => expect(document.querySelector('[data-room-cycle]')?.textContent).toContain('Round 2 of 3'), { timeout: 4000 })
 })
 
 

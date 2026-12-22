@@ -15,6 +15,32 @@ const MEMBER_PREFIX = 'member:'
 export const canonicalRoomLeadId = (context?: CanonicalRoomContext | null) =>
   context?.routing === 'lead' && context.lead_member_id ? context.lead_member_id : undefined
 
+// The router's own mention rule (`gateway/hosted_room_discussion.py::_MENTION_RE`).
+const MENTION = /@([a-z0-9][a-z0-9._:-]*)/gi
+
+// How a name sounds: no case, accents or separators (`scout-seven` is said "Scout Seven").
+const spokenName = (name: string) =>
+  name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/** The one member called at the start of `text` ("Don, what is left?"). The pause after the name is what
+ *  makes it a call: "Don is late" speaks about Don. A name two members share calls neither. */
+function memberCalled(text: string, members: readonly CanonicalRoomMember[]) {
+  const name = spokenName(/^([^,:;.!?…]+)[,:;.!?…]/u.exec(text.trim())?.[1] ?? '')
+  const called = members.filter(member => name && [member.handle, member.display_name ?? ''].some(own => spokenName(own) === name))
+
+  return called.length === 1 ? called[0] : undefined
+}
+
+/** Spoken words go to one Bot, so one voice answers: whoever they @mention or call by name first, else the
+ *  room's lead. A room without a lead keeps its own rule for who answers. */
+export function addressSpokenWords(text: string, members: readonly CanonicalRoomMember[] = [], context?: CanonicalRoomContext | null) {
+  const to = memberCalled(text, members) ?? members.find(member => member.member_id === canonicalRoomLeadId(context))
+  const handles = new Set(['all', 'everyone', ...members.map(member => member.handle.toLowerCase())])
+  const addressed = [...text.matchAll(MENTION)].some(match => handles.has(match[1]!.toLowerCase()))
+
+  return to && !addressed ? `@${to.handle} ${text}` : text
+}
+
 /** Roster entries with a `lead` flag, for the member chips to show a "Lead" badge. */
 export function markRoomLead(members: readonly CanonicalRoomMember[] = [], context?: CanonicalRoomContext | null) {
   const lead = canonicalRoomLeadId(context)

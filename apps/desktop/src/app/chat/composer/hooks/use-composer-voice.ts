@@ -9,6 +9,7 @@ import { engineKeySettings } from '@/app/settings/provider-settings-route'
 import { useI18n } from '@/i18n'
 import { chatMessageText } from '@/lib/chat-messages'
 import { triggerHaptic } from '@/lib/haptics'
+import { OVERLAY_SURFACE } from '@/lib/keybinds/combo'
 import { adoptSpokenReplySession } from '@/lib/spoken-reply'
 import { CONVERSATION_LEASE, READ_ALOUD_LEASE, syncTtsLease } from '@/lib/tts-lease'
 import { spokenAside, type VoiceAside } from '@/lib/voice-aside'
@@ -63,6 +64,7 @@ import type { ComposerTarget } from '../focus'
 import { markActiveComposer, onComposerDictationRequest, onComposerVoiceToggleRequest } from '../focus'
 import { landDictation, useShownLanding, useTakeChat } from '../land-dictation'
 import { useComposerScope, useComposerSurfaceId } from '../scope'
+import { spokenLedgerId } from '../surface-behavior'
 import type { ChatBarProps } from '../types'
 
 import { type LiveAdmission, useLiveVoiceAdmissions, voiceReplyReaders } from './live-voice-admissions'
@@ -75,6 +77,10 @@ import { useVoiceRecorder } from './use-voice-recorder'
 import { useVoiceSpokenLineBinding } from './use-voice-spoken-line-binding'
 import { WAKE_CALL_QUIET_MS } from './wake-call-quiet'
 
+// A transcript settles seconds after the press: a menu or dialog opened meanwhile keeps its focus (taking
+// it would close it before the user picks).
+const overlayHoldsFocus = () => Boolean(document.activeElement?.closest(OVERLAY_SURFACE))
+
 interface UseComposerVoiceArgs {
   busy: boolean
   /** Gateway reads for this chat (a queued live request's `prompt.receipt`). */
@@ -84,7 +90,7 @@ interface UseComposerVoiceArgs {
   clearDraft: () => void
   disabled: boolean
   focusInput: () => void
-  insertText: (text: string) => void
+  insertText: (text: string, focus?: boolean) => void
   /** Interrupt the in-flight agent turn (Stop-button seam) — fired when the
    *  user speaks over the model while it is still generating. */
   onInterrupt?: () => Promise<void> | void
@@ -144,7 +150,8 @@ export function useComposerVoice({
 }: UseComposerVoiceArgs) {
   const { t } = useI18n()
   // A tile's composer speaks ITS transcript, not the primary chat's.
-  const { $messages } = useComposerScope()
+  const { $messages, ownDelivery } = useComposerScope()
+  const spokenSessionId = spokenLedgerId(sessionId, ownDelivery, sessionKey)
   // This chat's agent (its status picks the engine, its config takes writes) and deferred actions' host.
   const { host: voiceActionHost, owner: voiceOwner } = useVoiceActionHost()
   // Where the voice's spoken lines are shown (store/voice-spoken-lines.ts): display only, they never
@@ -201,17 +208,22 @@ export function useComposerVoice({
   const onCall = <A extends unknown[], R>(fn: (...args: A) => R, dropped: R) =>
     whileVoiceOwnerPinned(voiceActionHost, () => callOwnerRef.current, fn, dropped)
   const ownsWakeIndicatorRef = useRef(false)
-  const previousSessionIdRef = useRef(sessionId)
+  const previousSessionIdRef = useRef(spokenSessionId)
   const voiceStartRequest = useStore($voiceConversationStartRequest)
 
   // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- session-id adopt token, not an atom mirror
   useEffect(() => {
-    adoptSpokenReplySession(previousSessionIdRef.current, sessionId)
-    previousSessionIdRef.current = sessionId
-  }, [sessionId])
+    adoptSpokenReplySession(previousSessionIdRef.current, spokenSessionId)
+    previousSessionIdRef.current = spokenSessionId
+  }, [spokenSessionId])
 
   const chat = useTakeChat(sessionKey, sessionHandoff)
-  const landing = useShownLanding({ chat, insertText, onTranscriptAndSend, queueEditRef })
+  const landing = useShownLanding({
+    chat,
+    insertText: text => (overlayHoldsFocus() ? insertText(text, false) : insertText(text)),
+    onTranscriptAndSend,
+    queueEditRef
+  })
   const [voiceToken] = useState(mintVoiceToken)
   const {
     cancel: discardTake,
@@ -225,7 +237,11 @@ export function useComposerVoice({
     voiceActivityState,
     voiceStatus
   } = useVoiceRecorder({
-    focusInput,
+    focusInput: () => {
+      if (!overlayHoldsFocus()) {
+        focusInput()
+      }
+    },
     // Claim on the click, not when permission resolves. A later click cancels
     // this pending mic generation through the same listener as a call.
     onDictationChange: active => {
@@ -267,7 +283,7 @@ export function useComposerVoice({
   // a live voice's answer (the turn's text after its last tool call).
   const { consumePendingResponse, pendingLiveAnswer, pendingResponse, pendingTurnResponse } = voiceReplyReaders(
     () => $messages.get(),
-    sessionId,
+    spokenSessionId,
     () => busyRef.current
   )
 
@@ -426,6 +442,13 @@ export function useComposerVoice({
   // agent's status first: another agent's engine, or chained by default, must never start. The
   // read is a pending start: a teardown meanwhile, a disabled composer or another owner drops it.
   const activateConversation = useCallback(() => {
+    // See `useVoiceLiveStatus`: no live engine follows a surface without a session.
+    if (ownDelivery) {
+      beginConversation(null)
+
+      return
+    }
+
     const owner = voiceActionHost.owner()
     const status = voiceLiveStatusFor(owner)
 
@@ -455,7 +478,7 @@ export function useComposerVoice({
           handoffRef.current = null
         }
       })
-  }, [beginConversation, voiceActionHost])
+  }, [beginConversation, ownDelivery, voiceActionHost])
 
   // "Call again" on a retained end notice: made each render, so the notice holds the agent its
   // call ended on.
@@ -1016,7 +1039,7 @@ export function useComposerVoice({
     failureLabel: t.assistant.thread.readAloudFailed,
     markSpoken: consumePendingResponse,
     pendingReply: pendingResponse,
-    sessionId
+    sessionId: spokenSessionId
   })
 
   return {

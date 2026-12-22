@@ -14,12 +14,14 @@ import { PORTAL_TIP_DELAY } from './tip'
 interface PortalMicButtonProps {
   disabled: boolean
   onDictate: () => void
+  /** Pressed, mic still opening: lit on the press, while the waveform waits for real audio. */
+  opening?: boolean
   status: VoiceStatus
 }
 
 /** Dictation's on/off switch. In the composer `PortalDictationBar` takes its place while dictation is
  *  on. The split `▾` beside it carries the voice OPTIONS; this button is the switch. */
-export function PortalMicButton({ disabled, onDictate, status }: PortalMicButtonProps) {
+export function PortalMicButton({ disabled, onDictate, opening = false, status }: PortalMicButtonProps) {
   const { t } = useI18n()
   const c = t.composer
   const tap = useTouchTapClick()
@@ -37,9 +39,10 @@ export function PortalMicButton({ disabled, onDictate, status }: PortalMicButton
     >
       <Button
         {...tap}
+        aria-busy={opening || undefined}
         aria-label={label}
-        aria-pressed={on}
-        className={cn(GHOST_ICON_BTN, 'portal-composer-mic', on && ACTIVE_ICON_BTN)}
+        aria-pressed={on || opening}
+        className={cn(GHOST_ICON_BTN, 'portal-composer-mic', (on || opening) && ACTIVE_ICON_BTN)}
         data-dictation={on ? 'on' : 'off'}
         disabled={settling || (disabled && !on)}
         onClick={() => {

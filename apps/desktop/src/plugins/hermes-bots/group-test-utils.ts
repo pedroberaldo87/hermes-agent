@@ -23,6 +23,8 @@
 import type { PluginContext } from '@hermes/plugin-sdk'
 import { vi } from 'vitest'
 
+import { composerHost } from '@/sdk/composer'
+
 import type { DurableGroupChat } from './types'
 
 export const HELD_GROUP_ROOM: DurableGroupChat = {
@@ -413,6 +415,7 @@ export function createGroupGateway(options: GatewayOptions = {}): ScriptedGatewa
 
   const host: Record<string, unknown> = {
     activeConnectionId: () => 'local',
+    composer: composerHost,
     notify: vi.fn(),
     notifyError: vi.fn(),
     prepareUserOpen: async () => undefined,
@@ -507,6 +510,7 @@ export async function pluginSdkMock(host: Record<string, unknown>) {
   const ime = await import('@/lib/ime')
   const { useActiveComposerClaim } = await import('@/app/chat/composer/hooks/use-active-composer-claim')
   const { useSurfaceDictation } = await import('@/app/chat/composer/hooks/use-surface-dictation')
+  const { roomComposerSdk } = await import('./room-composer-test-utils')
   const { PortalDictationStrip } = await import('@/app/chat/composer/portal/portal-dictation-strip')
 
   return {
@@ -515,6 +519,7 @@ export async function pluginSdkMock(host: Record<string, unknown>) {
     isEditableTarget: combo.isEditableTarget,
     isImeComposing: ime.isImeComposing,
     OVERLAY_SURFACE_SELECTOR: combo.OVERLAY_SURFACE,
+    ...roomComposerSdk,
     DictationStrip: PortalDictationStrip,
     useActiveComposerClaim,
     useSurfaceDictation,

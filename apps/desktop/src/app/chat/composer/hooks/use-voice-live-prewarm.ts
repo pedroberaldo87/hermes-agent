@@ -24,15 +24,15 @@ export function chatLiveHistory(messages: ChatMessage[]): LiveHistoryMessage[] {
  * returned callback can go straight on `onPointerEnter`/`onFocus`.
  */
 export function useVoiceLivePrewarm(enabled: boolean): () => void {
-  const { $messages, connectionId, profile } = useComposerScope()
+  const { $messages, connectionId, ownDelivery, profile } = useComposerScope()
   // This owner's status: the effect warms the engine THIS composer's next press starts.
   const status = useVoiceLiveStatus()
 
   const prewarm = useCallback(() => {
-    if (enabled) {
+    if (enabled && !ownDelivery) {
       prewarmVoiceLive({ connectionId, profile }, () => chatLiveHistory($messages.get()))
     }
-  }, [$messages, connectionId, enabled, profile])
+  }, [$messages, connectionId, enabled, ownDelivery, profile])
 
   useEffect(() => {
     if (status) {

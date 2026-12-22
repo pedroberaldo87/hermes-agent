@@ -70,7 +70,7 @@ export function useComposerDrop({
   const [dragActive, setDragActive] = useState(false)
   const dragDepthRef = useRef(0)
   const surfaceId = useComposerSurfaceId()
-  const { attachments, connectionId, profile, target } = useComposerScope()
+  const { attachments, connectionId, profile, target, ownDelivery = false } = useComposerScope()
   const { t } = useI18n()
   const portal = usePortalShell()
   const ownGeneration = useRef({ pendingPastes: 0 })
@@ -107,7 +107,7 @@ export function useComposerDrop({
   // backends still stage. Mirrors uploadComposerAttachment's byte decision.
   const osDropStaging = (): OsDropStagingContext => ({
     backendCwd: cwd,
-    remote: isSessionRemote(sessionId),
+    remote: ownDelivery || isSessionRemote(sessionId),
     terminalBackend: $terminalBackend.get()
   })
 
@@ -149,7 +149,8 @@ export function useComposerDrop({
   // Webapp stages on the window's route, which can already differ from this
   // chat's owner. Reject the whole batch before its first byte.
   const refusesUpload = () => {
-    if (!window.hermesDesktop?.stageFileForAttach) {
+    // A surface that delivers by itself uploads to its own store: the window's route does not matter.
+    if (ownDelivery || !window.hermesDesktop?.stageFileForAttach) {
       return false
     }
 

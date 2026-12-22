@@ -31,6 +31,7 @@ import { $canonicalRoomLive, canonicalRoomLiveKey } from './canonical-group-deta
 import { CANONICAL_GROUP_LOCALES } from './canonical-group-locales'
 import { prepareCanonicalGroupSend, readCanonicalGroupSend } from './canonical-group-send'
 import { CanonicalGroupWorkspace } from './canonical-group-workspace'
+import { roomBox, roomSend, roomType } from './room-composer-test-utils'
 
 const originalDesktop = window.hermesDesktop
 beforeEach(() => {
@@ -81,17 +82,18 @@ it('starts a new thread after a refused reply is cancelled', async () => {
     return {}
   })
   render(<CanonicalGroupWorkspace binding={binding} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
   fireEvent.click(await screen.findByRole('button', { name: 'Reply to Ops' }))
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: '@ops ship it' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(roomBox().value).toBe('@ops '))
+  await roomType('@ops ship it')
+  await roomSend()
   await screen.findByText(CANONICAL_GROUP_LOCALES.en.sendRefused)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
   fireEvent.click(screen.getByRole('button', { name: 'Cancel reply' }))
-  expect(screen.queryByText('Replying to Ops')).toBeNull()
+  expect(screen.queryByText(/Replying to Ops/)).toBeNull()
   refuse = false
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(''))
+  await roomSend()
+  await waitFor(() => expect(roomBox().value).toBe(''))
   const sends = request.mock.calls.filter(call => call[1] === 'groups.send')
   expect(sends).toHaveLength(2)
   expect(sends[0][2].payload.thread_id).toBe('thread-ops')
@@ -122,12 +124,14 @@ it('puts the caret in the composer, after the seeded mention, when Reply is pres
         : {}
   )
   render(<CanonicalGroupWorkspace binding={binding} />)
-  const input = screen.getByRole('textbox') as HTMLTextAreaElement
+  const input = roomBox()
   await waitFor(() => expect(input.disabled).toBe(false))
   fireEvent.click(await screen.findByRole('button', { name: 'Reply to Ops' }))
-  await waitFor(() => expect(window.document.activeElement).toBe(input))
+  await waitFor(() => expect(window.document.activeElement).toBe(input.editor))
   expect(input.value).toBe('@ops ')
-  expect(input.selectionStart).toBe(input.value.length)
+  const caret = window.getSelection()!.getRangeAt(0).cloneRange()
+  caret.setStart(input.editor, 0)
+  expect(caret.toString()).toBe('@ops ')
 })
 
 it('drops a closed roomâ€™s Bots-list state, which nothing polls any more', async () => {
@@ -174,19 +178,20 @@ it('keeps the thread this window was replying in while it sends another windowâ€
           : {}
   )
   render(<CanonicalGroupWorkspace binding={binding} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
   fireEvent.click(await screen.findByRole('button', { name: 'Reply to Ops' }))
+  await waitFor(() => expect(roomBox().value).toBe('@ops '))
   const other = await prepareCanonicalGroupSend(binding, { text: 'from the other window', attachments: [] })
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: '@ops ship it' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await roomType('@ops ship it')
+  await roomSend()
   await waitFor(async () => expect(await readCanonicalGroupSend(binding)).toBeUndefined())
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('@ops ship it'))
-  expect(screen.getByText('Replying to Ops')).toBeTruthy()
+  await waitFor(() => expect(roomBox().value).toBe('@ops ship it'))
+  await screen.findByText(/Replying to Ops/)
   expect(request.mock.calls.filter(call => call[1] === 'groups.send').map(call => call[2])).toEqual([
     { ...other.params, profile: 'team' }
   ])
 
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await roomSend()
   await waitFor(() => expect(request.mock.calls.filter(c => c[1] === 'groups.send')).toHaveLength(2))
   expect(request.mock.calls.filter(c => c[1] === 'groups.send')[1][2].payload).toMatchObject({
     text: '@ops ship it',
@@ -194,7 +199,7 @@ it('keeps the thread this window was replying in while it sends another windowâ€
   })
 })
 
-it('keeps a refused other-window reply in its thread, then hands this window its reply back', async () => {
+it('keeps a refused other-window reply in its thread, handed back together with this windowâ€™s words', async () => {
   const binding = { connectionId: 'remote', profile: 'team', roomId: 'refused-reply' }
 
   const events = [
@@ -229,19 +234,19 @@ it('keeps a refused other-window reply in its thread, then hands this window its
     return {}
   })
   render(<CanonicalGroupWorkspace binding={binding} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
   fireEvent.click(await screen.findByRole('button', { name: 'Reply to Ops' }))
+  await waitFor(() => expect(roomBox().value).toBe('@ops '))
   await prepareCanonicalGroupSend(binding, { text: 'other reply', attachments: [], thread_id: 'other-thread' })
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: '@ops ship it' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await roomType('@ops ship it')
+  await roomSend()
   await screen.findByText(CANONICAL_GROUP_LOCALES.en.sendRefused)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
-  expect(screen.queryByText('Replying to Ops')).toBeNull()
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  expect(screen.queryByText(/Replying to Ops/)).toBeNull()
   refuse = false
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'edited other reply' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-  await screen.findByText('Replying to Ops')
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('@ops ship it')
+  await roomType('edited other reply')
+  await roomSend()
+  await waitFor(() => expect(request.mock.calls.filter(call => call[1] === 'groups.send')).toHaveLength(2))
   const sends = request.mock.calls.filter(call => call[1] === 'groups.send')
   expect(sends[1][2].payload).toMatchObject({ text: 'edited other reply', thread_id: 'other-thread' })
   expect(sends[1][2].event_id).not.toBe(sends[0][2].event_id)

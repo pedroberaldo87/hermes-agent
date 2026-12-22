@@ -88,6 +88,7 @@ export function useVoiceRecorder({
   const sendRef = useRef(onTranscriptAndSend)
   sendRef.current = onTranscriptAndSend
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>('idle')
+  const [opening, setOpening] = useState(false)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [partial, setPartial] = useState('')
   const startedAtRef = useRef(0)
@@ -171,6 +172,8 @@ export function useVoiceRecorder({
     }
 
     clearTimers()
+    // On the press, not once the recorder has flushed: the switch must not look on after it was turned off.
+    setVoiceStatus('transcribing')
     const result = await handle.stop()
     // An empty take never reaches the draft: `insertText('')` appends a stray newline in BOTH
     // composers. Stop-and-send is the one path that still acts on an empty transcript (it sends
@@ -202,10 +205,6 @@ export function useVoiceRecorder({
       finish(dictation)
 
       return
-    }
-
-    if (live()) {
-      setVoiceStatus('transcribing')
     }
 
     try {
@@ -344,6 +343,7 @@ export function useVoiceRecorder({
     dictationRef.current = null
     countDictation(-1)
     onDictationChange?.(false)
+    setOpening(false)
     setPartial('')
     setVoiceStatus('idle')
   }
@@ -387,6 +387,7 @@ export function useVoiceRecorder({
     dictation = { heard: '', live: stream.session, liveComplete: stream.complete, owner, send: false, warmup: Promise.resolve() }
     dictationRef.current = dictation
     countDictation(1)
+    setOpening(true)
     onDictationChange?.(true)
 
     // In this same press: a reply read aloud, or waiting for the browser's tap, must not talk over
@@ -435,6 +436,7 @@ export function useVoiceRecorder({
       startedAtRef.current = performance.now()
       setPartial('')
       setElapsedSeconds(0)
+      setOpening(false)
       setVoiceStatus('recording')
       recordFeatureUse('voice_dictation')
 
@@ -580,6 +582,7 @@ export function useVoiceRecorder({
   const voiceActivityState: VoiceActivityState = {
     elapsedSeconds,
     levelStore,
+    opening,
     partial,
     status: voiceStatus
   }

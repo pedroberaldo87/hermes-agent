@@ -29,7 +29,7 @@ import { machine } from '@/api/locate-sessions'
 import { getSession } from '@/hermes'
 import { isBrowserHostedDesktop } from '@/lib/platform'
 import { mapPool } from '@/lib/pool'
-import { clearSessionDraft, isFreshDraftScope, stashedDraftScopes } from '@/store/composer'
+import { clearSessionDraft, isSessionlessScope, stashedDraftScopes } from '@/store/composer'
 import { dropInterruptedSends, interruptedSendScopes } from '@/store/composer-outbox'
 import { $queuedPromptsBySession, clearQueuedPrompts } from '@/store/composer-queue'
 import { $pinnedSessionIds, dropPinnedSession } from '@/store/layout'
@@ -300,7 +300,7 @@ function addUncovered(
   skipFresh = false,
 ): void {
   for (const id of ids) {
-    if (!covered.has(id) && !(skipFresh && isFreshDraftScope(id))) {
+    if (!covered.has(id) && !(skipFresh && isSessionlessScope(id))) {
       candidates.add(id)
     }
   }
@@ -336,7 +336,7 @@ function collectCandidates(): string[] {
   // An unsettled send is re-read from its owner on every gateway open; a settled one expires by itself.
   // Only a chat whose exact owner this window knows can be proven gone (pendingOwnerSaysGone).
   for (const session of journaledPendingSessions()) {
-    if (!covered.has(session) && !isFreshDraftScope(session) && isSessionOwnerRoute(knownOwnerForSession(session))) {
+    if (!covered.has(session) && !isSessionlessScope(session) && isSessionOwnerRoute(knownOwnerForSession(session))) {
       candidates.add(session)
     }
   }

@@ -19,6 +19,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
     host: { ...gateway.host, requestProfile: captureGroupRequests(request).request } }
 })
 import { CanonicalGroupWorkspace } from './canonical-group-workspace'
+import { roomBox, roomSend, roomType } from './room-composer-test-utils'
 const originalDesktop = window.hermesDesktop
 beforeEach(() => { Object.defineProperty(window, 'hermesDesktop', { configurable: true, writable: true, value: undefined }) })
 afterEach(() => { cleanup(); request.mockReset(); localStorage.clear(); window.hermesDesktop = originalDesktop })
@@ -39,22 +40,18 @@ it('holds Send until the selected attachment is committed, then sends it with th
   })
   const view = render(<CanonicalGroupWorkspace binding={{ connectionId: 'remote', profile: 'team', roomId: 'upload-race' }} />)
   await screen.findByText('Room')
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
   fireEvent.change(view.container.querySelector('input[type=file]')!, { target: { files: [new File(['hi'], 'report.txt', { type: 'text/plain' })] } })
   await waitFor(() => expect(request.mock.calls.some(c => c[1] === 'groups.attachment.upload')).toBe(true))
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'see file' } })
-  const sendButton = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement
-  expect(sendButton.disabled).toBe(true)
-  fireEvent.submit(sendButton.closest('form')!)
+  await roomType('see file')
+  await roomSend()
+  await new Promise(resolve => setTimeout(resolve, 50))
   expect(request.mock.calls.some(c => c[1] === 'groups.send')).toBe(false)
   ack()
-  await screen.findByText('report.txt')
-  await waitFor(() => expect(sendButton.disabled).toBe(false))
-  fireEvent.click(sendButton)
   await waitFor(() => expect(request.mock.calls.some(c => c[1] === 'groups.send')).toBe(true))
   const sent = request.mock.calls.filter(c => c[1] === 'groups.send')
   expect(sent).toHaveLength(1)
   expect(sent[0][2].payload).toMatchObject({ text: 'see file', attachments: [uploaded] })
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(''))
+  await waitFor(() => expect(roomBox().value).toBe(''))
   expect(screen.queryByText('report.txt')).toBeNull()
 })

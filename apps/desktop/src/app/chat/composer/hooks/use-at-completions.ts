@@ -1,6 +1,6 @@
 import type { Unstable_TriggerAdapter, Unstable_TriggerItem } from '@assistant-ui/core'
 import { useStore } from '@nanostores/react'
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
 
 import { refChipLabel } from '@/components/assistant-ui/directive-text'
 import { useContributions } from '@/contrib/react/use-contributions'
@@ -14,6 +14,7 @@ import { $currentCwdExplicit, $newChatWorkspaceTarget } from '@/store/session'
 import { useSessionView } from '../../session-view'
 import type { ComposerAtCompletionSource } from '../contrib'
 import { COMPOSER_AREAS } from '../contrib'
+import { useComposerScope } from '../scope'
 
 import { completionOwner, completionOwnerKey, requestCompletion } from './completion-route'
 import { draftPathKey, draftPathTarget, requestDraftPaths } from './draft-path-target'
@@ -136,7 +137,8 @@ export function useAtCompletions(options: {
   cwd: string | null
 }): { adapter: Unstable_TriggerAdapter; loading: boolean } {
   const { gateway, sessionId, cwd } = options
-  const enabled = Boolean(gateway)
+  const { atSource } = useComposerScope()
+  const enabled = Boolean(gateway || atSource)
   const focusedOwner = useStore($focusedAgentOwner)
   // Only main's composer holds a chat with no session at all; elsewhere a missing id is a chat still loading.
   const view = useSessionView()
@@ -151,7 +153,8 @@ export function useAtCompletions(options: {
   const epoch =
     `${focusedOwner?.connectionId ?? ''}::${focusedOwner?.profile ?? ''}|${sessionId ?? ''}|${cwd ?? ''}` + draftEpoch
 
-  const contributed = useContributions(COMPOSER_AREAS.atCompletions)
+  const shared = useContributions(COMPOSER_AREAS.atCompletions)
+  const contributed = useMemo(() => (atSource ? [{ data: atSource }] : shared), [atSource, shared])
 
   // Contributed rows for the query, mapped into the gateway entry shape so
   // one classify/toItem path renders every row. Provider errors are isolated:
@@ -231,8 +234,13 @@ export function useAtCompletions(options: {
 
   const fetcher = useCallback(
     async (query: string): Promise<CompletionPayload> => {
-      const starters = starterEntries(query)
       const { entries: extras, claimedHandles } = contributedEntries(query)
+
+      if (atSource) {
+        return { items: extras, query }
+      }
+
+      const starters = starterEntries(query)
 
       if (!gateway) {
         return { items: mergeCompletionEntries(extras, starters, claimedHandles), query }
@@ -276,7 +284,7 @@ export function useAtCompletions(options: {
         return { items: mergeCompletionEntries(extras, starters, claimedHandles), query }
       }
     },
-    [cacheKey, contributedEntries, gateway, sessionId, cwd, unsent]
+    [atSource, cacheKey, contributedEntries, gateway, sessionId, cwd, unsent]
   )
 
   const toItem = useCallback((entry: CompletionEntry, index: number): Unstable_TriggerItem => {

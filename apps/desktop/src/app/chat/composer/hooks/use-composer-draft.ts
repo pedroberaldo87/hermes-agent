@@ -379,6 +379,10 @@ export function useComposerDraft({
     [requestMainFocus, setComposerText, target]
   )
 
+  // An insert builds on what the editor shows: a letter typed in this same frame is not in `draftRef` yet,
+  // and painting over it would erase it.
+  const readEditorRef = useRef<() => string>(() => draftRef.current)
+
   const appendExternalText = useCallback(
     (text: string, mode: ComposerInsertMode): boolean => {
       const value = text.trim()
@@ -387,6 +391,7 @@ export function useComposerDraft({
         return false
       }
 
+      readEditorRef.current()
       noteInsertedWords(draftScopeRef.current, value)
 
       // 'prefix' puts the value at the START of the draft — slash commands
@@ -770,6 +775,7 @@ export function useComposerDraft({
   )
 
   useComposerReplaceDraft({ draftScopeRef, editorRef, inputDisabled, paintDraft, syncDraftFromEditor, target })
+  readEditorRef.current = syncDraftFromEditor
 
   // Imperative draft sync — the spine of the "work only when work is to be
   // performed" model. Subscribing to the composer runtime directly (not
@@ -819,11 +825,11 @@ export function useComposerDraft({
     }
   }, [])
 
-  const insertText = (text: string) => {
-    const base = draftRef.current
+  const insertText = (text: string, focus = true) => {
+    const base = readEditorRef.current()
     const sep = base && !base.endsWith('\n') ? '\n' : ''
 
-    paintDraft(`${base}${sep}${text}`)
+    paintDraft(`${base}${sep}${text}`, focus)
   }
 
   // insertInlineRefs mutates the editor in place (chips), so it can't go through

@@ -508,7 +508,7 @@ function EventFiles({ binding, disabled, event }: { binding: CanonicalGroupBindi
       <ImagePreview attachment={a} binding={binding} disabled={disabled} eventId={previewEventId} key={a.attachment_id ?? a.name} />)}
     {!!event.payload.attachments?.length && <CanonicalGroupAttachments
       attachments={event.payload.attachments.map(attachment => ({ ...attachment, event_id: event.event_id }))}
-      binding={binding} disabled={disabled || !event.event_id || event.room_id !== binding.roomId} readOnly />}
+      binding={binding} disabled={disabled || !event.event_id || event.room_id !== binding.roomId} />}
   </>
 }
 

@@ -35,6 +35,7 @@ import { CanonicalGroupWorkspace } from './canonical-group-workspace'
 import { $groupChats, updateGroupChat } from './group-chat'
 import { scriptedStorage } from './group-test-utils'
 import { translateBotsIn } from './i18n-test-helper'
+import { roomBox, roomSend, roomType } from './room-composer-test-utils'
 import { setPluginCtx } from './shared'
 
 const words = CANONICAL_GROUP_LOCALES.en
@@ -402,7 +403,7 @@ it.each(['acknowledgement', 'refusal'])('replays an uncertain replacement throug
 
 const joined = [{ room_id: 'linked', member_id: 'hermes-mac-mini', status: 'ready' }]
 const sent = (params: Record<string, any>) => ({ event: {}, client_event_id: params.event_id, accepted: true, driver_started: true })
-const textbox = () => screen.getByRole('textbox') as HTMLTextAreaElement
+const textbox = () => roomBox()
 
 /** A registration on the home that answers once the test releases it. */
 function heldRegistration() {
@@ -414,8 +415,8 @@ function heldRegistration() {
 
 async function send(text: string) {
   await waitFor(() => expect(textbox().disabled).toBe(false))
-  fireEvent.change(textbox(), { target: { value: text } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await roomType(text)
+  await roomSend()
 }
 
 it('renews a Bot that is due when a message is sent: the send is journaled first, leaves after the renewal, and the seat is fresh', async () => {
@@ -493,7 +494,7 @@ it.each(['Stop', 'close'] as const)('holds a journaled Send when %s interrupts r
   expect(calls('groups.send')).toHaveLength(0)
   expect((await readCanonicalGroupSend(interrupted))?.params.payload.text).toBe('Keep these words')
 
-  if (action === 'Stop') {expect(textbox().value).toBe('Keep these words')}
+  if (action === 'Stop') {await waitFor(() => expect(textbox().value).toBe('Keep these words'))}
 })
 
 

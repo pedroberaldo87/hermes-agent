@@ -90,7 +90,6 @@ import { useComposerEditorFlush } from './hooks/use-composer-editor-flush'
 import { useComposerEscCancel } from './hooks/use-composer-esc-cancel'
 import { useComposerImageRequests } from './hooks/use-composer-image-requests'
 import { useComposerMetrics } from './hooks/use-composer-metrics'
-import { useComposerPlaceholder } from './hooks/use-composer-placeholder'
 import { useComposerPopout } from './hooks/use-composer-popout'
 import { useComposerQueue } from './hooks/use-composer-queue'
 import { useComposerScreenshot } from './hooks/use-composer-screenshot'
@@ -135,6 +134,7 @@ import { SendTargetHint } from './send-target-hint'
 import { ComposerStatusStack } from './status-stack'
 import { SessionStatusDrawer, StatusDrawerToggle } from './status-stack/drawer'
 import { useStatusBinding } from './status-stack/durable-status'
+import { hidesModelPill, isImeCandidateKey, turnHoldsSend, useSurfacePlaceholder } from './surface-bar'
 import { extractClipboardImageBlobs, openDirectiveScope } from './text-utils'
 import { composerTextEntryProps, touchTapFocusHandlers } from './touch-text-entry'
 import { ComposerTriggerPopover } from './trigger-popover'
@@ -479,6 +479,9 @@ export const ChatBar = memo(function ChatBar({
   focusKey,
   freshDraftKey,
   gateway,
+  hideModelPill = false,
+  restingPlaceholder,
+  sendsWhileBusy = false,
   landing,
   profile,
   queueSessionKey,
@@ -772,11 +775,12 @@ export const ChatBar = memo(function ChatBar({
   const hasComposerPayload = hasText || attachments.length > 0
   const { cardWaiting } = useCardWaitingSubmit(sessionId ?? null, busy, hasComposerPayload)
   const replyPaused = queueableReplyPause(useReplyPaused(activeQueueSessionKey, sessionId), connectionUnusable, backendTransition)
+  const sendBusy = turnHoldsSend(busy, sendsWhileBusy, hasComposerPayload)
 
   const { busyAction, canSteer, canSubmit } = deriveBusySubmitState({
     attachmentCount: attachments.length,
     blockingPrompt,
-    busy,
+    busy: sendBusy,
     busyInputMode,
     compacting,
     hasComposerPayload,
@@ -787,7 +791,7 @@ export const ChatBar = memo(function ChatBar({
 
   // Resting / reconnecting / starting placeholder text, re-rolled only on a real
   // conversation change.
-  const { placeholder, sessionCreated } = useComposerPlaceholder({
+  const { placeholder, sessionCreated } = useSurfacePlaceholder(restingPlaceholder, {
     disabled,
     profile,
     reconnecting,
@@ -821,6 +825,7 @@ export const ChatBar = memo(function ChatBar({
     connectionUnusable,
     hasPendingFiles: draft.hasPendingFiles,
     busy,
+    sendsWhileBusy,
     clearDraft,
     disabled,
     draftScopeRef,
@@ -1109,7 +1114,7 @@ export const ChatBar = memo(function ChatBar({
     // The compositionend has fired but the keydown still carries 229, signalling
     // "this Enter is an IME commit, not a user send".  If we let it through,
     // the message fires before the committed text is fully in the DOM.
-    if (event.key === 'Enter' && event.keyCode === 229) {
+    if (isImeCandidateKey(event)) {
       return
     }
 
@@ -1374,7 +1379,7 @@ export const ChatBar = memo(function ChatBar({
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.shiftKey) {
       event.preventDefault()
 
-      if (busy && !composerControlsDisabled) {
+      if (busy && !sendsWhileBusy && !composerControlsDisabled) {
         // As with plain Enter, source the just-typed content from the DOM so a
         // fast keypress cannot queue a stale draft.
         const editorText = liveComposerDraft(editorRef.current, draftRef.current)
@@ -1563,7 +1568,7 @@ export const ChatBar = memo(function ChatBar({
   const controls = (
     <ComposerControls
       autoSpeak={autoSpeak}
-      busy={busy}
+      busy={sendBusy}
       {...pausedReplyControls(activePausedReply(replyPaused, sessionLoading), busyAction, canSteer ? () => steerDraft('steer') : undefined)}
       canSubmit={canSubmit}
       cardWaiting={cardWaiting}
@@ -1581,7 +1586,7 @@ export const ChatBar = memo(function ChatBar({
       disabled={composerControlsDisabled}
       foldVoice={foldVoice}
       hasComposerPayload={hasComposerPayload}
-      hideModelPill={guidedChat}
+      hideModelPill={hidesModelPill(guidedChat, hideModelPill)}
       minimal={minimal || chatOnboardingSolo}
       onDictate={dictate}
       onQueue={() => {
@@ -1892,7 +1897,7 @@ export const ChatBar = memo(function ChatBar({
                       announce={announceComposer}
                       attachments={attachments}
                       autoSpeak={autoSpeak}
-                      busy={busy}
+                      busy={sendBusy}
                       cancelDictation={cancelDictation}
                       canSteer={canSteer}
                       canSubmit={canSubmit}
@@ -1903,8 +1908,8 @@ export const ChatBar = memo(function ChatBar({
                       dictate={dictate}
                       disabled={composerControlsDisabled}
                       editorRef={editorRef}
-                      guidedChat={guidedChat}
                       hasComposerPayload={hasComposerPayload}
+                      hideModelPill={hidesModelPill(guidedChat, hideModelPill)}
                       input={input}
                       model={state.model}
                       onEndConversation={endConversation}

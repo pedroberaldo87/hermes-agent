@@ -51,6 +51,14 @@ export function forgetCanonicalGroup({ connectionId, profile, roomId }: Canonica
 
   const roomKey = canonicalGroupKey({ connectionId, profile }, roomId)
   clearCanonicalGroupDraft(roomKey)
+  if ('clearSurfaceDraft' in sdk) {
+    const surfaceKey = sdk.surfaceComposerKey(`group-room:${roomKey}`)
+    // A box still on screen saves what it shows as it closes: empty it too.
+    void sdk.host?.composer?.setDraft(surfaceKey, '')
+    sdk.clearSurfaceDraft(surfaceKey)
+    sdk.clearReplyTarget(surfaceKey)
+  }
+
   $disbandedGatewayRooms.set(new Set($disbandedGatewayRooms.get()).add(roomKey))
   $canonicalGroupBindings.set(Object.fromEntries(Object.entries($canonicalGroupBindings.get()).filter(([, binding]) =>
     binding.connectionId !== connectionId || binding.profile !== profile || binding.roomId !== roomId)))

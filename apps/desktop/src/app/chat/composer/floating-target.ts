@@ -47,9 +47,13 @@ const inNativeMediaControls = (el: Element | null) => Boolean(el?.closest('audio
  * — the clarify answer box, the transcript find bar, a dialog field — is their
  * own focus, exactly like the inline edit: moving the pointer must not hand the
  * caret back to the pane composer, and a refused redirect must leave that
- * element's focusin visible to React (#114245). */
+ * element's focusin visible to React. Composer editors are excluded, so
+ * hover-switching between panes keeps behaving as before (#114245).
+ * `data-keeps-focus` marks what a surface focuses on purpose for the user to act on (a room's
+ * waiting approval). */
 const keepsOwnFocus = (el: Element | null) =>
   inNativeMediaControls(el) ||
+  Boolean(el?.closest('[data-keeps-focus]')) ||
   inInlineEdit(el) ||
   (isEditableTarget(el) && !el?.closest('[data-slot="composer-rich-input"]'))
 

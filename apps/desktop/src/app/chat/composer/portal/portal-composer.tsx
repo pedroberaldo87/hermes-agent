@@ -310,6 +310,7 @@ export function PortalComposer(props: PortalComposerProps) {
                   setTouched(true)
                   onDictate()
                 }}
+                opening={dictation.activity.opening}
                 status={dictation.status}
               />
               <PortalVoiceOptionsMenu

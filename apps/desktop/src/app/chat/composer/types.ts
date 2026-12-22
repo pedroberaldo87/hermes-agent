@@ -49,6 +49,13 @@ export interface ChatBarState {
 
 export interface ChatBarProps {
   busy: boolean
+  /** No model or reasoning control: the surface is not one conversation (a group room). */
+  hideModelPill?: boolean
+  /** The empty editor's text when it is ready, instead of the chat's own rotating hints. */
+  restingPlaceholder?: string
+  /** A message sends at once even while `busy` (a group room takes one any time); `busy` then only
+   *  offers Stop. */
+  sendsWhileBusy?: boolean
   disabled: boolean
   /** This chat's own machine: whether Send is held, its name, and the inline
    *  unreachable notice above the composer (app/chat/connection-status). */
@@ -102,6 +109,8 @@ export interface VoiceActivityState {
   elapsedSeconds: number
   /** Read by the meter component only; see useMicRecorder. */
   levelStore: ReadableAtom<number>
+  /** The switch was pressed and the mic is still opening: nothing is being recorded yet. */
+  opening?: boolean
   /** Live STT text so far (stt.streaming); '' when none. */
   partial?: string
   status: VoiceStatus

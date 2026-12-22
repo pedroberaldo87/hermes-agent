@@ -42,6 +42,7 @@ import { CanonicalGroupWorkspace } from './canonical-group-workspace'
 import { renderGatewayRooms } from './gateway-group-rooms-test-harness'
 import { $groupChatWorkspace } from './group-chat'
 import { GroupChatWorkspace } from './group-chat-view'
+import { filesTransfer, roomBar, roomBox, roomPending, roomSend, roomType } from './room-composer-test-utils'
 const originalDesktop = window.hermesDesktop
 beforeEach(() => {
   Object.defineProperty(window, 'hermesDesktop', { configurable: true, writable: true, value: undefined })
@@ -56,6 +57,8 @@ afterEach(() => {
 })
 
 // What gateway/session_group_controls.py answers for groups.send.
+const roundStrip = () => document.querySelector('[data-room-cycle]')?.textContent
+
 const receipt = (params: { event_id?: string }) => ({
   event: {},
   client_event_id: params.event_id,
@@ -70,16 +73,16 @@ it('preserves the draft and full hover name when only the room display name chan
   )
   const binding = { connectionId: 'local', profile: 'team', roomId: 'rename', roomName: 'Room' }
   const view = render(<CanonicalGroupWorkspace binding={binding} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
   expect(screen.getByTitle(name).textContent).toBe(name)
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Keep this draft' } })
+  await roomType('Keep this draft')
   view.rerender(<CanonicalGroupWorkspace binding={{ ...binding, roomName: 'Renamed room' }} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Keep this draft')
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  expect(roomBox().value).toBe('Keep this draft')
 
   view.rerender(<CanonicalGroupWorkspace binding={{ ...binding, roomId: 'another-room' }} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('')
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  expect(roomBox().value).toBe('')
 })
 
 it('restores a frozen send after remount and retires only its acknowledged exact retry', async () => {
@@ -106,8 +109,8 @@ it('restores a frozen send after remount and retires only its acknowledged exact
     return {}
   })
   const first = render(<CanonicalGroupWorkspace binding={binding} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Original'))
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(true)
+  await waitFor(() => expect(roomPending()).toContain('Original'))
+  expect(roomBox().value).toBe('')
   expect(request.mock.calls.some(c => c[1] === 'groups.send')).toBe(false)
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   await screen.findByText('lost ACK')
@@ -136,20 +139,17 @@ it('restores a frozen send after remount and retires only its acknowledged exact
 })
 
 it('blocks Send until journal restore and durable preparation complete', async () => {
-  let releaseRead!: (value: string) => void
+  let releaseRead!: () => void
+  const readable = new Promise<void>(resolve => { releaseRead = resolve })
   let releaseWrite!: () => void
   const journal: Record<string, unknown> = {}
 
   const native = {
-    read: vi
-      .fn()
-      .mockImplementationOnce(
-        () =>
-          new Promise<string>(resolve => {
-            releaseRead = resolve
-          })
-      )
-      .mockImplementation(async () => JSON.stringify(journal)),
+    read: vi.fn(async () => {
+      await readable
+
+      return JSON.stringify(journal)
+    }),
     compareAndSet: vi.fn(async (key: string, _expected: string | null, value: string | null) => {
       await new Promise<void>(resolve => {
         releaseWrite = resolve
@@ -175,12 +175,13 @@ it('blocks Send until journal restore and durable preparation complete', async (
   )
   render(<CanonicalGroupWorkspace binding={{ connectionId: 'remote', profile: 'team', roomId: 'new' }} />)
   await screen.findByText('Room')
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'New text' } })
-  expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true)
-  releaseRead('{}')
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'New text' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(roomBox().value).toBe(''))
+  await roomType('New text')
+  await roomSend()
+  expect(native.compareAndSet).not.toHaveBeenCalled()
+  expect(roomBox().value).toBe('New text')
+  await act(async () => releaseRead())
+  await roomSend()
   await waitFor(() => expect(native.compareAndSet).toHaveBeenCalled())
   expect(request.mock.calls.some(c => c[1] === 'groups.send')).toBe(false)
   releaseWrite()
@@ -191,7 +192,7 @@ it('blocks Send until journal restore and durable preparation complete', async (
   await waitFor(() => expect(request.mock.calls.some(c => c[1] === 'groups.send')).toBe(true))
   await waitFor(() => expect(native.compareAndSet).toHaveBeenCalledTimes(3))
   releaseWrite()
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(''))
+  await waitFor(() => expect(roomBox().value).toBe(''))
 })
 
 it('captures exact pending attempts through confirmation and never retargets or retries unknown work', async () => {
@@ -254,8 +255,8 @@ it('reads back retry on the same authority and sends only through the group driv
   render(<GroupChatWorkspace group={group} members={[]} origin="key" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
   await waitFor(() => expect(request.mock.calls.filter(c => c[1] === 'groups.state').length).toBeGreaterThan(1))
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Hello' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await roomType('Hello')
+  await roomSend()
   await waitFor(() => expect(request.mock.calls.some(c => c[1] === 'groups.send')).toBe(true))
   expect(screen.getByText('Owner reply')).toBeTruthy()
   expect(request.mock.calls.every(c => c[1].startsWith('groups.'))).toBe(true)
@@ -284,19 +285,19 @@ it('shows which bots are working, and still says the group is working on a gatew
         : {}
   )
   const view = render(<CanonicalGroupWorkspace binding={{ connectionId: 'local', profile: 'team', roomId: 'busy' }} />)
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Working: Ops'))
+  await waitFor(() => expect(roundStrip()).toBe('Working: Ops'))
   const phase = (name: string) => screen.getByText(name).closest('li')?.getAttribute('data-phase')
   expect([phase('Ops'), phase('QA')]).toEqual(['working', 'queued'])
 
   // The same mounted room clears both indicators on its next poll once the turn settles.
   driver = { working: false, member_activity: [] }
-  await waitFor(() => expect(screen.queryByRole('status')).toBeNull(), { timeout: 5_000 })
+  await waitFor(() => expect(roundStrip()).toBeUndefined(), { timeout: 5_000 })
   expect([phase('Ops'), phase('QA')]).toEqual(['idle', 'idle'])
 
   view.unmount()
   driver = { working: true }
   render(<CanonicalGroupWorkspace binding={{ connectionId: 'local', profile: 'team', roomId: 'older' }} />)
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('The group is working…'))
+  await waitFor(() => expect(roundStrip()).toBe('The group is working…'))
 })
 
 const roomReads =
@@ -324,9 +325,9 @@ it('describes only a send restored from the journal as restored, never an ordina
     <CanonicalGroupWorkspace binding={{ connectionId: 'remote', profile: 'team', roomId: 'ordinary' }} />
   )
 
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Hello' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  await roomType('Hello')
+  await roomSend()
   await waitFor(() => expect(request.mock.calls.some(c => c[1] === 'groups.send')).toBe(true))
   expect(screen.queryByText(/unconfirmed send was restored/)).toBeNull()
   await act(async () => ack())
@@ -350,9 +351,9 @@ it('drops the restored notice once the gateway proves the restored send posted n
   const retry = screen.getByRole('button', { name: 'Retry' }) as HTMLButtonElement
   await waitFor(() => expect(retry.disabled).toBe(false))
   fireEvent.click(retry)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
   expect(screen.queryByText(/unconfirmed send was restored/)).toBeNull()
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Left over')
+  expect(roomBox().value).toBe('Left over')
 })
 
 it("renames the room and disbands it only through ConfirmDialog, which stays open with a failed disband's error", async () => {
@@ -453,12 +454,13 @@ it('@-completes room members with the exact handle the gateway resolves', async 
   )
   render(<CanonicalGroupWorkspace binding={{ connectionId: 'local', profile: 'team', roomId: 'mentions' }} />)
   await screen.findByText('Ops Bot')
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: '@' } })
-  expect(screen.getByText('@everyone')).toBeTruthy()
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: '@op' } })
-  fireEvent.mouseDown(screen.getByText('@ops-2'))
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('@ops-2 ')
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  await roomType('@')
+  await screen.findByText('@everyone')
+  await roomType('@op')
+  await waitFor(() => expect(screen.queryByText('@everyone')).toBeNull())
+  fireEvent.click(await screen.findByText('@ops-2'))
+  await waitFor(() => expect(roomBox().value).toBe('@ops-2 '))
 })
 
 it('uploads pasted and dropped files through the room upload and previews committed images inline', async () => {
@@ -499,19 +501,17 @@ it('uploads pasted and dropped files through the room upload and previews commit
   expect(request.mock.calls.filter(c => c[1] === 'groups.attachment.download').map(c => c[2].attachment_id)).toEqual([
     'img'
   ])
-  const box = screen.getByRole('textbox')
-  await waitFor(() => expect((box as HTMLTextAreaElement).disabled).toBe(false))
-  fireEvent.paste(box, { clipboardData: { files: [], types: ['text/plain'] } })
-  fireEvent.paste(box, {
-    clipboardData: { files: [new File(['a'], 'a.png', { type: 'image/png' })], types: ['Files'] }
-  })
+  const box = roomBox()
+  await waitFor(() => expect(box.disabled).toBe(false))
+  fireEvent.paste(box.editor, { clipboardData: { ...filesTransfer(), types: ['text/plain'] } })
+  fireEvent.paste(box.editor, { clipboardData: filesTransfer(new File(['a'], 'a.png', { type: 'image/png' })) })
   await screen.findByText('a.png')
-  fireEvent.drop(box, { dataTransfer: { files: [new File(['b'], 'b.txt', { type: 'text/plain' })], types: ['Files'] } })
+  fireEvent.drop(box.editor, { dataTransfer: filesTransfer(new File(['b'], 'b.txt', { type: 'text/plain' })) })
   await screen.findByText('b.txt')
-  expect(request.mock.calls.filter(c => c[1] === 'groups.attachment.upload').map(c => [c[2].name, c[2].kind])).toEqual([
+  await waitFor(() => expect(request.mock.calls.filter(c => c[1] === 'groups.attachment.upload').map(c => [c[2].name, c[2].kind])).toEqual([
     ['a.png', 'image'],
     ['b.txt', 'file']
-  ])
+  ]))
 })
 
 it('re-gates previews on the observer after the room is hidden and shown, instead of refetching them all at once', async () => {
@@ -786,19 +786,17 @@ it('uploads a file pasted while another upload runs once that one finishes, inst
   )
   const uploads = () => request.mock.calls.filter(c => c[1] === 'groups.attachment.upload').map(c => c[2].name)
   render(<CanonicalGroupWorkspace binding={{ connectionId: 'local', profile: 'team', roomId: 'queue' }} />)
-  const box = screen.getByRole('textbox')
-  await waitFor(() => expect((box as HTMLTextAreaElement).disabled).toBe(false))
-  fireEvent.paste(box, {
-    clipboardData: { files: [new File(['a'], 'first.png', { type: 'image/png' })], types: ['Files'] }
-  })
+  const box = roomBox()
+  await waitFor(() => expect(box.disabled).toBe(false))
+  fireEvent.paste(box.editor, { clipboardData: filesTransfer(new File(['a'], 'first.png', { type: 'image/png' })) })
   await waitFor(() => expect(uploads()).toEqual(['first.png']))
-  fireEvent.paste(box, {
-    clipboardData: { files: [new File(['b'], 'second.txt', { type: 'text/plain' })], types: ['Files'] }
-  })
-  await act(async () => release())
+  fireEvent.paste(box.editor, { clipboardData: filesTransfer(new File(['b'], 'second.txt', { type: 'text/plain' })) })
+  // Its chip shows at once; its upload waits its turn.
   await screen.findByText('second.txt')
   expect(screen.getByText('first.png')).toBeTruthy()
-  expect(uploads()).toEqual(['first.png', 'second.txt'])
+  expect(uploads()).toEqual(['first.png'])
+  await act(async () => release())
+  await waitFor(() => expect(uploads()).toEqual(['first.png', 'second.txt']))
 })
 
 it.each([
@@ -838,12 +836,12 @@ it.each([
   await screen.findByText('notes.txt')
   // Until the gateway says what it offers, no optional control is shown.
   expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Attach files' })).toBeNull()
+  expect(document.querySelector('input[type=file]')).toBeNull()
 
   answer(capabilities)
   await screen.findByRole('button', { name: 'Retry' })
   expect(Boolean(screen.queryByRole('button', { name: 'Discard' }))).toBe(discard)
-  expect(Boolean(screen.queryByRole('button', { name: 'Attach files' }))).toBe(attachments)
+  expect(Boolean(document.querySelector('input[type=file]'))).toBe(attachments)
   expect((screen.getByRole('button', { name: 'Download' }) as HTMLButtonElement).disabled).toBe(!attachments)
   // Both surfaces list groups.rename and groups.disband.
   expect(screen.getByRole('button', { name: 'Rename' })).toBeTruthy()
@@ -904,14 +902,12 @@ it('hides unadvertised header actions while working and ignores pasted files', a
   )
   render(<CanonicalGroupWorkspace binding={{ connectionId: 'remote', profile: 'team', roomId: 'bare' }} />)
   await waitFor(() => expect(request.mock.calls.some(c => c[1] === 'groups.capabilities')).toBe(true))
-  const box = screen.getByRole('textbox')
-  await waitFor(() => expect((box as HTMLTextAreaElement).disabled).toBe(false))
+  const box = roomBox()
+  await waitFor(() => expect(box.disabled).toBe(false))
   expect(screen.queryByRole('button', { name: 'Stop the group' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull()
   expect(screen.queryByRole('button', { name: /disband/i })).toBeNull()
-  fireEvent.paste(box, {
-    clipboardData: { files: [new File(['a'], 'a.png', { type: 'image/png' })], types: ['Files'] }
-  })
+  fireEvent.paste(box.editor, { clipboardData: filesTransfer(new File(['a'], 'a.png', { type: 'image/png' })) })
   expect(request.mock.calls.some(c => c[1] === 'groups.attachment.upload')).toBe(false)
 })
 
@@ -992,7 +988,7 @@ it('says what the room waits on beside the live work, never instead of it', asyn
 
   const approvalLink = await screen.findByRole('button', { name: '1 waiting for approval' })
   expect(approvalLink.parentElement?.textContent).toBe('Blocked · 1 waiting for approval · Needs attention: 1')
-  expect(screen.getByRole('status').textContent).toBe('Working: Ops')
+  expect(roundStrip()).toBe('Working: Ops')
 
   view.unmount()
   // A gateway whose driver is down sends no driver status.
@@ -1045,9 +1041,9 @@ it.each(['none', 'send', 'retry'] as const)('scopes a failed Stop intent across 
   await screen.findByText('Stop timed out')
 
   if (next === 'send') {
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'New work' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(''))
+    await roomType('New work')
+    await roomSend()
+    await waitFor(() => expect(roomBox().value).toBe(''))
   } else if (next === 'retry') {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(request.mock.calls.some(call => call[1] === 'groups.retry')).toBe(true))
@@ -1093,15 +1089,15 @@ it('keeps one cancellation intent until Stop is confirmed, and fences again behi
     return params
   })
   render(<CanonicalGroupWorkspace binding={{ connectionId: 'local', profile: 'team', roomId: 'busy-send' }} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
   const stop = screen.getByRole('button', { name: 'Stop the group' }) as HTMLButtonElement
   fireEvent.click(stop)
   await screen.findByText('request timed out: groups.stop')
   fireEvent.click(stop)
   await screen.findByText(CANONICAL_GROUP_LOCALES.en.stopped)
 
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Long task' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await roomType('Long task')
+  await roomSend()
   await waitFor(() => expect(request.mock.calls.some(call => call[1] === 'groups.send')).toBe(true))
   expect(screen.queryByText(CANONICAL_GROUP_LOCALES.en.stopped)).toBeNull()
   expect(stop.disabled).toBe(false)
@@ -1191,17 +1187,17 @@ it('holds the next Send until a Stop still fencing behind the last one has finis
     return params
   })
   render(<CanonicalGroupWorkspace binding={{ connectionId: 'local', profile: 'team', roomId: 'stop-then-send' }} />)
-  const box = screen.getByRole('textbox') as HTMLTextAreaElement
+  const box = roomBox()
   await waitFor(() => expect(box.disabled).toBe(false))
-  fireEvent.change(box, { target: { value: 'A' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await roomType('A')
+  await roomSend()
   await waitFor(() => expect(request.mock.calls.some(call => call[1] === 'groups.send')).toBe(true))
   fireEvent.click(screen.getByRole('button', { name: 'Stop the group' }))
   await waitFor(() => expect(stops).toBe(1))
   await act(async () => deliver(receipt(request.mock.calls.find(call => call[1] === 'groups.send')![2])))
   await waitFor(() => expect(box.value).toBe(''))
-  fireEvent.change(box, { target: { value: 'B' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await roomType('B')
+  await roomSend()
   await act(async () => {
     await new Promise(resolve => setTimeout(resolve, 50))
   })
@@ -1217,7 +1213,7 @@ it('holds the next Send until a Stop still fencing behind the last one has finis
   await screen.findByText(CANONICAL_GROUP_LOCALES.en.stopped)
   expect(order()).toEqual(['send:A', 'stop', 'stop'])
   expect(box.value).toBe('B')
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await roomSend()
   await waitFor(() => expect(request.mock.calls.filter(call => call[1] === 'groups.send')).toHaveLength(2))
 })
 
@@ -1240,16 +1236,16 @@ it('reopens a message the gateway proved unsent as an editable draft, not a rest
           : {}
   )
   const view = render(<CanonicalGroupWorkspace binding={binding} />)
-  let box = screen.getByRole('textbox') as HTMLTextAreaElement
+  let box = roomBox()
   await waitFor(() => expect(box.disabled).toBe(false))
-  fireEvent.change(box, { target: { value: 'Draft' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await roomType('Draft')
+  await roomSend()
   await waitFor(() => expect(box.disabled).toBe(false))
   await waitFor(async () => expect((await readCanonicalGroupSend(binding))?.attempts).toBe(0))
   view.unmount()
 
   render(<CanonicalGroupWorkspace binding={binding} />)
-  box = screen.getByRole('textbox') as HTMLTextAreaElement
+  box = roomBox()
   await waitFor(() => expect(box.value).toBe('Draft'))
   await waitFor(() => expect(box.disabled).toBe(false))
   expect(screen.queryByText(/unconfirmed send was restored/)).toBeNull()
@@ -1262,8 +1258,8 @@ it('reopens a message the gateway proved unsent as an editable draft, not a rest
         ? { events: [] }
         : receipt(params)
   )
-  fireEvent.change(box, { target: { value: 'Edited draft' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await roomType('Edited draft')
+  await roomSend()
   await waitFor(() => expect(box.value).toBe(''))
   const sends = request.mock.calls.filter(call => call[1] === 'groups.send').map(call => call[2])
   expect(sends.map(params => params.payload.text)).toEqual(['Draft', 'Edited draft'])
@@ -1338,7 +1334,7 @@ function nativeJournal(beforeMutation?: (call: number, entry: string | null) => 
 const sentIds = () =>
   request.mock.calls.filter(call => call[1] === 'groups.send').map(call => call[2].event_id as string)
 
-const editor = (scope: HTMLElement) => within(scope).getByRole('textbox') as HTMLTextAreaElement
+const editor = (scope: HTMLElement) => roomBox(scope)
 
 async function openRoom(binding: { connectionId: string; profile: string; roomId: string }) {
   const view = render(<CanonicalGroupWorkspace binding={binding} />)
@@ -1349,8 +1345,8 @@ async function openRoom(binding: { connectionId: string; profile: string; roomId
 
 async function typeAndSend(scope: HTMLElement, text: string) {
   await waitFor(() => expect(editor(scope).disabled).toBe(false))
-  fireEvent.change(editor(scope), { target: { value: text } })
-  fireEvent.click(within(scope).getByRole('button', { name: 'Send' }))
+  await roomType(text, scope)
+  await roomSend(scope)
 }
 
 // AM1: a valid receipt is delivered even when its journal cleanup fails, and that intent is never
@@ -1414,7 +1410,7 @@ it("keeps the identity while another window's request of the intent may have pos
   fireEvent.click(retry)
   await waitFor(() => expect(sentIds()).toHaveLength(3))
   await within(c).findByText(MAYBE)
-  expect(editor(c).disabled).toBe(true)
+  expect(roomPending(c)).toContain('Please do this once')
   expect(new Set(sentIds()).size).toBe(1)
   expect((await readCanonicalGroupSend(binding))?.params.event_id).toBe(sentIds()[0])
 })
@@ -1429,22 +1425,74 @@ it("hands a refused converged intent back for editing without losing either wind
   await typeAndSend(scope, 'My own words')
   await within(scope).findByText(REFUSED)
   await waitFor(() => expect(editor(scope).disabled).toBe(false))
-  expect(editor(scope).value).toBe('Too long for the gateway')
+  // Both messages are in the composer; the journal keeps the refused one until a Send replaces it.
+  expect(editor(scope).value).toBe('Too long for the gateway\n\nMy own words')
   expect((await readCanonicalGroupSend(binding))?.params.payload.text).toBe('Too long for the gateway')
 
-  fireEvent.change(editor(scope), { target: { value: 'Shorter' } })
-  fireEvent.click(within(scope).getByRole('button', { name: 'Send' }))
-  await waitFor(() => expect(editor(scope).value).toBe('My own words'))
+  await roomType('Shorter', scope)
+  await roomSend(scope)
+  await waitFor(() => expect(editor(scope).value).toBe(''))
+  await waitFor(() => expect(sentIds()).toHaveLength(2))
   const sends = request.mock.calls.filter(call => call[1] === 'groups.send').map(call => call[2])
   expect(sends.map(sent => sent.payload.text)).toEqual(['Too long for the gateway', 'Shorter'])
   expect(sends[0].event_id).toBe(other.params.event_id)
   expect(sends[1].event_id).not.toBe(other.params.event_id)
-  expect(await readCanonicalGroupSend(binding)).toBeUndefined()
+  await waitFor(async () => expect(await readCanonicalGroupSend(binding)).toBeUndefined())
+})
+
+it('sends what is said in a voice conversation to the lead, and what is typed as it is', async () => {
+  const binding = { connectionId: 'local', profile: 'team', roomId: 'spoken' }
+  room(params => receipt(params))
+  const serve = request.getMockImplementation()!
+  request.mockImplementation(async (...args: Parameters<typeof serve>) => args[1] === 'groups.state'
+    ? {
+        ...(await serve(...args)) as object,
+        context: { purpose: '', notes: '', routing: 'lead', lead_member_id: 'm-ada' },
+        room: { name: 'Room', members: [{ member_id: 'm-ada', handle: 'ada', profile: 'ada' }, { member_id: 'm-linus', handle: 'linus', profile: 'linus' }] }
+      }
+    : serve(...args))
+  render(<CanonicalGroupWorkspace binding={binding} />)
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  const sent = () => request.mock.calls.filter(call => call[1] === 'groups.send').map(call => call[2].payload.text)
+
+  await act(async () => { await roomBar.submit!('what is left?', { voiceTurn: true }) })
+  await act(async () => { await roomBar.submit!('what is left?') })
+  expect(sent()).toEqual(['@ada what is left?', 'what is left?'])
+})
+
+it('keeps a slash command out of the room, which cannot run one, and gives the words back; a path still sends', async () => {
+  const binding = { connectionId: 'local', profile: 'team', roomId: 'slash' }
+  room(params => receipt(params))
+  render(<CanonicalGroupWorkspace binding={binding} />)
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  const sends = () => request.mock.calls.filter(call => call[1] === 'groups.send')
+
+  await roomType('/status')
+  await roomSend()
+  await waitFor(() => expect(roomBox().value).toBe('/status'))
+  expect(sends()).toHaveLength(0)
+
+  await roomType('/etc/hosts is wrong')
+  await roomSend()
+  await waitFor(() => expect(sends()).toHaveLength(1))
+})
+
+it('leaves the words of a send in flight to the room’s journal alone, so a closed window restores them once', async () => {
+  const binding = { connectionId: 'local', profile: 'team', roomId: 'closed-mid-send' }
+  room(() => new Promise(() => {}))
+  render(<CanonicalGroupWorkspace binding={binding} />)
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  await roomType('Only once')
+  await roomSend()
+  await waitFor(() => expect(request.mock.calls.some(call => call[1] === 'groups.send')).toBe(true))
+
+  expect((await readCanonicalGroupSend(binding))?.params.payload.text).toBe('Only once')
+  expect(Object.keys(localStorage).filter(key => key.startsWith('hermes:composer-outbox'))).toEqual([])
 })
 
 // AM3: another window retrying the refused intent before this window's edit is saved keeps both
-// this window's held words and its edit.
-it("keeps this window's held words when another window retries the refused intent it is editing", async () => {
+// this window's edit, unsent.
+it("keeps this window's words when another window retries the refused intent it is editing", async () => {
   const binding = { connectionId: 'local', profile: 'team', roomId: 'converged-retry' }
   room((params, attempt) => (attempt === 1 ? Promise.reject(refusal('invalid_params', false)) : receipt(params)))
   const scope = await openRoom(binding)
@@ -1456,12 +1504,12 @@ it("keeps this window's held words when another window retries the refused inten
   // The other window sends its intent again before this window saves an edit.
   expect(await attemptCanonicalGroupSend(binding, other.params.event_id)).toBe(1)
 
-  fireEvent.change(editor(scope), { target: { value: 'Shorter' } })
-  fireEvent.click(within(scope).getByRole('button', { name: 'Send' }))
+  await roomType('Shorter', scope)
+  await roomSend(scope)
   await waitFor(() => expect(sentIds()).toHaveLength(2))
   await waitFor(() => expect(editor(scope).disabled).toBe(false))
   expect(new Set(sentIds())).toEqual(new Set([other.params.event_id]))
-  expect(editor(scope).value).toBe('My own words\n\nShorter')
+  await waitFor(() => expect(editor(scope).value).toBe('Shorter'))
 })
 
 // AM3: also when its room closed before the refusal arrived.
@@ -1489,7 +1537,7 @@ it('keeps a first Send refused after its room closed for the next open, as an ed
   expect(within(scope).queryByRole('button', { name: 'Retry' })).toBeNull()
   expect(within(scope).queryByText(/unconfirmed send was restored/)).toBeNull()
   // Sending the draft replaces the handed-back intent rather than resending it.
-  fireEvent.click(within(scope).getByRole('button', { name: 'Send' }))
+  await roomSend(scope)
   await within(scope).findByText(REFUSED)
   expect(new Set(sentIds()).size).toBe(2)
   expect((await readCanonicalGroupSend(binding))?.attempts).toBe(0)
@@ -1531,8 +1579,8 @@ it.each([
   const scope = await openRoom(binding)
   await typeAndSend(scope, 'Second')
   await within(scope).findByText(MAYBE)
-  expect(editor(scope).disabled).toBe(true)
-  expect(editor(scope).value).toBe('Second')
+  expect(roomPending(scope)).toContain('Second')
+  expect(editor(scope).value).toBe('')
   const retry = within(scope).getByRole('button', { name: 'Retry' }) as HTMLButtonElement
   await waitFor(() => expect(retry.disabled).toBe(false))
   fireEvent.click(retry)
@@ -1553,7 +1601,7 @@ it.each([
   const scope = await openRoom(binding)
   await typeAndSend(scope, 'Needs a real receipt')
   await within(scope).findByText(MAYBE)
-  expect(editor(scope).value).toBe('Needs a real receipt')
+  expect(roomPending(scope)).toContain('Needs a real receipt')
   expect((await readCanonicalGroupSend(binding))?.params.payload.text).toBe('Needs a real receipt')
 })
 
@@ -1595,7 +1643,7 @@ it('does not dispatch a Send still preparing when Stop is pressed, and keeps its
   expect(editor(scope).value).toBe('Long task')
   expect((await readCanonicalGroupSend(binding))?.params.payload.text).toBe('Long task')
 
-  fireEvent.click(within(scope).getByRole('button', { name: 'Send' }))
+  await roomSend(scope)
   await waitFor(() => expect(sentIds()).toHaveLength(1))
   await waitFor(() => expect(editor(scope).value).toBe(''))
 })
@@ -1641,12 +1689,12 @@ it('does not resend words handed back for editing once another window finished w
   await within(scope).findByText(REFUSED)
   localStorage.clear() // another window sent the intent again and retired it on its receipt
   await waitFor(() => expect(editor(scope).disabled).toBe(false))
-  fireEvent.click(within(scope).getByRole('button', { name: 'Send' }))
+  await roomSend(scope)
   await within(scope).findByText(FINISHED_ELSEWHERE)
   expect(sentIds()).toHaveLength(1)
   expect(editor(scope).value).toBe('Handed back')
   await waitFor(() => expect(editor(scope).disabled).toBe(false))
-  fireEvent.click(within(scope).getByRole('button', { name: 'Send' }))
+  await roomSend(scope)
   await waitFor(() => expect(sentIds()).toHaveLength(2))
   expect(new Set(sentIds()).size).toBe(2)
 })
@@ -1656,15 +1704,22 @@ it('offers a read-only retry when the Send journal cannot be read, then restores
   const entry = await prepareCanonicalGroupSend(binding, { text: 'Saved before the failure', attachments: [] })
   const saved = localStorage.getItem('hermes.desktop.canonicalGroupSends.v1')!
   const compareAndSet = vi.fn()
-  const read = vi.fn().mockRejectedValueOnce(new Error('EACCES: journal unreadable')).mockResolvedValue(saved)
+  let readable = false
+
+  const read = vi.fn(async () => {
+    if (!readable) {throw new Error('EACCES: journal unreadable')}
+
+    return saved
+  })
+
   window.hermesDesktop = { preparedSubmissions: { read, compareAndSet } } as unknown as typeof window.hermesDesktop
   room(params => receipt(params))
   render(<CanonicalGroupWorkspace binding={binding} />)
   await screen.findByText(/Saved messages couldn’t be loaded/)
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(true)
+  readable = true
   fireEvent.click(screen.getByRole('button', { name: 'Try loading again' }))
   await waitFor(() =>
-    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(entry.params.payload.text)
+    expect(roomPending()).toContain(entry.params.payload.text)
   )
   expect(screen.queryByText(/Saved messages couldn’t be loaded/)).toBeNull()
   expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()

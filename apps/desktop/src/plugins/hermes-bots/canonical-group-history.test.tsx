@@ -30,6 +30,7 @@ vi.mock('./canonical-group-labels', async () => {
 
 import { CANONICAL_GROUP_CAPABILITIES } from './canonical-group-contract-test-utils'
 import { CanonicalGroupWorkspace } from './canonical-group-workspace'
+import { roomBox, roomSend, roomType } from './room-composer-test-utils'
 
 const binding = { connectionId: 'original-owner', profile: 'reviewer', roomId: 'room-one' }
 const manifest = { attachment_id: 'att_00000000000000000000000000000001', kind: 'file', name: 'notes.txt', mime: 'text/plain', size: 1 }
@@ -59,17 +60,17 @@ it('keeps a committed file downloadable in history after Send clears the compose
     throw new Error(`Unexpected method ${method}`)
   })
   const view = render(<CanonicalGroupWorkspace binding={binding} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
+  await waitFor(() => expect((roomBox()).disabled).toBe(false))
   fireEvent.change(view.container.querySelector('input[type=file]')!, { target: { files: [new File(['A'], manifest.name, { type: manifest.mime })] } })
   await waitFor(() => expect(screen.getByText(manifest.name)).toBeTruthy())
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Review these notes' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(''))
+  await roomType('Review these notes')
+  await roomSend()
+  await waitFor(() => expect((roomBox()).value).toBe(''))
   const history = within(screen.getByRole('log'))
   await waitFor(() => expect(history.getByText(manifest.name)).toBeTruthy(), { timeout: 2000 })
   expect(history.queryByRole('button', { name: 'Attach files' })).toBeNull()
   expect(history.queryByRole('button', { name: 'Remove attachment' })).toBeNull()
-  expect(view.container.querySelector('form')?.textContent).not.toContain(manifest.name)
+  expect(view.container.querySelector('[data-slot="composer-root"] [data-slot="composer-attachments"]')).toBeNull()
   fireEvent.click(history.getByRole('button', { name: 'Download' }))
   await waitFor(() => expect(observed.downloads).toHaveLength(1))
   await expectDownloaded(observed, new Uint8Array([65]), manifest.name, manifest.mime)

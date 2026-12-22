@@ -20,7 +20,6 @@
 
 import { useStore } from '@nanostores/react'
 import { atom } from 'nanostores'
-import { useCallback } from 'react'
 
 import { usePortalPresentation } from '@/store/shell-presentation'
 
@@ -187,6 +186,26 @@ export function createPluginI18n(pluginId: string, track: (dispose: () => void) 
   }
 }
 
+// One translator per plugin, locale and shell until a bundle changes, so what callers derive from it
+// can be shared too: a list whose every row reads its labels must not resolve them once per row.
+let shared = { translators: new Map<string, PluginTranslate>(), version: -1 }
+
+function sharedTranslator(pluginId: string, locale: Locale, shell: ShellWording, version: number): PluginTranslate {
+  if (shared.version !== version) {
+    shared = { translators: new Map(), version }
+  }
+
+  const key = `${pluginId}\u0000${locale}\u0000${shell}`
+  let translate = shared.translators.get(key)
+
+  if (!translate) {
+    translate = (path, ...args) => translatePlugin(pluginId, locale, path, args, shell)
+    shared.translators.set(key, translate)
+  }
+
+  return translate
+}
+
 /** Reactive scoped translator for React UI. Re-renders on a locale switch, a
  *  shell flip or a late bundle registration. Pass your plugin id (your default
  *  export's `id`). */
@@ -199,9 +218,5 @@ export function usePluginI18n(pluginId: string): PluginTranslate {
   // identity: memoized consumers (React.memo, React Compiler output) cache
   // render slices on `t` itself, so a stable `t` over a mutated registry
   // serves stale strings after a late bundle registration.
-  return useCallback(
-    (key: string, ...args: unknown[]) => translatePlugin(pluginId, locale, key, args, shell),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pluginId, locale, shell, version]
-  )
+  return sharedTranslator(pluginId, locale, shell, version)
 }

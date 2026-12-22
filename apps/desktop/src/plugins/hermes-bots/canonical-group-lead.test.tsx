@@ -30,7 +30,7 @@ vi.mock('./canonical-group-labels', async () => {
   return { useCanonicalGroupLabels: () => ({ ...CANONICAL_GROUP_LOCALES.en, cancel: 'Cancel', save: 'Save' }) }
 })
 
-import { CanonicalGroupAssignmentRow, markRoomLead } from './canonical-group-lead'
+import { addressSpokenWords, CanonicalGroupAssignmentRow, markRoomLead } from './canonical-group-lead'
 import { CanonicalGroupRoomSettings } from './canonical-group-room-settings'
 
 const members = [
@@ -55,6 +55,26 @@ it('names who the lead gave the message to, by their room names', () => {
 it('says the lead kept a message it could not assign', () => {
   render(<CanonicalGroupAssignmentRow event={assignment({ lead_member_id: 'm-ada', member_ids: ['m-ada'], fallback: true })} members={members} />)
   expect(screen.getByTestId('room-assignment').textContent).toBe('Ada is taking this')
+})
+
+it.each([
+  ['no mention: the lead', 'what is left?', 'lead', '@ada what is left?'],
+  ['a member mentioned: that member', 'ask @Linus what is left', 'lead', 'ask @Linus what is left'],
+  ['everyone mentioned: everyone', '@all what is left?', 'lead', '@all what is left?'],
+  ['an @ that names nobody here: the lead', 'mail bob@example about it', 'lead', '@ada mail bob@example about it'],
+  ['a member called by name: that member', 'Línus, what is left?', 'lead', '@linus Línus, what is left?'],
+  ['a member called in a room without a lead: that member', 'Grace: what is left?', 'everyone', '@grace Grace: what is left?'],
+  ['a member only spoken about: the lead', 'Linus is late, what is left?', 'lead', '@ada Linus is late, what is left?'],
+  ['a room without a lead: its own rule', 'what is left?', 'everyone', 'what is left?']
+])('addresses spoken words, %s', (_name, words, routing, sent) => {
+  expect(addressSpokenWords(words, members, { purpose: '', notes: '', routing, lead_member_id: 'm-ada' } as never)).toBe(sent)
+})
+
+it('hears a handle said as words, and lets a name two members share call neither', () => {
+  const context = { purpose: '', notes: '', routing: 'lead', lead_member_id: 'm-ada' } as never
+  const twins = [...members, { member_id: 'm-x', handle: 'scout-seven', profile: 'x' }, { member_id: 'm-l2', handle: 'linus-2', display_name: 'Linus', profile: 'l2' }]
+  expect(addressSpokenWords('Scout Seven, anything new?', twins, context)).toBe('@scout-seven Scout Seven, anything new?')
+  expect(addressSpokenWords('Linus, anything new?', twins, context)).toBe('@ada Linus, anything new?')
 })
 
 it('flags only the lead of a lead-routed room for the member chips', () => {

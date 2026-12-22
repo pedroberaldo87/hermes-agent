@@ -45,6 +45,7 @@ import { pathifyRefs } from '../path-refs'
 import { queueableReplyPause } from '../paused-reply'
 import { composerPlainText } from '../rich-editor'
 import { useComposerScope, useComposerSurfaceId } from '../scope'
+import { turnHoldsSend } from '../surface-behavior'
 import { isRestartRequest, restartFromChat } from '../typed-restart'
 import type { ChatBarProps } from '../types'
 
@@ -85,6 +86,7 @@ interface UseComposerSubmitArgs {
   blockPendingPaste?: () => boolean
   hasPendingFiles?: () => boolean
   busy: boolean
+  sendsWhileBusy?: boolean
   busyInputMode?: BusyInputMode | null
   compacting?: boolean
   clearDraft: () => void
@@ -158,6 +160,7 @@ export function useComposerSubmit({
   blockPendingPaste,
   hasPendingFiles,
   busy,
+  sendsWhileBusy = false,
   busyInputMode = 'interrupt',
   compacting = false,
   clearDraft,
@@ -295,7 +298,10 @@ export function useComposerSubmit({
       if (replyTargetFor(replyScope) || (occupied && newerDraft)) {
         // The user already started their next draft. Release the old send to the normal
         // draft recovery path, which offers it under its original id when the scope opens empty.
-        outgoing?.defer(submittedAttachments, replyTo)
+        const waiting =
+          outgoing ?? journalOutgoingSend(submittedDraftKey, draftRetry(submissionId, text, submittedAttachments))
+
+        waiting.defer(submittedAttachments, replyTo)
         outgoing = undefined
 
         return
@@ -335,6 +341,14 @@ export function useComposerSubmit({
           submission_id: submissionId,
           ...(attachments ? { attachments } : {}),
           composerScope: submittedScope,
+          ...(scope.ownDelivery
+            ? {
+                onWordsKept: () => {
+                  outgoing?.retire()
+                  outgoing = undefined
+                }
+              }
+            : {}),
           ...(!sessionId && surfaceId ? { composerScrollSurface: surfaceId } : {}),
           ...assignment,
           ...(isSlashCommandText(text)
@@ -379,8 +393,8 @@ export function useComposerSubmit({
   // A visible message follows the user's busy-input policy exactly as a typed
   // one does (interrupt / steer / queue); a hidden setup note is steered. If the
   // turn has already ended, or a steer is not possible, it queues and runs next.
-  const externalSubmitRef = useRef({ busy, busyInputMode, dispatchSubmit, onSteer, onSteerHidden })
-  externalSubmitRef.current = { busy, busyInputMode, dispatchSubmit, onSteer, onSteerHidden }
+  const externalSubmitRef = useRef({ busy: busy && !sendsWhileBusy, busyInputMode, dispatchSubmit, onSteer, onSteerHidden })
+  externalSubmitRef.current = { busy: busy && !sendsWhileBusy, busyInputMode, dispatchSubmit, onSteer, onSteerHidden }
 
   useLayoutEffect(
     () =>
@@ -840,7 +854,7 @@ export function useComposerSubmit({
 
     if (queueEdit) {
       exitQueuedEdit('save')
-    } else if (busy) {
+    } else if (turnHoldsSend(busy, sendsWhileBusy, payloadPresent)) {
       if (!submitWhileBusy(text, payloadPresent, blockingPrompt)) {
         return
       }

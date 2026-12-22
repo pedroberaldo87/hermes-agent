@@ -398,16 +398,6 @@ export function RoomAttachButton({ disabled, label, onClick }: { disabled?: bool
   </Tip>
 }
 
-/** `Replying to Ada: first line…` above the composer, dismissible. */
-export function RoomReplyChip({ cancelLabel, label, onCancel, quote }: { cancelLabel: string; label: string; onCancel: () => void; quote?: string }) {
-  return <div className="flex min-w-0 items-center gap-1.5 rounded-lg bg-(--chrome-action-hover) px-2 py-1 text-[0.6875rem]" data-room-reply="">
-    <Codicon className="shrink-0 text-(--ui-text-tertiary)" name="reply" size="0.75rem" />
-    <span className="shrink-0 font-medium text-foreground">{label}</span>
-    {quote && <span className="min-w-0 truncate text-(--ui-text-tertiary)">{quote}</span>}
-    <Button aria-label={cancelLabel} className="ml-auto" onClick={onCancel} size="icon-xs" type="button" variant="ghost"><Codicon name="close" /></Button>
-  </div>
-}
-
 /** Borderless input inside a `RoomComposer` surface (the surface owns the ring). */
 export const ROOM_COMPOSER_INPUT_CLASS =
   `${ROOM_TEXT_SCALE} !border-transparent !bg-transparent !shadow-none min-h-(--composer-input-min-height) px-1 py-1 text-[length:var(--conversation-text-font-size)] leading-(--dt-line-height) placeholder:text-(--ui-text-tertiary)`

@@ -346,6 +346,13 @@ export const isFreshDraftScope = (key: string | null | undefined): boolean =>
   (key === NEW_SESSION_DRAFT_KEY ||
     (key.startsWith(NEW_SESSION_DRAFT_KEY) && key.length > NEW_SESSION_DRAFT_KEY.length))
 
+// A composer on a surface that is not one session (a group room) files its draft under this prefix.
+export const SURFACE_DRAFT_PREFIX = 'surface:'
+
+/** Scopes that name no stored session, so no session lookup may judge them. */
+export const isSessionlessScope = (key: string | null | undefined): boolean =>
+  isFreshDraftScope(key) || Boolean(key?.startsWith(SURFACE_DRAFT_PREFIX))
+
 // A null/empty scope IS the current fresh-chat lifecycle — resolve it to that
 // lifecycle's own key so every stash/read/migrate consumer below addresses the
 // active fresh bucket instead of the shared legacy one.
@@ -645,7 +652,7 @@ export const clearSessionDraft = (scope: string | null | undefined) => stashSess
  * exist on the backend; a fresh new-chat draft is never a session reference (HADESK-214).
  */
 export function stashedDraftScopes(): string[] {
-  return [...draftsBySession.keys()].filter(key => !isFreshDraftScope(key))
+  return [...draftsBySession.keys()].filter(key => !isSessionlessScope(key))
 }
 
 /**

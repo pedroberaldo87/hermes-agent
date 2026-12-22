@@ -31,6 +31,7 @@ vi.mock('@hermes/plugin-sdk', async () => {
 import { forgetCanonicalGroup } from './canonical-group-registry'
 import { attemptCanonicalGroupSend, prepareCanonicalGroupSend, readCanonicalGroupSend, retireCanonicalGroupSend, withdrawCanonicalGroupSend } from './canonical-group-send'
 import { CanonicalGroupWorkspace } from './canonical-group-workspace'
+import { roomBox, roomPending, roomSend as pressSend, roomType } from './room-composer-test-utils'
 
 const originalDesktop = window.hermesDesktop
 beforeEach(() => {
@@ -84,24 +85,24 @@ it('preserves unsent draft text, attachments, and reply across switching to anot
   ])
 
   const view = render(<CanonicalGroupWorkspace binding={roomA} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
 
   fireEvent.click(await screen.findByRole('button', { name: 'Reply to Ada' }))
   fireEvent.change(view.container.querySelector('input[type=file]')!, {
     target: { files: [new File(['note'], 'notes.txt', { type: 'text/plain' })] }
   })
   await screen.findByText('notes.txt')
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: '@ada finish this later' } })
+  await roomType('@ada finish this later')
 
   // Switch away to another chat (unmounts Room A composer), then switch back.
   view.rerender(<CanonicalGroupWorkspace binding={roomB} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('')
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  expect(roomBox().value).toBe('')
   expect(screen.queryByText('notes.txt')).toBeNull()
 
   view.rerender(<CanonicalGroupWorkspace binding={roomA} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('@ada finish this later')
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  expect(roomBox().value).toBe('@ada finish this later')
   expect(screen.getByText('notes.txt')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Cancel reply' })).toBeTruthy()
 })
@@ -135,31 +136,31 @@ it('clears the saved draft after sending and after the room is forgotten', async
   }
 
   const view = render(<CanonicalGroupWorkspace binding={roomSend} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
 
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'In-flight send' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await roomType('In-flight send')
+  await pressSend()
   await waitFor(() => expect(request.mock.calls.some(c => c[1] === 'groups.send')).toBe(true))
 
   // Switch away before groups.send settles, then confirm delivery while unmounted.
   view.rerender(<CanonicalGroupWorkspace binding={roomDisband} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
   await act(async () => {
     resolveSend()
   })
   await waitFor(async () => expect(await readCanonicalGroupSend(roomSend)).toBeUndefined())
 
   // Also write a draft in roomDisband, then forget it as disbandCanonicalGroup does.
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Temporary room draft' } })
+  await roomType('Temporary room draft')
   forgetCanonicalGroup(roomDisband)
 
   view.rerender(<CanonicalGroupWorkspace binding={roomSend} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('')
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  expect(roomBox().value).toBe('')
 
   view.rerender(<CanonicalGroupWorkspace binding={roomDisband} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('')
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  expect(roomBox().value).toBe('')
 })
 
 it('keeps edits made to words a refused send handed back', async () => {
@@ -170,13 +171,13 @@ it('keeps edits made to words a refused send handed back', async () => {
   await withdrawCanonicalGroupSend(room, entry.params.event_id)
 
   const view = render(<CanonicalGroupWorkspace binding={room} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('refused words'))
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'refused words, reworded' } })
+  await waitFor(() => expect(roomBox().value).toBe('refused words'))
+  await roomType('refused words, reworded')
 
   view.rerender(<CanonicalGroupWorkspace binding={{ ...room, roomId: 'draft-handed-back-other' }} />)
   view.rerender(<CanonicalGroupWorkspace binding={room} />)
-  await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('refused words, reworded')
+  await waitFor(() => expect(roomBox().disabled).toBe(false))
+  expect(roomBox().value).toBe('refused words, reworded')
 })
 
 it('never offers a message again once another window finished sending it', async () => {
@@ -184,24 +185,26 @@ it('never offers a message again once another window finished sending it', async
   const other = { ...room, roomId: 'draft-settled-elsewhere-other' }
   mockRoom(room.roomId)
   const file = { attachment_id: 'att-9', kind: 'file', name: 'plan.txt', mime: 'text/plain' }
-  const ready = () => waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(false))
+  const ready = () => waitFor(() => expect(roomBox().disabled).toBe(false))
 
-  // Typed here first; then another window's unconfirmed Send takes the room's composer.
+  // Typed here first; then another window leaves an unconfirmed Send. Local divergence: its words show above
+  // the composer with their Retry, and the composer keeps what was typed here.
   const view = render(<CanonicalGroupWorkspace binding={room} />)
   await ready()
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'my own idea' } })
+  await roomType('my own idea')
   view.rerender(<CanonicalGroupWorkspace binding={other} />)
   const entry = await prepareCanonicalGroupSend(room, { text: 'sent already', attachments: [file] })
   await attemptCanonicalGroupSend(room, entry.params.event_id)
   view.rerender(<CanonicalGroupWorkspace binding={room} />)
-  await screen.findByDisplayValue('sent already')
-  expect(screen.getByText('plan.txt')).toBeTruthy()
+  await waitFor(() => expect(roomPending()).toContain('sent already'))
+  expect(roomBox().value).toBe('my own idea')
 
   // The other window's Retry is confirmed while this one shows another chat.
   view.rerender(<CanonicalGroupWorkspace binding={other} />)
   await retireCanonicalGroupSend(room, entry.params.event_id)
   view.rerender(<CanonicalGroupWorkspace binding={room} />)
   await ready()
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('my own idea')
+  expect(roomPending()).toBeNull()
+  expect(roomBox().value).toBe('my own idea')
   expect(screen.queryByText('plan.txt')).toBeNull()
 })

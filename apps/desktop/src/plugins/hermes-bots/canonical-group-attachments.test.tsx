@@ -20,7 +20,8 @@ vi.mock('./canonical-group-labels', () => ({
     removeAttachment: 'Remove', uploadFailed: 'Attachment failed' })
 }))
 
-import { CanonicalGroupAttachments } from './canonical-group-attachments'
+import { CanonicalGroupAttachments, uploadCanonicalGroupFile } from './canonical-group-attachments'
+import { useRoomFiles } from './canonical-group-composer'
 
 const binding = { connectionId: 'remote-owner', profile: 'reviewer', roomId: 'room' }
 const originalDesktop = window.hermesDesktop
@@ -43,14 +44,8 @@ it.each([32, 1_048_576])('uploads all %i bytes using the canonical owner method'
     return { ...uploaded, sha256: 'receipt-digest', state: 'uploaded', created_at: 123,
       idempotent: false, room_id: binding.roomId, authority: { gateway_id: 'owner', epoch: 1 } }
   })
-  const changed = vi.fn()
-  const submit = vi.fn(event => event.preventDefault())
-  const view = render(<form onSubmit={submit}><CanonicalGroupAttachments attachments={[]} binding={binding} disabled={false} onChange={changed} /></form>)
-  fireEvent.click(screen.getByRole('button', { name: 'Attach files' }))
-  fireEvent.change(view.container.querySelector('input')!, { target: { files: [file] } })
-  await waitFor(() => expect(changed).toHaveBeenCalledWith([uploaded]), { timeout: 2000 })
+  await expect(uploadCanonicalGroupFile(binding, file, 'Attachment failed')).resolves.toEqual(uploaded)
   expect(request).toHaveBeenCalledTimes(1)
-  expect(submit).not.toHaveBeenCalled()
 })
 
 it('downloads only the selected committed attachment from its captured owner', async () => {
@@ -67,18 +62,13 @@ it('downloads only the selected committed attachment from its captured owner', a
 
     return { ...attachment, data_base64: 'AAEC/w==' }
   })
-  const submit = vi.fn(event => event.preventDefault())
-  const changed = vi.fn()
-  render(<form onSubmit={submit}><CanonicalGroupAttachments attachments={[attachment]} binding={binding} disabled={false} onChange={changed} /></form>)
+  render(<CanonicalGroupAttachments attachments={[attachment]} binding={binding} disabled={false} />)
   fireEvent.click(screen.getByRole('button', { name: 'Download' }))
   await waitFor(() => expect(observed.downloads).toHaveLength(1))
   await expectDownloaded(observed, new Uint8Array([0, 1, 2, 255]), attachment.name, attachment.mime)
   expect(save).not.toHaveBeenCalled()
   expect(request).toHaveBeenCalledTimes(1)
-  await waitFor(() => expect((screen.getByRole('button', { name: 'Remove' }) as HTMLButtonElement).disabled).toBe(false))
-  fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
-  expect(changed).toHaveBeenCalledWith([])
-  expect(submit).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull()
 })
 
 it('lets the room attach several files from one picker without dropping the first', async () => {
@@ -97,17 +87,40 @@ it('lets the room attach several files from one picker without dropping the firs
     return { ...match }
   })
 
-  const changed = vi.fn()
-  const submit = vi.fn(event => event.preventDefault())
-  const view = render(<form onSubmit={submit}><CanonicalGroupAttachments attachments={[]} binding={binding} disabled={false} onChange={changed} /></form>)
+  let files!: ReturnType<typeof useRoomFiles>
+
+  function Picker() {
+    files = useRoomFiles(binding, true)
+
+    return <>{files.input}</>
+  }
+
+  const view = render(<Picker />)
   const input = view.container.querySelector<HTMLInputElement>('input[type="file"]')!
 
   expect(input.multiple).toBe(true)
 
   fireEvent.change(input, { target: { files: [first, second] } })
 
-  await waitFor(() => expect(changed).toHaveBeenLastCalledWith(uploaded), { timeout: 2000 })
+  const chips = files.scope.$attachments.get()
+  expect(chips.map(chip => [chip.label, chip.kind, chip.uploadState])).toEqual([['photo.png', 'image', 'uploading'], ['report.pdf', 'file', 'uploading']])
+  await expect(files.manifests(chips)).resolves.toEqual({ files: uploaded })
+  expect(files.scope.$attachments.get().every(chip => !chip.uploadState)).toBe(true)
   expect(request).toHaveBeenCalledTimes(2)
-  expect(changed).toHaveBeenCalledWith([uploaded[0]])
-  expect(submit).not.toHaveBeenCalled()
+})
+
+it('keeps a failed upload on its chip and refuses to send without the file', async () => {
+  request.mockRejectedValue(new Error('disk full'))
+  let files!: ReturnType<typeof useRoomFiles>
+
+  function Picker() {
+    files = useRoomFiles(binding, true)
+
+    return null
+  }
+
+  render(<Picker />)
+  expect(files.add([new File(['x'], 'notes.txt', { type: 'text/plain' })])).toBe(true)
+  await expect(files.manifests(files.scope.$attachments.get())).resolves.toEqual({ error: 'Attachment failed: disk full' })
+  expect(files.scope.$attachments.get()[0]).toMatchObject({ detail: 'disk full', uploadState: 'error' })
 })

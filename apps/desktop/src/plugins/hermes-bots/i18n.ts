@@ -30,7 +30,6 @@
  */
 
 import { type PluginLocaleBundles, type PluginTranslate, usePluginI18n } from '@hermes/plugin-sdk'
-import { useMemo } from 'react'
 
 import { CANONICAL_GROUP_LOCALES } from './canonical-group-locales'
 import { CROSS_GATEWAY_GROUP_LOCALES } from './cross-gateway-locales'
@@ -1783,11 +1782,20 @@ export const BOTS_LOCALES: PluginLocaleBundles = {
 
 export type BotsText = Bound<BotsMessages>
 
+// Shared by every component reading the same translator.
+const texts = new WeakMap<PluginTranslate, BotsText>()
+
 /** The Bot Mode strings for the active locale — one hook every component reads. */
 export function useBots(): BotsText {
   const t = usePluginI18n('hermes-bots')
+  let text = texts.get(t)
 
-  return useMemo(() => bind(t, en), [t])
+  if (!text) {
+    text = bind(t, en)
+    texts.set(t, text)
+  }
+
+  return text
 }
 
 /** Resolve a dotted path against the English bundle — the floor for a read

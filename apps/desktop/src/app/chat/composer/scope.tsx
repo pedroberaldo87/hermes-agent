@@ -6,6 +6,7 @@ import { type ComposerAttachmentScope, mainComposerScope } from '@/store/compose
 import { $activeSessionAwaitingInput } from '@/store/prompts'
 import { $messages } from '@/store/session'
 
+import type { ComposerAtCompletionSource } from './contrib'
 import type { ComposerTarget } from './focus'
 
 /**
@@ -22,6 +23,8 @@ import type { ComposerTarget } from './focus'
 export interface ComposerScope {
   /** This scope's "turn parked on user input" edge — gates Esc-to-stop. */
   $awaitingInput: ReadableAtom<boolean>
+  /** What `@` offers here instead of the app-wide sources and paths (a group room's members). */
+  atSource?: ComposerAtCompletionSource
   attachments: ComposerAttachmentScope
   /** This scope's transcript. Read it imperatively (input-history browse) to
    *  keep streaming out of the composer's renders; subscribe only off-render
@@ -41,6 +44,9 @@ export interface ComposerScope {
    *  runtime id`). Per-session presentation such as a pending reply keys on
    *  it, so switching chats cannot leak one chat's quote into another. */
   sessionKey?: null | string
+  /** This surface delivers by itself (a group room): it uploads every file to its own store, so no local
+   *  path is left in the text, and it journals its sends, so the composer's copy ends once it has one. */
+  ownDelivery?: boolean
   /** Focus-bus routing key (`'main'` | `'tile:<id>'`). */
   target: ComposerTarget
 }

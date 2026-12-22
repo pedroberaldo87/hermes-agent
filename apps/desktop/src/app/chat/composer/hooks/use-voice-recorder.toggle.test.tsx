@@ -106,6 +106,40 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('dictation on/off', () => {
+  it('answers the press itself: lit while the mic opens, transcribing before the recorder has flushed', async () => {
+    let opened!: () => void
+    let flushed!: (value: typeof take) => void
+    rig.handle.start.mockImplementation(() => new Promise<void>(resolve => (opened = resolve)))
+    rig.handle.stop.mockImplementation(() => new Promise(resolve => (flushed = resolve)))
+    const { onTranscript, view } = mount(async () => 'hello')
+
+    act(() => view.result.current.dictate())
+    expect(view.result.current.voiceActivityState.opening).toBe(true)
+    // Not recording yet: words said now are not captured, so nothing may claim they are.
+    expect(view.result.current.voiceStatus).toBe('idle')
+
+    rig.recording.value = true
+    await act(async () => opened())
+    expect(view.result.current.voiceStatus).toBe('recording')
+    expect(view.result.current.voiceActivityState.opening).toBe(false)
+
+    act(() => view.result.current.dictate())
+    expect(view.result.current.voiceStatus).toBe('transcribing')
+
+    rig.recording.value = false
+    await act(async () => flushed(take))
+    await waitFor(() => expect(view.result.current.voiceStatus).toBe('idle'))
+    expect(onTranscript).toHaveBeenCalledExactlyOnceWith('hello')
+  })
+
+  it('goes dark again when the mic does not open', async () => {
+    rig.handle.start.mockRejectedValue(new Error('denied'))
+    const { view } = mount(async () => '')
+    await act(async () => view.result.current.dictate())
+    expect(view.result.current.voiceActivityState.opening).toBe(false)
+    expect(view.result.current.voiceStatus).toBe('idle')
+  })
+
   it('on streams the words live; off leaves the final transcript in the draft and sends nothing', async () => {
     const { onTranscript, onTranscriptAndSend, view } = mount(vi.fn().mockResolvedValue('book a table for two'))
 

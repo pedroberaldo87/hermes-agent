@@ -27,7 +27,7 @@ function ReplyBarBody({
   reply: ReplyTarget
   sessionKey: string
 }) {
-  const author = reply.author === 'user' ? copy.replyTargetUser : copy.replyTargetAgent
+  const author = reply.authorName || (reply.author === 'user' ? copy.replyTargetUser : copy.replyTargetAgent)
 
   return (
     <div

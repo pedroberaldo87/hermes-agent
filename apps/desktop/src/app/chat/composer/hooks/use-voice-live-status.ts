@@ -20,12 +20,19 @@ export function useVoiceLiveOwner(): OwnerScope {
   return useMemo(() => ({ connectionId: connectionId ?? null, profile: profile ?? null }), [connectionId, profile])
 }
 
-/** The voice-live status of this composer's chat owner (a split's Bot chat reads the Bot's). */
+/** The voice-live status of this composer's chat owner (a split's Bot chat reads the Bot's). None on a
+ *  surface that delivers by itself (a group room): a live engine follows one session's turns, so voice is
+ *  the chained loop there and no live engine is offered, warmed or billed. */
 export function useVoiceLiveStatus(): null | VoiceLiveStatus {
   const owner = useVoiceLiveOwner()
   const ambient = useStore($voiceLiveStatus)
   const entries = useStore($voiceLiveOwnerStatuses)
   const key = voiceLiveOwnerKey(owner)
+  const { ownDelivery } = useComposerScope()
+
+  if (ownDelivery) {
+    return null
+  }
 
   return key ? (entries[key] ?? null) : ambient
 }

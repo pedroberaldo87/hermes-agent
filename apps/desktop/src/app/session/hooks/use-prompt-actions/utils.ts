@@ -864,6 +864,9 @@ export function visibleUserIndexAtOrdinal(messages: readonly ChatMessage[], targ
 }
 
 export interface SubmitTextOptions {
+  /** The surface's own journal holds these words now (a group room's): the composer drops its copy, so a
+   *  window closed mid-send does not bring them back twice. */
+  onWordsKept?: () => void
   /** A split pane stages and submits through its own session, never the foreground composer. */
   submitSlashPrompt?: (text: string, options?: SubmitTextOptions) => Promise<boolean>
   syncSlashAttachments?: SlashAttachmentSync

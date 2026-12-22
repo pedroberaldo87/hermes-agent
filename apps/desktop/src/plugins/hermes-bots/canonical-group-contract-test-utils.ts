@@ -263,9 +263,11 @@ export function captureGroupRequests(request: ProfileRequest) {
 export async function localGatewaySdkMock(sdk: typeof HermesSdk, request: ProfileRequest, translate: () => unknown,
   host: Record<string, unknown> = {}) {
   const { en } = await import('@/i18n/en')
+  const { roomComposerSdk } = await import('./room-composer-test-utils')
 
   return {
     ...sdk,
+    SurfaceChatBar: roomComposerSdk.SurfaceChatBar,
     gatewayActivationEpoch: () => 1,
     useGatewayActivationEpoch: () => 1,
     host: {

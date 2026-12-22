@@ -6,6 +6,8 @@ export interface ReplyTarget {
   /** The replied-to message's renderer id (fallback when no durable row is known). */
   messageId: string
   author: 'assistant' | 'user'
+  /** Who wrote it, where a chat has several agents (a group room). */
+  authorName?: string
   /** One clean line, captured when Reply was chosen (selection or message text). */
   excerpt: string
   /** Durable `messages.id`, the identity that survives reload/compaction. */

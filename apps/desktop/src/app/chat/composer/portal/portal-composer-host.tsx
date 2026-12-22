@@ -37,8 +37,8 @@ interface PortalComposerHostProps {
   dictate: () => void
   disabled: boolean
   editorRef: RefObject<HTMLDivElement | null>
-  guidedChat: boolean
   hasComposerPayload: boolean
+  hideModelPill: boolean
   input: ReactNode
   model: ChatBarState['model']
   onEndConversation: () => void
@@ -97,7 +97,7 @@ export function PortalComposerHost(props: PortalComposerHostProps) {
       disabled={props.disabled}
       editorRef={props.editorRef}
       hasComposerPayload={props.hasComposerPayload}
-      hideModelPill={props.guidedChat}
+      hideModelPill={props.hideModelPill}
       input={props.input}
       model={props.model}
       onDictate={props.dictate}

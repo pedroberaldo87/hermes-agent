@@ -18,6 +18,7 @@ export interface CanonicalGroupLabels extends CanonicalGroupMessages {
   renameLabel: string
   save: string
   manageMembers: string
+  everyoneMeta: string
   disband: string
   disbanding: string
   disbandDone: string
@@ -27,11 +28,25 @@ export interface CanonicalGroupLabels extends CanonicalGroupMessages {
   disbandTitle: string
 }
 
+type Translations = ReturnType<typeof useI18n>['t']
+
+// Resolved once per language, not once per component: every row of a room's history reads these.
+const resolved = new WeakMap<ReturnType<typeof useBots>, { labels: CanonicalGroupLabels; t: Translations }>()
+
 /** Hosted group copy stays plugin-owned; generic controls reuse the core catalog. */
 export function useCanonicalGroupLabels(): CanonicalGroupLabels {
   const { t } = useI18n()
-  const { canonical, group } = useBots()
+  const bots = useBots()
+  const known = resolved.get(bots)
 
+  if (known?.t === t) {return known.labels}
+  const labels = resolveLabels(t, bots)
+  resolved.set(bots, { labels, t })
+
+  return labels
+}
+
+function resolveLabels(t: Translations, { canonical, group }: ReturnType<typeof useBots>): CanonicalGroupLabels {
   return {
     ...canonical,
     back: t.common.back,
@@ -48,6 +63,7 @@ export function useCanonicalGroupLabels(): CanonicalGroupLabels {
     renameLabel: t.fileMenu.renameLabel,
     save: t.common.save,
     manageMembers: group.manageMembers,
+    everyoneMeta: group.everyoneMeta,
     disband: group.disbandAction,
     disbanding: group.disbanding,
     disbandDone: group.disbandDone,
