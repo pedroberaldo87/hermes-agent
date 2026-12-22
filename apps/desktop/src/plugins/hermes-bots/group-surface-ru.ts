@@ -123,6 +123,8 @@ export const GROUP_SURFACE_RU = {
     rename: "Переименовать…",
     moveUp: "Выше",
     moveDown: "Ниже",
+    pinToTop: "Закрепить сверху",
+    unpin: "Открепить",
     unassigned: "Без раздела",
     options: name => `Параметры раздела «${name}»`,
     headingTip: "Перетащите сюда ботов · двойной щелчок для переименования",

@@ -123,6 +123,8 @@ export const GROUP_SURFACE_FR = {
     rename: "Renommer…",
     moveUp: "Monter",
     moveDown: "Descendre",
+    pinToTop: "Épingler en haut",
+    unpin: "Désépingler",
     unassigned: "Sans section",
     options: name => `Options de la section ${name}`,
     headingTip: "Déposez des bots ici · double-cliquez pour renommer",

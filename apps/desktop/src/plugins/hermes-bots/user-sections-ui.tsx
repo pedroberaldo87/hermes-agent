@@ -166,8 +166,10 @@ interface UserSectionHeaderProps {
   name: string
   onDelete: () => void
   onMove: (delta: number) => void
+  onPin: () => void
   onRename: () => void
   onToggle: () => void
+  pinned: boolean
 }
 
 export function UserSectionHeader({
@@ -179,8 +181,10 @@ export function UserSectionHeader({
   name,
   onDelete,
   onMove,
+  onPin,
   onRename,
-  onToggle
+  onToggle,
+  pinned
 }: UserSectionHeaderProps) {
   const b = useBots()
 
@@ -207,7 +211,9 @@ export function UserSectionHeader({
       name={name}
       onDelete={onDelete}
       onMove={onMove}
+      onPin={onPin}
       onRename={onRename}
+      pinned={pinned}
     >
       {action => (
         <div className="group/section" data-section-id={id} data-slot="bots-section-heading">
@@ -251,10 +257,13 @@ interface UserSectionMenuProps {
   name: string
   onDelete: () => void
   onMove: (delta: number) => void
+  /** Flips the pin. */
+  onPin: () => void
   onRename: () => void
+  pinned: boolean
 }
 
-/** A named section's options (Rename, Move up, Move down, Delete) as a ⋯
+/** A named section's options (Pin, Move up, Move down, Rename, Delete) as a ⋯
  *  button the heading places and as a right-click menu on the whole heading.
  *  Any heading can host it: the classic roster's and the redesigned lists'. */
 export function UserSectionMenu({
@@ -265,22 +274,26 @@ export function UserSectionMenu({
   name,
   onDelete,
   onMove,
-  onRename
+  onPin,
+  onRename,
+  pinned
 }: UserSectionMenuProps) {
   const b = useBots()
   const { t } = useI18n()
 
   const items = [
-    { icon: 'edit', label: b.sections.rename, onSelect: onRename },
+    { icon: pinned ? 'pinned' : 'pin', label: pinned ? b.sections.unpin : b.sections.pinToTop, onSelect: onPin },
     { disabled: !canMoveUp, icon: 'arrow-up', label: b.sections.moveUp, onSelect: () => onMove(-1) },
-    { disabled: !canMoveDown, icon: 'arrow-down', label: b.sections.moveDown, onSelect: () => onMove(1) }
+    { disabled: !canMoveDown, icon: 'arrow-down', label: b.sections.moveDown, onSelect: () => onMove(1) },
+    { icon: 'edit', label: b.sections.rename, onSelect: onRename }
   ]
+
   const action = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           aria-label={b.sections.options(name)}
-          className="shrink-0 rounded-md p-0.5 text-(--ui-text-quaternary) opacity-0 transition hover:text-foreground group-has-[:focus-visible]/section:opacity-100 group-hover/section:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none),(pointer:coarse)]:opacity-100"
+          className="shrink-0 rounded-md p-0.5 text-(--ui-text-quaternary) opacity-0 transition hover:text-foreground group-focus-within/section:opacity-100 group-hover/section:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none),(pointer:coarse)]:opacity-100"
           type="button"
         >
           <Codicon name="ellipsis" />

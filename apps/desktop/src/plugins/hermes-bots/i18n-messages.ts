@@ -138,6 +138,8 @@ export type BotsMessages = {
     rename: string
     moveUp: string
     moveDown: string
+    pinToTop: string
+    unpin: string
     unassigned: string
     options: (name: string) => string
     headingTip: string

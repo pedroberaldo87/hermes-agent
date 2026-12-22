@@ -123,6 +123,8 @@ export const GROUP_SURFACE_AR = {
     rename: "تغيير الاسم…",
     moveUp: "نقل لأعلى",
     moveDown: "نقل لأسفل",
+    pinToTop: "تثبيت في الأعلى",
+    unpin: "إلغاء التثبيت",
     unassigned: "غير معيّن",
     options: name => `خيارات القسم «${name}»`,
     headingTip: "أفلت الروبوتات هنا · انقر مرتين لتغيير الاسم",

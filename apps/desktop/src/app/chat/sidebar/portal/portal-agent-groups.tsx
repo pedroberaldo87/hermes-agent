@@ -70,7 +70,7 @@ import { $groupChatInFront } from '@/store/workspace-focus'
 import { type NewSessionSplitHandler, startNewSessionDrag } from '../../new-session-drag'
 import { $pendingNewSessionTabs, newSessionTabKey } from '../../new-session-tab'
 import { tileOwnerRoute } from '../../session-tile-owner'
-import { AgentSectionMenu } from '../agent-section-menu'
+import { AgentSectionMenu, DraggableSection } from '../agent-section-menu'
 import { useAgentSections } from '../agent-sections'
 import { ProfileGroupHeaderSlot } from '../gateway-groups'
 import { useHiddenAgentCopy } from '../hidden-agent-copy'
@@ -1002,29 +1002,40 @@ export function PortalAgentGroups(props: PortalAgentGroupsProps) {
       const open = Boolean(query) || (props.expanded[id] ?? true)
       const runOf = agentRuns(machineKey, block.rows, `${machineKey}:${block.key}`, pinnedAgents)
 
+      const toggle = query ? undefined : () => props.onToggle(id, open)
+
       return (
-        <div
+        <DraggableSection
           aria-label={block.name || b.sections.unassigned}
           className="portal-agent-section"
           data-open={open}
+          id={block.id}
           key={block.key}
+          onToggle={toggle}
           role="group"
         >
-          <AgentSectionMenu agents={agents} id={block.id} name={block.name}>
-            {action => (
-              <PortalSectionHeader
-                action={action}
-                className="group/section"
-                count={block.rows.length}
-                label={block.name || b.sections.unassigned}
-                onToggle={query ? undefined : () => props.onToggle(id, open)}
-                open={open}
-              />
-            )}
-          </AgentSectionMenu>
-          {open &&
-            searchRanked(block.rows).map(agent => renderCard(agent, runOf(agent), deviceOpen))}
-        </div>
+          {handle => (
+            <>
+              <AgentSectionMenu agents={agents} id={block.id} name={block.name}>
+                {action => (
+                  <PortalSectionHeader
+                    {...handle}
+                    action={action}
+                    className="group/section"
+                    count={block.rows.length}
+                    label={block.name || b.sections.unassigned}
+                    onToggle={toggle}
+                    open={open}
+                  />
+                )}
+              </AgentSectionMenu>
+              {open &&
+                searchRanked(block.rows).map(agent =>
+                  renderCard(agent, runOf(agent), deviceOpen)
+                )}
+            </>
+          )}
+        </DraggableSection>
       )
     })
   }

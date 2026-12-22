@@ -14,6 +14,8 @@ import {
   moveBotSection,
   moveBotsToSection,
   moveGroupChatsToSection,
+  pinBotSection,
+  sectionMoveBounds,
   UNASSIGNED_SECTION_KEY
 } from './user-sections'
 import { removeBotSectionWithUndo, SectionDropZone, UserSectionHeader } from './user-sections-ui'
@@ -77,7 +79,8 @@ export function rosterSectionRenderers({
         .map(block => {
           const key = `${keyPrefix}${block.id ? `user-section:${block.id}` : UNASSIGNED_SECTION_KEY}`
           const collapsed = rosterSectionCollapsed(key)
-          const order = userSections.findIndex(section => section.id === block.id)
+          const pinned = Boolean(userSections.find(section => section.id === block.id)?.pinned)
+          const bounds = sectionMoveBounds(userSections, block.id)
 
           return (
             <SectionDropZone
@@ -106,16 +109,18 @@ export function rosterSectionRenderers({
               }}
             >
               <UserSectionHeader
-                canMoveDown={order >= 0 && order < userSections.length - 1}
-                canMoveUp={order > 0}
+                canMoveDown={bounds.canMoveDown}
+                canMoveUp={bounds.canMoveUp}
                 collapsed={collapsed}
                 count={block.rows.length}
                 id={block.id}
                 name={block.name}
                 onDelete={() => block.id && removeBotSectionWithUndo(block.id, roster, b)}
                 onMove={delta => block.id && moveBotSection(block.id, delta)}
+                onPin={() => block.id && pinBotSection(block.id, !pinned)}
                 onRename={() => block.id && setSectionDialog({ id: block.id, mode: 'rename', name: block.name })}
                 onToggle={() => toggleRosterSection(key)}
+                pinned={pinned}
               />
               {collapsed ? null : block.rows.length ? (
                 <div className="grid min-w-0 gap-0.5">

@@ -40,9 +40,11 @@ export const BOT_SECTIONS_KEY = 'bot-sections-v1'
 export interface BotSection {
   id: string
   name: string
+  /** Pinned to the top group. Like the order, it is this desktop's own. */
+  pinned?: boolean
 }
 
-/** `[{ id, name }]`, in display order. */
+/** `[{ id, name, pinned? }]`, in display order: pinned sections first. */
 export const $botSections = atom<BotSection[]>([])
 
 /** Sections whose delete is still clearing its members. A delete clears them
@@ -66,6 +68,15 @@ export function resetBotSectionDeletes(): void {
  *  "dragging" state outlives the gesture and reads as a broken pane. */
 export const $draggingBot = atom<null | string>(null)
 
+/** Id of the section whose heading is being dragged. Session-only: a drop
+ *  target reads it to tell, mid-drag, whether the drop would be allowed. */
+export const $draggingSection = atom<null | string>(null)
+
+/** Every list keeps the pinned group on top; each group keeps its own order. */
+function pinnedFirst(sections: BotSection[]): BotSection[] {
+  return [...sections.filter(s => s.pinned), ...sections.filter(s => !s.pinned)]
+}
+
 export function normalizeBotSections(value: unknown): BotSection[] {
   if (!Array.isArray(value)) {
     return []
@@ -83,13 +94,15 @@ export function normalizeBotSections(value: unknown): BotSection[] {
     }
 
     seen.add(id)
-    out.push({ id, name })
+    out.push((entry as BotSection).pinned === true ? { id, name, pinned: true } : { id, name })
   }
 
-  return out
+  return pinnedFirst(out)
 }
 
-function persistBotSections(next: BotSection[]): void {
+function persistBotSections(list: BotSection[]): void {
+  const next = pinnedFirst(list)
+
   $botSections.set(next)
 
   try {
@@ -259,12 +272,52 @@ export function deleteBotSection(id: string, roster: RosterRow[] = []): { member
   }
 }
 
+/** Whether two sections sit in the same group (both pinned or both not): a
+ *  move never crosses groups, so it never pins or unpins. */
+export function sameSectionGroup(sections: BotSection[], a: string, b: string): boolean {
+  const first = sections.find(s => s.id === a)
+  const second = sections.find(s => s.id === b)
+
+  return Boolean(first && second) && Boolean(first?.pinned) === Boolean(second?.pinned)
+}
+
+/** Which way `id` can move inside its own group. */
+export function sectionMoveBounds(sections: BotSection[], id: null | string): { canMoveDown: boolean; canMoveUp: boolean } {
+  const index = sections.findIndex(s => s.id === id)
+  const fits = (at: number) => index >= 0 && Boolean(sections[at]) && sameSectionGroup(sections, id!, sections[at]!.id)
+
+  return { canMoveDown: fits(index + 1), canMoveUp: fits(index - 1) }
+}
+
+export function pinBotSection(id: string, pinned: boolean): void {
+  persistBotSections(
+    $botSections.get().map(s => (s.id === id ? (pinned ? { ...s, pinned: true } : { id: s.id, name: s.name }) : s))
+  )
+}
+
+/** Drop `id` into `targetId`'s slot; refused across the pinned groups. */
+export function reorderBotSection(id: string, targetId: string): void {
+  const list = $botSections.get()
+  const from = list.findIndex(s => s.id === id)
+  const to = list.findIndex(s => s.id === targetId)
+
+  if (from === to || !sameSectionGroup(list, id, targetId)) {
+    return
+  }
+
+  const next = list.slice()
+  const [moved] = next.splice(from, 1)
+
+  next.splice(to, 0, moved!)
+  persistBotSections(next)
+}
+
 export function moveBotSection(id: string, delta: number): void {
   const list = $botSections.get()
   const from = list.findIndex(s => s.id === id)
   const to = from + delta
 
-  if (from < 0 || to < 0 || to >= list.length) {
+  if (from < 0 || to < 0 || to >= list.length || !sameSectionGroup(list, id, list[to]!.id)) {
     return
   }
 

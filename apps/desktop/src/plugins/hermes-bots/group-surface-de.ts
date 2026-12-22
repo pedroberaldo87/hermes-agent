@@ -123,6 +123,8 @@ export const GROUP_SURFACE_DE = {
     rename: "Umbenennen…",
     moveUp: "Nach oben",
     moveDown: "Nach unten",
+    pinToTop: "Oben anheften",
+    unpin: "Lösen",
     unassigned: "Nicht zugeordnet",
     options: name => `Optionen für den Abschnitt ${name}`,
     headingTip: "Bots hier ablegen · zum Umbenennen doppelklicken",

@@ -1,5 +1,6 @@
+// health: allow FILE_LINES -- the section cases share this file's hoisted mocks and mount helpers; a second file would copy them
 import type * as PluginSdk from '@hermes/plugin-sdk'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,7 +21,8 @@ import { $botMeta, $lastRoster } from '@/plugins/hermes-bots/data'
 import { botsText } from '@/plugins/hermes-bots/i18n'
 import { rosterSectionRenderers } from '@/plugins/hermes-bots/roster-pane-sections'
 import { botWorkspaceOwnerKey } from '@/plugins/hermes-bots/routing'
-import { $botSections } from '@/plugins/hermes-bots/user-sections'
+import { setPluginCtx } from '@/plugins/hermes-bots/shared'
+import { $botSections, loadBotSections } from '@/plugins/hermes-bots/user-sections'
 import { $hiddenSidebarAgents, $hiddenSidebarAgentsExpanded } from '@/store/agent-sidebar-preferences'
 import { completeDesktopBoot } from '@/store/boot'
 import { $connectionsRegistry } from '@/store/connection-registry-state'
@@ -1982,4 +1984,181 @@ it('redraws only the heading of the agent whose chats changed when the list is r
   view.rerender(groupsTree(rebuilt(), {}, () => {}, '', chats('juno')))
 
   expect([...new Set(drawnHeadings)]).toEqual(['juno'])
+})
+
+describe('Bot Mode roster sections: drag and pin', () => {
+  // Every section has a member, so each heading is drawn without any change to empty sections.
+  const agents = ['default', 'drafts', 'research', 'ops'].map(profile => agent('studio', profile, 'Studio'))
+  const stored = new Map<string, unknown>()
+  const names = () => $botSections.get().map(section => section.name)
+
+  const shown = () =>
+    [...window.document.querySelectorAll('.portal-agent-section')].map(section => section.getAttribute('aria-label'))
+
+  const block = (name: string) => screen.getByRole('group', { name })
+  const heading = (name: string) => block(name).querySelector<HTMLElement>('.portal-section-header')!
+  const title = (name: string) => within(heading(name)).getByRole('button', { name })
+
+  const transfer = () => {
+    const data = new Map<string, string>()
+
+    return {
+      dropEffect: 'none',
+      effectAllowed: 'all',
+      getData: (type: string) => data.get(type) ?? '',
+      setData: (type: string, value: string) => void data.set(type, value),
+      get types() {
+        return [...data.keys()]
+      }
+    }
+  }
+
+  const drag = (from: string, to: string) => {
+    const dataTransfer = transfer()
+
+    fireEvent.pointerDown(title(from), { button: 0, clientX: 10, clientY: 10 })
+    fireEvent.dragStart(heading(from), { clientX: 10, clientY: 14, dataTransfer })
+    fireEvent.dragOver(block(to), { dataTransfer })
+    const edge = block(to).getAttribute('data-drop-edge')
+    fireEvent.drop(block(to), { dataTransfer })
+    fireEvent.dragEnd(heading(from), { clientX: 10, clientY: 90, dataTransfer })
+
+    return edge
+  }
+
+  const choose = async (section: string, item: string) => {
+    fireEvent.contextMenu(title(section))
+    fireEvent.click(await screen.findByRole('menuitem', { name: item }))
+  }
+
+  /** Close the app and open it again: only what reached storage comes back. */
+  const reopen = () => {
+    cleanup()
+    $botSections.set([])
+    loadBotSections()
+
+    return mount(agents)
+  }
+
+  beforeEach(() => {
+    stored.clear()
+    setPluginCtx({
+      storage: {
+        get: (key: string, fallback: unknown) => stored.get(key) ?? fallback,
+        set: (key: string, value: unknown) => void stored.set(key, value)
+      }
+    } as never)
+    $notifications.set([])
+    $botMeta.set({
+      'studio::drafts': { sectionId: 'w' },
+      'studio::research': { sectionId: 'r' },
+      'studio::ops': { sectionId: 'o' }
+    })
+    $botSections.set([
+      { id: 'w', name: 'Writing' },
+      { id: 'r', name: 'Research' },
+      { id: 'o', name: 'Ops' }
+    ])
+  })
+
+  afterEach(() => {
+    setPluginCtx(null)
+    $botSections.set([])
+  })
+
+  it('reorders by dragging a heading, marks the edge it lands on, and keeps the order', () => {
+    const onToggle = vi.fn()
+    mount(agents, {}, onToggle)
+    const membership = $botMeta.get()
+
+    expect(drag('Ops', 'Writing')).toBe('before')
+    expect(names()).toEqual(['Ops', 'Writing', 'Research'])
+    expect(drag('Ops', 'Research')).toBe('after')
+    expect(names()).toEqual(['Writing', 'Research', 'Ops'])
+    drag('Research', 'Writing')
+
+    expect(onToggle).not.toHaveBeenCalled()
+    expect($botMeta.get()).toEqual(membership)
+
+    reopen()
+    expect(shown().slice(0, 3)).toEqual(['Research', 'Writing', 'Ops'])
+  })
+
+  it('still folds on a click, including one the browser turned into a drag', () => {
+    const onToggle = vi.fn()
+    mount(agents, {}, onToggle)
+
+    fireEvent.click(title('Ops'))
+    fireEvent.pointerDown(title('Ops'), { button: 0, clientX: 10, clientY: 10 })
+    fireEvent.dragStart(heading('Ops'), { clientX: 13, clientY: 10, dataTransfer: transfer() })
+    // jsdom has no DragEvent, so the release point is set on the event by hand.
+    const release = createEvent.dragEnd(heading('Ops'))
+    Object.defineProperties(release, { clientX: { value: 13 }, clientY: { value: 10 } })
+    fireEvent(heading('Ops'), release)
+
+    expect(onToggle).toHaveBeenCalledTimes(2)
+    expect(onToggle).toHaveBeenLastCalledWith(JSON.stringify(['section', 'studio', 'o']), true)
+  })
+
+  it('pins to a top group that drag and Move stay inside, until Unpin', async () => {
+    mount(agents)
+
+    await choose('Ops', 'Pin to top')
+    await choose('Research', 'Pin to top')
+    expect(names()).toEqual(['Ops', 'Research', 'Writing'])
+
+    // Across the groups nothing moves and nothing is unpinned.
+    expect(drag('Writing', 'Ops')).toBeNull()
+    expect(drag('Ops', 'Writing')).toBeNull()
+    expect(names()).toEqual(['Ops', 'Research', 'Writing'])
+
+    fireEvent.contextMenu(title('Research'))
+    expect((await screen.findByRole('menuitem', { name: 'Move down' })).hasAttribute('data-disabled')).toBe(true)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move up' }))
+    expect(names()).toEqual(['Research', 'Ops', 'Writing'])
+    drag('Research', 'Ops')
+    expect(names()).toEqual(['Ops', 'Research', 'Writing'])
+
+    reopen()
+    expect(shown().slice(0, 3)).toEqual(['Ops', 'Research', 'Writing'])
+    await choose('Ops', 'Unpin')
+    expect(names()).toEqual(['Research', 'Ops', 'Writing'])
+    expect($botSections.get().map(section => Boolean(section.pinned))).toEqual([true, false, false])
+  })
+
+  it('keeps pin and members through Rename, and Delete’s Undo restores slot and pin', async () => {
+    mount(agents)
+    await choose('Writing', 'Pin to top')
+    await choose('Research', 'Pin to top')
+
+    await choose('Research', 'Rename…')
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Papers' } })
+    fireEvent.click(screen.getByRole('button', { name: en.common.save }))
+    expect(names()).toEqual(['Writing', 'Papers', 'Ops'])
+
+    const before = $botSections.get()
+    await choose('Writing', en.common.delete)
+    await waitFor(() => expect($botMeta.get()['studio::drafts']?.sectionId).toBeNull())
+    act(() => $notifications.get()[0]!.action!.onClick())
+
+    expect($botSections.get()).toEqual(before)
+    expect(before[0]).toMatchObject({ id: 'w', pinned: true })
+    await waitFor(() => expect($botMeta.get()['studio::drafts']?.sectionId).toBe('w'))
+  })
+
+  it('gives Unassigned no drag and no menu, and never takes a section', () => {
+    mount(agents)
+    const unassigned = screen.getByRole('group', { name: /unassigned/i })
+    const header = unassigned.querySelector<HTMLElement>('.portal-section-header')!
+
+    expect(header.getAttribute('draggable')).toBeNull()
+    expect(within(header).getAllByRole('button')).toHaveLength(1)
+
+    const dataTransfer = transfer()
+    fireEvent.dragStart(heading('Ops'), { dataTransfer })
+    expect(heading('Ops').getAttribute('draggable')).toBe('true')
+    expect(fireEvent.dragOver(unassigned, { dataTransfer })).toBe(true)
+    expect(unassigned.getAttribute('data-drop-edge')).toBeNull()
+    fireEvent.dragEnd(heading('Ops'), { dataTransfer })
+  })
 })

@@ -25,7 +25,7 @@ import { $defaultProfileRoute } from '@/store/default-profile'
 import { refreshFleetRoster } from '@/store/fleet-roster'
 import { $profiles, refreshProfiles } from '@/store/profile'
 
-import { AgentSectionMenu } from '../chat/sidebar/agent-section-menu'
+import { AgentSectionMenu, DraggableSection } from '../chat/sidebar/agent-section-menu'
 import { agentRosterRow, type AgentSectionBlock, useAgentSections } from '../chat/sidebar/agent-sections'
 import { AgentSectionSubmenu, CONTEXT_AGENT_MENU_KIT } from '../chat/sidebar/portal/portal-bot-agent-items'
 import { useBotModeLoaded } from '../chat/sidebar/simplified-bot-chat-row'
@@ -282,11 +282,16 @@ function AgentDirectorySections({ agents, blocks, isDefault, searching }: AgentD
       const open = searching || (expanded[id] ?? true)
       const name = block.name || b.sections.unassigned
 
+      const toggle = searching
+        ? undefined
+        : () => $sidebarAgentExpanded.set({ ...$sidebarAgentExpanded.get(), [id]: !open })
+
       return (
-        <div
+        <DraggableSection
           aria-label={name}
           className="agent-directory-group"
           data-drop-hover={dropTarget === block.key ? 'true' : undefined}
+          id={block.id}
           key={block.key}
           onDragLeave={event => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -311,35 +316,41 @@ function AgentDirectorySections({ agents, blocks, isDefault, searching }: AgentD
               void moveBotsToSection([agentRosterRow(agent, roster, owner)], block.id)
             }
           }}
+          onToggle={toggle}
           role="group"
         >
-          <AgentSectionMenu agents={agents} id={block.id} name={block.name}>
-            {action => (
-              <PageSectionHeader
-                action={action}
-                className="group/section"
-                heading="h3"
-                meta={block.rows.length}
-                title={
-                  <button
-                    aria-expanded={open}
-                    aria-label={`${open ? t.common.collapse : t.common.expand}: ${name}`}
-                    className="agent-directory-group-toggle"
-                    disabled={searching}
-                    onClick={() => $sidebarAgentExpanded.set({ ...$sidebarAgentExpanded.get(), [id]: !open })}
-                    type="button"
-                  >
-                    <span className="agent-directory-group-name">{name}</span>
-                    <ChevronDown aria-hidden className="agent-directory-group-chevron" />
-                  </button>
-                }
-              />
-            )}
-          </AgentSectionMenu>
-          {open && block.rows.length > 0 && (
-            <AgentDirectoryGrid agents={block.rows} isDefault={isDefault} onNewSection={setNaming} />
+          {handle => (
+            <>
+              <AgentSectionMenu agents={agents} id={block.id} name={block.name}>
+                {action => (
+                  <PageSectionHeader
+                    {...handle}
+                    action={action}
+                    className="group/section"
+                    heading="h3"
+                    meta={block.rows.length}
+                    title={
+                      <button
+                        aria-expanded={open}
+                        aria-label={`${open ? t.common.collapse : t.common.expand}: ${name}`}
+                        className="agent-directory-group-toggle"
+                        disabled={searching}
+                        onClick={toggle}
+                        type="button"
+                      >
+                        <span className="agent-directory-group-name">{name}</span>
+                        <ChevronDown aria-hidden className="agent-directory-group-chevron" />
+                      </button>
+                    }
+                  />
+                )}
+              </AgentSectionMenu>
+              {open && block.rows.length > 0 && (
+                <AgentDirectoryGrid agents={block.rows} isDefault={isDefault} onNewSection={setNaming} />
+              )}
+            </>
           )}
-        </div>
+        </DraggableSection>
       )
     })
 
