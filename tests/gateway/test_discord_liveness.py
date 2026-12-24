@@ -409,7 +409,7 @@ async def test_forced_reconnect_logs_the_unrecovered_window(monkeypatch, caplog)
         await _connect(adapter, monkeypatch, _live_bot_factory())
         await _wait_until(lambda: adapter._fatal_error_code, "probe never escalated")
 
-    assert "are not replayed; set discord.missed_message_backfill.enabled" in caplog.text
+    assert "are not replayed; enable discord.missed_message_backfill" in caplog.text
 
 
 @pytest.mark.asyncio

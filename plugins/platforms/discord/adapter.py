@@ -1519,8 +1519,10 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
             logger.warning(
                 "[%s] Messages sent since the last healthy sample %.0fs ago, until Discord reconnects, "
                 "are not replayed%s", self.name, time.perf_counter() - last_healthy,
-                "; the missed-message backfill scan will look for them" if self._missed_message_backfill_enabled()
-                else "; set discord.missed_message_backfill.enabled to recover them",
+                "; the missed-message backfill scan covers only its configured channels"
+                if self._missed_message_backfill_enabled()
+                else "; enable discord.missed_message_backfill to scan for them (only its `channels`, "
+                "or else the allowed and free-response channels)",
             )
             self._set_fatal_error(
                 "discord_websocket_health_stale",
