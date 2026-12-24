@@ -488,11 +488,22 @@ class CredentialPoolSelectionMixin:
         with self._lock:
             if self._store_seen is None:
                 return self._select_unlocked(model=model, endpoint_url=endpoint_url)
-            # Refresh due tokens first (network, outside the store lock), then pick and record the pick
-            # in one store transaction, so runtimes resolving at once each see the others' uses.
-            self._available_entries(clear_expired=True, refresh=True, model=model, new_selection=True)
-            with self._store_synced(counters=True):
-                return self._select_unlocked(model=model, endpoint_url=endpoint_url)
+            try:
+                # Refresh due tokens first (network, outside the store lock), then pick and record the pick
+                # in one store transaction, so runtimes resolving at once each see the others' uses.
+                self._available_entries(clear_expired=True, refresh=True, model=model, new_selection=True)
+                with self._store_synced(counters=True):
+                    return self._select_unlocked(model=model, endpoint_url=endpoint_url)
+            except TimeoutError as exc:
+                # A busy store only costs the bookkeeping: serve from the rows already loaded, uncounted.
+                cached = _serving(eligible_pool_entries(self._entries, model=model), endpoint_url)
+                if not cached:
+                    raise
+                logger.warning("%s pool: selecting from cached rows without recording the pick: %s",
+                               self.provider, exc)
+                entry = self._strategy_pick(cached)
+                self._current_id = entry.id
+                return entry, []
 
     def _select_unlocked(
         self, *, refresh: bool = True, count: bool = True, model: Optional[str] = None,

@@ -258,6 +258,11 @@ def _refusal(error: str, connection_id: str, detail: str, status: int, **extra: 
                         status_code=status, headers={RELAY_REFUSAL_HEADER: error})
 
 
+def _busy(connection_id: str, exc: TimeoutError) -> JSONResponse:
+    _log.warning("Gateway relay could not sign the request: %s", exc)
+    return _refusal("relay_busy", connection_id, "Credentials are busy. Try again shortly.", 503)
+
+
 @router.api_route(_PREFIX + "{connection_id}/{path:path}", methods=_METHODS)
 async def relay_http(request: Request, connection_id: str, path: str):
     from hermes_cli.dashboard_auth.prefix import prefix_from_request
@@ -272,6 +277,8 @@ async def relay_http(request: Request, connection_id: str, path: str):
         return _refusal("cloud_signin_required", connection_id, _SIGN_IN_DETAIL, 409, reason=exc.reason)
     except reach.Unreachable as exc:
         return _refusal("relay_reconnect", connection_id, _reconnect_detail(exc), 409)
+    except TimeoutError as exc:  # another process holds the credential store
+        return _busy(connection_id, exc)
     if row is None:
         raise HTTPException(404, "No such connection")
     target = _target(request.scope, connection_id)
@@ -289,6 +296,8 @@ async def relay_http(request: Request, connection_id: str, path: str):
         return _refusal("cloud_signin_required", connection_id, _SIGN_IN_DETAIL, 409, reason=exc.reason)
     except reach.Unreachable as exc:
         return _refusal("relay_reconnect", connection_id, _reconnect_detail(exc), 409)
+    except TimeoutError as exc:
+        return _busy(connection_id, exc)
     except httpx.HTTPError as exc:  # transport failure: the gateway is unreachable from here
         _log.info("Gateway relay to %s failed: %s", row.base_url, exc)
         return _refusal("relay_unreachable", connection_id, f"{row.label} is not reachable from this gateway.", 502)

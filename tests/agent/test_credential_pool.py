@@ -1863,3 +1863,29 @@ def test_an_exhaustion_newer_than_the_reset_still_binds(tmp_path, monkeypatch):
     live._persist()
     assert _disk_entry(tmp_path)["last_status"] == "exhausted"
     assert live.select() is None
+
+
+def test_select_serves_cached_rows_while_the_auth_store_is_busy(tmp_path, monkeypatch):
+    """A lock held past the timeout costs the use counter, not the request."""
+    import contextlib
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes"))
+    monkeypatch.setattr("agent.credential_pool.seeding._seed_from_singletons", lambda provider, entries: (False, set()))
+    monkeypatch.setattr("agent.credential_pool.seeding._seed_from_env", lambda provider, entries: (False, set()))
+    _write_auth_store(tmp_path, {"version": 1, "credential_pool": {"openrouter": [{
+        "id": "key-a", "label": "a", "auth_type": "api_key", "priority": 0, "source": "manual",
+        "access_token": "sk-or-a"}]}})
+
+    from agent.credential_pool import load_pool
+
+    pool = load_pool("openrouter")
+
+    @contextlib.contextmanager
+    def busy(*args, **kwargs):
+        raise TimeoutError("Timed out waiting for auth store lock")
+        yield
+
+    monkeypatch.setattr("hermes_cli.auth._auth_store_lock", busy)
+    entry = pool.select()
+
+    assert entry is not None and entry.id == "key-a"
