@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as Hermes from '@/hermes'
+import { setSettingsScope } from '@/store/settings-scope'
 
 // Radix Select calls scrollIntoView / pointer-capture APIs jsdom lacks.
 beforeAll(() => {
@@ -15,7 +16,7 @@ const getGlobalModelOptions = vi.fn()
 
 vi.mock('@/hermes', async importOriginal => ({
   ...(await importOriginal<typeof Hermes>()),
-  getGlobalModelOptions: () => getGlobalModelOptions()
+  getGlobalModelOptions: (...args: unknown[]) => getGlobalModelOptions(...args)
 }))
 
 // Load once at module scope so no test's 15s budget pays the heavy transform
@@ -148,4 +149,16 @@ describe('FallbackModelsField', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move fallback 1 down' }))
     expect(onChange.mock.calls.at(-1)?.[0]).toEqual(CHAIN)
   })
+})
+
+it('loads providers for the profile the settings page is editing', async () => {
+  setSettingsScope('work')
+
+  try {
+    renderField([])
+
+    await waitFor(() => expect(getGlobalModelOptions).toHaveBeenCalledWith(undefined, 'work'))
+  } finally {
+    setSettingsScope(null)
+  }
 })

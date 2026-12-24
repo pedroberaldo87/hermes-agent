@@ -9,6 +9,7 @@ import { useI18n } from '@/i18n'
 import { ChevronDown, ChevronUp, Plus, X } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { $customModels, withCustomModels } from '@/store/custom-models'
+import { $settingsRequestProfile } from '@/store/settings-scope'
 
 import { CONTROL_TEXT } from './constants'
 import { ModelSelect } from './model-select'
@@ -83,10 +84,13 @@ export function FallbackModelsField({
 }) {
   const { t } = useI18n()
   const m = t.settings.model
-  const scope = useSettingsRequestScope(undefined)
+  const scope = useSettingsRequestScope(useStore($settingsRequestProfile))
 
   const modelOptions = useQuery({
-    queryKey: scope ? ['model-options', 'global', scope.connectionId, scope.profile] : ['model-options', 'global'],
+    queryKey:
+      typeof scope === 'object'
+        ? ['model-options', 'global', scope.connectionId, scope.profile]
+        : ['model-options', 'global', scope ?? '__active__'],
     queryFn: () => getGlobalModelOptions(undefined, scope)
   })
 
