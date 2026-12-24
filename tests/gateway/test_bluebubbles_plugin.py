@@ -369,6 +369,30 @@ class TestBlueBubblesWebhookRegistration:
     # -- _unregister_webhook --
 
 
+    def test_standalone_send_leaves_the_gateway_webhook_registered(self, monkeypatch):
+        """A one-shot sender beside a live gateway must neither register nor delete its webhook."""
+        from plugins.platforms.bluebubbles import adapter as mod
+
+        live = _make_adapter(monkeypatch)
+        requests = []
+
+        def handler(request):
+            requests.append((request.method, request.url.path))
+            if request.url.path == "/api/v1/webhook":
+                return httpx.Response(200, json={"status": 200, "data": [
+                    {"id": 1, "url": live._webhook_register_url}]})
+            return httpx.Response(200, json={"status": 200, "data": {"guid": "m1"}})
+
+        real_client = httpx.AsyncClient
+        monkeypatch.setattr(mod.httpx, "AsyncClient",
+                            lambda **kwargs: real_client(transport=httpx.MockTransport(handler)))
+        config = PlatformConfig(enabled=True, extra={"server_url": "http://localhost:1234", "password": "secret"})
+
+        result = asyncio.run(mod._standalone_send(config, "iMessage;-;user@example.com", "hello"))
+
+        assert result["success"] is True
+        assert not [path for _, path in requests if path.startswith("/api/v1/webhook")]
+
     def test_unregister_removes_all_duplicates(self, monkeypatch):
         """Multiple orphaned registrations for same URL — all get removed."""
         import asyncio

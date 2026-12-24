@@ -179,6 +179,8 @@ class BlueBubblesAdapter(BasePlatformAdapter):
             extra["mention_patterns"] if "mention_patterns" in extra else _get_scoped_secret("BLUEBUBBLES_MENTION_PATTERNS"))
         self.client: Optional[httpx.AsyncClient] = None
         self._runner = None
+        # Set by a listening connect(); an outbound-only one must leave the registration and status alone.
+        self._owns_webhook = False
         self._private_api_enabled: Optional[bool] = None
         self._helper_connected: bool = False
         self._guid_cache: OrderedDict[str, str] = OrderedDict()
@@ -243,7 +245,9 @@ class BlueBubblesAdapter(BasePlatformAdapter):
 
     # --- Lifecycle ---
 
-    async def connect(self, *, is_reconnect: bool = False) -> bool:
+    async def connect(self, *, is_reconnect: bool = False, outbound_only: bool = False) -> bool:
+        """``outbound_only`` readies just the REST client for a one-shot send: no webhook listener or
+        registration, which belong to the gateway that receives for this server."""
         if not self.server_url or not self.password:
             logger.error("[bluebubbles] BLUEBUBBLES_SERVER_URL and BLUEBUBBLES_PASSWORD are required")
             return False
@@ -264,6 +268,8 @@ class BlueBubblesAdapter(BasePlatformAdapter):
             logger.error("[bluebubbles] cannot reach server at %s: %s", self.server_url, _safe_error(exc, self.server_url))
             await self._close_client()
             return False
+        if outbound_only:
+            return True
         # client_max_size makes aiohttp enforce the cap on every read path, incl. chunked requests
         # with no Content-Length.
         # Explicit body cap: BlueBubbles webhook events are small JSON (or form-encoded) payloads.
@@ -282,6 +288,7 @@ class BlueBubblesAdapter(BasePlatformAdapter):
         if self._runner is not None:
             logger.info("[bluebubbles] webhook listening on http://%s:%s%s", self.webhook_host, self.webhook_port,
                         self.webhook_path)
+        self._owns_webhook = True
         await self._register_webhook()  # the server only sends events to webhooks registered via its API
         # Plugin-registered native handlers (ctx.register_platform_handler).
         self._wire_plugin_handlers(None)
@@ -293,12 +300,15 @@ class BlueBubblesAdapter(BasePlatformAdapter):
             self.client = None
 
     async def disconnect(self) -> None:
-        await self._unregister_webhook()
+        owned, self._owns_webhook = self._owns_webhook, False
+        if owned:
+            await self._unregister_webhook()
         await self._close_client()
         if self._runner:
             await self._runner.cleanup()
             self._runner = None
-        self._mark_disconnected()
+        if owned:
+            self._mark_disconnected()
 
     @property
     def _webhook_url(self) -> str:
@@ -751,7 +761,7 @@ async def _standalone_send(pconfig, chat_id: str, message: str, *, thread_id: Op
         return send_error("BlueBubbles requirements not met (need aiohttp + httpx).")
     try:
         adapter = BlueBubblesAdapter(PlatformConfig(extra=dict(getattr(pconfig, "extra", None) or {})))
-        if not await adapter.connect():
+        if not await adapter.connect(outbound_only=True):
             return send_error("BlueBubbles: failed to connect to server")
         try:
             result = await adapter.send(chat_id, message)
