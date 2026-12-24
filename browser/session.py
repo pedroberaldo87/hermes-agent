@@ -58,6 +58,7 @@ MAX_INACTIVITY_CLEANUP_FAILURES = 3
 
 _active_sessions: dict[str, dict[str, Any]] = {}
 _session_last_activity: dict[str, float] = {}
+_replaced_cloud_sessions: set[str] = set()  # cache keys whose expired cloud browser no result has reported yet
 # Owner Hermes home per session: the janitor is one process-global thread, so each teardown re-enters the
 # OWNING profile's scope (#86402).
 _session_owner_homes: dict[str, str] = {}
@@ -384,11 +385,22 @@ def _reuse_or_evict(cache_key: str, *, choice_only: bool = False) -> Optional[di
             and (_lifecycle.session_has_expired(existing) or _backend_dead(existing))):
         return existing
     logger.info("Replacing expired, dead or no longer chosen browser session for %s", cache_key)
+    if existing.get("bb_session_id") and not choice_only:
+        _replaced_cloud_sessions.add(cache_key)  # its tabs and page state go with it: the next result says so
     _lifecycle.cleanup_single_session(cache_key)
     _lifecycle.update_session_activity(cache_key)  # teardown dropped the entry; track the replacement
     with _cleanup_lock:
         replacement = _active_sessions.get(cache_key)  # another thread may already have rebuilt it
     return replacement if replacement is not None and replacement is not existing else None
+
+
+def take_replaced_cloud_session(cache_key: str) -> bool:
+    """True once after the cloud browser under ``cache_key`` expired and was replaced by a blank one."""
+    with _cleanup_lock:
+        if cache_key not in _replaced_cloud_sessions:
+            return False
+        _replaced_cloud_sessions.discard(cache_key)
+        return True
 
 
 def _publish(cache_key: str, session_info: dict[str, Any], home_key: str) -> dict[str, Any]:

@@ -1211,6 +1211,11 @@ def browser_exec(code: str, session: str = "", timeout_s: int = _DEFAULT_TIMEOUT
     if session:
         result["session"] = session
     result.update(_take_real_profile_note(route_key))
+    from browser.session import take_replaced_cloud_session
+    if take_replaced_cloud_session(session_cache_key):
+        result["browser_session_replaced"] = (
+            "The previous cloud browser session expired and was replaced by a new, blank browser. "
+            "Tabs, page state and filled forms are gone: navigate again and redo the steps you still need.")
     stderr = redact_sensitive_text((proc.stderr or "").strip(), force=True)
     if len(stderr) > _STDERR_CAP_CHARS:
         stderr = stderr[:_STDERR_CAP_CHARS] + "\n… (stderr truncated)"

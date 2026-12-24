@@ -93,3 +93,18 @@ def test_expired_cloud_session_is_replaced_without_reusing_dead_cdp(monkeypatch)
     # The supervisor WebSocket on the dead endpoint closes first, then the provider session, and only
     # then is the replacement created: nothing keeps driving the expired CDP URL.
     assert events == [("stop", "task-1"), ("close", "browser-session-old"), ("create", "task-1")]
+
+
+def test_replacing_an_expired_cloud_session_is_reported_once(monkeypatch):
+    """A blank replacement browser must not look like the one the agent was filling a form in."""
+    _isolate_browser_state(monkeypatch)
+    bs._active_sessions["task-9"] = {
+        "session_name": "expired", "bb_session_id": "old", "cdp_url": "ws://browser-use.example/old",
+        "expires_at": "2020-01-01T00:05:00Z",
+    }
+    monkeypatch.setattr("browser.session_lifecycle.cleanup_single_session",
+                        lambda key: bs._active_sessions.pop(key, None))
+
+    assert bs._reuse_or_evict("task-9") is None
+    assert bs.take_replaced_cloud_session("task-9") is True
+    assert bs.take_replaced_cloud_session("task-9") is False
