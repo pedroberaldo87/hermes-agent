@@ -393,3 +393,19 @@ class TestClassicCliPromptsFireGatewayTwinHooks:
         result, captured = _capture_hooks(lambda: _request_protected_instruction_approval(["AGENTS.md"]))
         assert result is not None and "has NOT consented" in result
         assert captured == []
+
+
+def test_protected_write_timeout_allows_a_user_requested_new_prompt(isolated_session, monkeypatch):
+    """A missed prompt can be asked for again on request; a denial cannot."""
+    monkeypatch.delenv("HERMES_GATEWAY_SESSION", raising=False)
+    monkeypatch.setattr(approval_context, "_get_approval_config", lambda: {"mode": "manual", "timeout": 60})
+    monkeypatch.setattr("tools.terminal_tool._get_approval_callback", lambda: lambda *_a, **_kw: "deny")
+    answers = iter(["timeout", "deny"])
+    monkeypatch.setattr("approval.prompt.prompt_dangerous_approval", lambda *_a, **_kw: next(answers))
+
+    timed_out = _request_protected_instruction_approval(["AGENTS.md"])
+    denied = _request_protected_instruction_approval(["AGENTS.md"])
+
+    assert "asks for a new authorization" in timed_out
+    assert "NOT consented" in timed_out
+    assert "asks for a new authorization" not in denied

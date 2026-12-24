@@ -290,7 +290,14 @@ def _request_protected_instruction_approval(reasons: list[str], task_id: str = "
         "{why} The user has NOT consented to this write. Do NOT retry it or "
         "attempt the same edit via another path (terminal, execute_code, "
         "etc.).")
-    timed_out = blocked.format(why="approval prompt timed out without a user response. Silence is not consent.")
+    # A missed prompt is not a refusal: the user may ask for a new one; nothing retries on its own.
+    timed_out = (
+        f"BLOCKED: write to protected agent-instruction file(s) ({targets}) "
+        "approval prompt timed out without a user response. Silence is not consent. "
+        "The write did not run and the user has NOT consented to it. Do NOT retry it on your own or attempt the same edit via "
+        "another path (terminal, execute_code, etc.). If the user then explicitly asks for a "
+        "new authorization, you may call the same write tool again: it shows a new one-time "
+        "prompt, and the write runs only if that prompt is approved.")
     denied = blocked.format(why="was denied by the user.")
 
     try:
