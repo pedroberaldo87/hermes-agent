@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { makeSessionInfo } from '@/test/session-info'
-import type { SessionInfo } from '@/types/hermes'
+import type { ProjectInfo, SessionInfo } from '@/types/hermes'
 
 import { EnteredProjectContent } from './entered-content'
 import { enteredProjectLiveRows, withGatewayProjectRows } from './gateway-project-rows'
@@ -75,6 +75,25 @@ function renderEntered(project: SidebarProjectTree, tree: SidebarProjectTree[], 
     </SidebarProvider>
   )
 }
+
+describe('projects that share one repository', () => {
+  it('overlays only the entered project own chats', () => {
+    const row = (id: string, cwd: string) => makeSessionInfo({ id, cwd, git_repo_root: '/code/app' })
+    const rows = [row('mine', '/code/app/a'), row('theirs', '/code/app/b'), row('loose', '/code/app/docs')]
+
+    const explicitProjects = ['a', 'b'].map(name => ({
+      id: `p_${name}`,
+      name,
+      folders: [{ path: `/code/app/${name}` }]
+    })) as unknown as ProjectInfo[]
+
+    const project: SidebarProjectTree = { ...localApp, id: 'p_a', folders: ['/code/app/a'], previewSessions: [] }
+
+    const overlaid = enteredProjectLiveRows(project, rows, owners, { explicitProjects, owners: new Map() })
+
+    expect(overlaid.map(session => session.id)).toEqual(['mine'])
+  })
+})
 
 describe('projects another gateway owns', () => {
   it('start a new session on the owning gateway profile', () => {

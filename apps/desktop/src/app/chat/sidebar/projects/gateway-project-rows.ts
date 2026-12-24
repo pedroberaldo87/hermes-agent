@@ -1,11 +1,13 @@
 import type { NewSessionSplitHandler } from '@/app/chat/new-session-drag'
 import type { AgentProfileRoute } from '@/store/profile'
-import type { SessionInfo } from '@/types/hermes'
+import type { ProjectInfo, SessionInfo } from '@/types/hermes'
 
 import {
   branchLaneId,
+  isPathUnder,
   NO_PROJECT_ID,
   reconcileEnteredProjectSessions,
+  sessionBucketId,
   type SessionOwnerKey,
   sessionRecency,
   type SidebarProjectTree,
@@ -223,19 +225,69 @@ export function rowsForProjectOwner(
   return rows.filter(session => foreignOwner(session) === owner)
 }
 
-/** The live rows the entered project overlays: its owner's rows plus its overview previews. */
+interface ProjectMembership {
+  explicitProjects: ProjectInfo[]
+  /** The backend snapshot's session id -> project id. */
+  owners: ReadonlyMap<string, string>
+}
+
+/**
+ * Whether a live row may overlay a window-gateway project. Several projects can share one repo,
+ * so sitting under the project's repo root is not membership on its own.
+ */
+function belongsToProject(project: SidebarProjectTree, session: SessionInfo, membership: ProjectMembership): boolean {
+  const owner = membership.owners.get(session.id)
+
+  if (owner) {
+    return owner === project.id
+  }
+
+  if (session.project_id === '') {
+    return false
+  }
+
+  const bucket = sessionBucketId(session, membership.explicitProjects, membership.owners)
+
+  if (bucket === project.id) {
+    return true
+  }
+
+  if (bucket === NO_PROJECT_ID || membership.explicitProjects.some(other => other.id === bucket)) {
+    return false
+  }
+
+  if (project.isAuto) {
+    return true
+  }
+
+  // No project claims the row. A declared folder keeps it (kanban rows have no bucket); elsewhere
+  // inside a shared repo it is not ours. Outside the repo (sibling worktree) the lanes decide.
+  const path = (session.cwd || '').trim() || (session.git_repo_root || '').trim()
+
+  return (
+    (project.folders ?? []).some(folder => isPathUnder(folder, path)) ||
+    !project.repos.some(repo => repo.path && isPathUnder(repo.path, path))
+  )
+}
+
+/** The live rows the entered project overlays: its own rows plus its overview previews. */
 export function enteredProjectLiveRows(
   project: SidebarProjectTree | undefined,
   live: SessionInfo[],
-  owners: { foreignOwner: (session: SessionInfo) => null | string; ownerKey: SessionOwnerKey }
+  owners: { foreignOwner: (session: SessionInfo) => null | string; ownerKey: SessionOwnerKey },
+  membership: ProjectMembership = { explicitProjects: [], owners: new Map() }
 ): SessionInfo[] {
   if (!project) {
     return live
   }
 
-  return reconcileEnteredProjectSessions(
-    rowsForProjectOwner(project, live, owners.foreignOwner),
-    project.previewSessions,
-    owners.ownerKey
-  )
+  const rows = rowsForProjectOwner(project, live, owners.foreignOwner)
+
+  // Home has its own owner rule; another gateway's project is not in this window's catalog.
+  const members =
+    project.isNoProject || project.connectionId
+      ? rows
+      : rows.filter(session => belongsToProject(project, session, membership))
+
+  return reconcileEnteredProjectSessions(members, project.previewSessions, owners.ownerKey)
 }
