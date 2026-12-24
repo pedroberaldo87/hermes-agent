@@ -55,6 +55,18 @@ def test_build_cli_parser_defers_heavy_subcommand_modules():
     _run_probe(probe)
 
 
+def test_local_model_setup_flow_import_defers_asyncio():
+    """``hermes_cli.main`` imports the local-model flow on every start; asyncio is only needed to run it."""
+    probe = "\n".join([
+        "import sys",
+        "import hermes_cli",
+        "sys.modules.pop('asyncio', None)",
+        "import hermes_cli.model_setup_flows_local",
+        "assert 'asyncio' not in sys.modules",
+    ])
+    _run_probe(probe)
+
+
 def test_single_subcommand_parser_only_imports_target_subcommand():
     """Importing ``hermes_cli.main`` and building a single-subcommand parser must
     only load that subcommand's module — never unrelated subcommand builders."""
