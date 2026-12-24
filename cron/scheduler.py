@@ -3331,12 +3331,16 @@ def _wait_for_external_cron_worker_body(
     # The worker commits its terminal row before its process exits, so exit is
     # the correct wakeup.  Each ledger read opens a connection and re-runs
     # schema init; polling it at 50ms for an hours-long agent run is ~72k
-    # opens/hour of pure contention with the worker's own writes.
+    # opens/hour of pure contention with the worker's own writes.  For the same
+    # reason a still-live worker's row is read on the first timeout and then only
+    # on every tenth.
+    timeouts = 0
     while True:
         try:
             returncode = process.wait(timeout=1.0)
         except subprocess.TimeoutExpired:
-            if not _is_terminal():
+            timeouts += 1
+            if timeouts % 10 != 1 or not _is_terminal():
                 continue
             # Recovery can win between the timeout and this ledger read. If
             # the worker has since exited, consume its diagnostics below before

@@ -517,6 +517,21 @@ def test_external_worker_exit_rechecks_exact_execution_before_failure(monkeypatc
     assert get.call_count == 2
 
 
+def test_waiter_does_not_read_the_ledger_on_every_second(monkeypatch):
+    """Process exit is the wakeup; a long-running worker must not cost one ledger open a second."""
+    from cron import scheduler
+
+    process = Mock()
+    process.wait.side_effect = [subprocess.TimeoutExpired(cmd="worker", timeout=1.0)] * 60 + [0]
+    # Running while the process lives; the post-exit read sees the finished row.
+    get = Mock(side_effect=lambda _id: {
+        "id": "exec-1", "status": "completed" if process.wait.call_count > 60 else "running"})
+    monkeypatch.setattr(scheduler, "get_execution", get, raising=False)
+
+    assert scheduler._wait_for_external_cron_worker_body(process, execution_id="exec-1") is True
+    assert get.call_count <= 7
+
+
 def test_terminal_early_return_reaps_a_real_worker_process(monkeypatch):
     """End-to-end zombie guard: after the early return the real worker process
     must be reaped without the test itself calling wait()/poll() — reading
