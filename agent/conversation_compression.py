@@ -3073,6 +3073,17 @@ def _carry_session_state_to_child(agent: Any, old_session_id: str, old_title: An
     from agent.agent_init_session import agent_interface
     store = agent_interface(agent)
     sessions = store.sessions if store is not None else None
+    # A hosted-room member's ``bot_room`` row carries ``Group: <room_id>`` as its identity: RoomLink admission
+    # refuses the session without it, and titles are unique, so naming the child would strip it (#173652).
+    parent_source = None
+    with _swallow('Could not read the parent session source: %s'):
+        if sessions is not None:
+            record = sessions.get(old_session_id)
+            parent_source = record.source if record is not None else None
+        else:
+            parent_source = (agent._session_db.get_session(old_session_id) or {}).get("source")
+    if parent_source == "bot_room":
+        return
     _src = None
     with _swallow('Could not read title provenance: %s'):
         _src = (sessions.get_title_source(old_session_id) if sessions is not None

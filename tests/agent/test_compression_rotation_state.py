@@ -1818,3 +1818,30 @@ class TestAbortedRotationDoesNotGrowParent:
 
         assert calls["n"] == 1, "the pre-flush guard never read the parent row"
         assert agent.session_id != parent  # rotation still happened
+
+
+@pytest.mark.parametrize("source,title_stays", [("bot_room", True), ("cli", False)])
+def test_hosted_room_title_stays_on_its_row_across_rotation(tmp_path, monkeypatch, source, title_stays):
+    """#173652: RoomLink admits a member only while its ``bot_room`` row carries ``Group: <room_id>``;
+    an ordinary session's title still follows the conversation to the compression child."""
+    from types import SimpleNamespace
+
+    from agent import compression_automation
+    from agent.conversation_compression import _carry_session_state_to_child
+    from persistence.conversation.lineage import CompressionChild
+    from persistence.conversation.messages import NewMessage
+
+    monkeypatch.setattr(compression_automation, "carry_compression_automation", lambda *_: None)
+    with open_persistence(profile_scope(home=tmp_path)) as handle:
+        seed_session(handle, "root", source, title="Group: room-1")
+        handle.lineage.publish_compression_child(
+            "root", CompressionChild("child", "api_server"),
+            [NewMessage.from_live({"role": "user", "content": "summary"})], require_compression_lease=False,
+        )
+        agent = SimpleNamespace(persistence=handle, _session_db=object(), session_id="child")
+
+        _carry_session_state_to_child(agent, "root", "Group: room-1")
+
+        kept, moved = ("root", "child") if title_stays else ("child", "root")
+        assert handle.sessions.get_title(kept) == "Group: room-1"
+        assert handle.sessions.get_title(moved) is None
