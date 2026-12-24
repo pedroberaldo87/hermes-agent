@@ -1517,6 +1517,21 @@ class TestTeamsRequireMention:
         assert adapter.handle_message.await_count == (1 if dispatched else 0)
         assert adapter._fetch_attachment_bytes.await_count == (1 if dispatched else 0)
 
+    @pytest.mark.anyio
+    async def test_unnamed_channel_session_is_named_after_team_and_channel(self):
+        adapter = self._make_adapter()
+        adapter._fetch_team_names = AsyncMock(return_value=("Apollo", {}))
+        ctx = MagicMock()
+        ctx.activity = self._activity("channel")
+        ctx.activity.conversation.name = None
+        ctx.activity.attachments = []
+        # The default channel: same id as the team, and no name anywhere.
+        ctx.activity.channel_data = SimpleNamespace(
+            team=SimpleNamespace(id="19:team@thread.tacv2", name=None),
+            channel=SimpleNamespace(id="19:team@thread.tacv2", name=None))
+        await adapter._on_message(ctx)
+        assert adapter.handle_message.await_args.args[0].source.chat_name == "Apollo > General"
+
     @pytest.mark.parametrize("yaml_value, env_value, expected", [
         (None, None, False),      # opt-in: absent key leaves every conversation ungated
         (True, None, True),

@@ -29,7 +29,7 @@ from pathlib import Path
 from threading import Lock
 from time import monotonic
 from typing import Any, Callable, Coroutine, Dict, Iterator, Optional
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 from weakref import WeakSet
 
 try:
@@ -104,6 +104,9 @@ _ALLOWED_TEAMS_SERVICE_HOSTS = frozenset({"smba.trafficmanager.net", "smba.infra
 # Conservative conversation-ID charset (``thread.skype`` / ``thread.tacv2`` suffixes included) so a
 # hostile value cannot path-traverse out of ``/v3/conversations/<id>/activities``.
 _TEAMS_CONV_ID_RE = re.compile(r"^[A-Za-z0-9:@\-_.]+$")
+# Team/channel names are looked up per team and kept this long, failures included.
+_TEAM_NAMES_TTL = 600.0
+_TEAM_NAMES_TIMEOUT = 5.0
 _BF_TOKEN_SCOPE = "https://api.botframework.com/.default"
 _TEAMS_SDK_URLS = (_DEFAULT_TEAMS_SERVICE_URL, _BF_TOKEN_SCOPE, "https://login.microsoftonline.com")  # NO_PROXY must bypass all
 
@@ -590,6 +593,8 @@ class TeamsAdapter(BasePlatformAdapter):
         self._dedup = MessageDeduplicator(max_size=1000)
         # chat_id → ConversationReference so proactive cards use the right conversation type.
         self._conv_refs: dict[str, Any] = {}
+        # team_id → (expiry, team name, {channel id: name}) for naming channel sessions.
+        self._team_names: dict[str, tuple[float, str, dict[str, str]]] = {}
         self._require_mention: bool = self._parse_require_mention(config)
         # Outbound activity ids (bounded) so require_mention can exempt replies to our own messages.
         self._sent_ids: deque = deque(maxlen=500)
@@ -719,6 +724,56 @@ class TeamsAdapter(BasePlatformAdapter):
                 # Never buffer .content — a lying Content-Length must not OOM the gateway.
                 return await read_httpx_body_with_limit(response, media_type="attachment")
 
+    async def _channel_chat_name(self, activity: Any) -> str:
+        """``<team> > <channel>`` for a channel message, whose ``conversation.name`` Teams leaves
+        empty. Names missing from the activity are fetched from the connector; ``""`` if unknown."""
+        data = getattr(activity, "channel_data", None)
+        team = getattr(data, "team", None)
+        channel = getattr(data, "channel", None)
+        team_id = getattr(team, "id", None)
+        if not isinstance(team_id, str) or not _TEAMS_CONV_ID_RE.match(team_id):
+            return ""
+        channel_id = getattr(channel, "id", None)
+        team_name = getattr(team, "name", None)
+        channel_name = getattr(channel, "name", None)
+        if not isinstance(team_name, str) or not team_name or not isinstance(channel_name, str):
+            fetched_team, channels = await self._fetch_team_names(team_id, getattr(activity, "service_url", None))
+            if not isinstance(team_name, str) or not team_name:
+                team_name = fetched_team
+            if not isinstance(channel_name, str) or not channel_name:
+                channel_name = channels.get(channel_id, "") if isinstance(channel_id, str) else ""
+        # The default channel shares the team's id and comes without a name.
+        if not channel_name and channel_id == team_id:
+            channel_name = "General"
+        return " > ".join(part for part in (team_name, channel_name) if part)
+
+    async def _fetch_team_names(self, team_id: str, service_url: Any) -> tuple[str, dict[str, str]]:
+        """(team name, {channel id: name}) from the Bot Framework connector, cached per team."""
+        cached = self._team_names.get(team_id)
+        if cached and cached[0] > monotonic():
+            return cached[1], cached[2]
+        # A failed refresh keeps the names already known: the chat name is part of the session prompt.
+        name, channels = (cached[1], cached[2]) if cached else ("", {})
+        # The bot token only goes to an allowlisted connector host.
+        base = _validate_teams_service_url(service_url if isinstance(service_url, str) else _DEFAULT_TEAMS_SERVICE_URL)
+        if base:
+            try:
+                import httpx
+                headers = {"Authorization": f"Bearer {await self._get_botframework_token()}"}
+                url = f"{base}v3/teams/{quote(team_id, safe='')}"
+                async with httpx.AsyncClient(timeout=_TEAM_NAMES_TIMEOUT, headers=headers) as client:
+                    details = await client.get(url)
+                    details.raise_for_status()
+                    name = str(details.json().get("name") or "")
+                    listing = await client.get(f"{url}/conversations")
+                    listing.raise_for_status()
+                    channels = {str(c["id"]): str(c["name"]) for c in listing.json().get("conversations") or []
+                                if c.get("id") and c.get("name")}
+            except Exception as e:
+                logger.warning("[teams] Could not look up team/channel names: %s", e)
+        self._team_names[team_id] = (monotonic() + _TEAM_NAMES_TTL, name, channels)
+        return name, channels
+
     async def _on_message(self, ctx: ActivityContext[MessageActivity]) -> None:
         activity = ctx.activity
         # Teams writes the bot's conversation identity as ``28:<app id>`` (activity.recipient) while
@@ -755,6 +810,11 @@ class TeamsAdapter(BasePlatformAdapter):
             user_name=getattr(from_account, "name", None) or "",
             guild_id=getattr(conv, "tenant_id", None) or self._tenant_id,
             message_id=msg_id)
+        # Name lookups spend the bot's token, so only for a sender the gateway authorizes.
+        if (not source.chat_name and getattr(conv, "conversation_type", None) == "channel"
+                and await authorization_ready(self)
+                and self._is_sender_authorized(source.user_id, source.chat_type, source.chat_id) is True):
+            source.chat_name = await self._channel_chat_name(activity)
         # The fetch spends the bot's token and disk on a sender-chosen file: only the gateway's explicit True
         # permits it. The message still dispatches so the runner applies denial/pairing.
         attachments = getattr(activity, "attachments", None) or []
