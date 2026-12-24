@@ -918,7 +918,8 @@ compression:
 # browser screenshot analysis, web page summarization, TTS audio-tag insertion,
 # and context compression.
 #
-# By default these run on your main provider and model.  You do NOT need to change anything
+# By default these run on your main provider and model (image tasks use another configured
+# provider when the main one cannot see images).  You do NOT need to change anything
 # here for normal usage.
 #
 # WARNING: Overriding these with providers other than OpenRouter or Nous Portal
