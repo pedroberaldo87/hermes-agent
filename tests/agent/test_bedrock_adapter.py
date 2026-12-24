@@ -1687,6 +1687,17 @@ class TestImageBase64Decoding:
         assert isinstance(img_block["source"]["bytes"], bytes)
         assert img_block["source"]["bytes"] == raw_png
 
+    @pytest.mark.parametrize("part", [
+        {"type": "input_image", "image_url": "data:image/png;base64,iVBORw0KGgo="},
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}},
+    ])
+    def test_responses_and_anthropic_image_parts_are_kept(self, part):
+        from agent.bedrock_adapter import _convert_content_to_converse
+
+        blocks = _convert_content_to_converse([part])
+
+        assert blocks == [{"image": {"format": "png", "source": {"bytes": b"\x89PNG\r\n\x1a\n"}}}]
+
     def test_invalid_base64_falls_back_to_encode(self):
         from agent.bedrock_adapter import _convert_content_to_converse
 

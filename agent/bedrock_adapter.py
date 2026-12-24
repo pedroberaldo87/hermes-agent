@@ -839,6 +839,22 @@ def _image_block_from_data_url(url: str) -> dict:
     return {"image": {"format": media_type.split("/")[-1] if "/" in media_type else "jpeg", "source": {"bytes": raw_bytes}}}
 
 
+def _image_part_url(part: dict) -> str:
+    """URL of an image part: Chat ``image_url``, Responses ``input_image`` (bare string) or
+    Anthropic ``image`` source block (base64 source rebuilt as a data URL)."""
+    if part.get("type") == "image":
+        source = part.get("source")
+        if not isinstance(source, dict):
+            return ""
+        if source.get("type") == "base64" and source.get("data"):
+            return f"data:{source.get('media_type') or 'image/jpeg'};base64,{source['data']}"
+        return str(source.get("url") or "")
+    image_url = part.get("image_url")
+    if isinstance(image_url, dict):
+        image_url = image_url.get("url")
+    return image_url if isinstance(image_url, str) else ""
+
+
 def _convert_content_to_converse(content) -> list[dict]:
     """OpenAI content → Converse blocks; blank text → placeholder, remote image URLs → text reference."""
     if not isinstance(content, list):
@@ -849,9 +865,8 @@ def _convert_content_to_converse(content) -> list[dict]:
             blocks.append({"text": _safe_text(part)})
         elif isinstance(part, dict) and part.get("type", "") == "text":
             blocks.append({"text": _safe_text(part.get("text", ""))})
-        elif isinstance(part, dict) and part.get("type", "") == "image_url":
-            image_url = part.get("image_url", {})
-            url = image_url.get("url", "") if isinstance(image_url, dict) else ""
+        elif isinstance(part, dict) and part.get("type", "") in {"image_url", "input_image", "image"}:
+            url = _image_part_url(part)
             blocks.append(_image_block_from_data_url(url) if url.startswith("data:") else {"text": f"[Image: {url}]"})
     return blocks or [dict(_PLACEHOLDER_BLOCK)]
 
