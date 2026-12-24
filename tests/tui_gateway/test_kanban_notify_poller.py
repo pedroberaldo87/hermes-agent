@@ -19,6 +19,7 @@ from hermes_cli import kanban_db_connect as kbc
 from hermes_cli import kanban_db_notify as kbn
 from tui_gateway.server import (
     _collect_kanban_notifications,
+    _detached_ws_transport,
     _format_kanban_event_text,
 )
 
@@ -56,6 +57,35 @@ def _sub_rows(tid: str) -> list:
 
 
 class TestCollectKanbanNotifications:
+    def test_sibling_tab_leaves_the_event_for_the_tab_that_created_the_task(self):
+        conn = kbc.connect()
+        try:
+            tid = kb.create_task(conn, title="notify tui", assignee="worker")
+            kbn.add_notify_sub(conn, task_id=tid, platform="tui", chat_id=SESSION_KEY,
+                               delivery_metadata={"origin_ui_session_id": "origin-sid"})
+        finally:
+            conn.close()
+        _complete(tid)
+        origin, sibling = _session(), _session()
+
+        with patch.dict("tui_gateway.server._sessions", {"origin-sid": origin, "sibling-sid": sibling}):
+            assert _collect_kanban_notifications(sibling) == []
+            assert len(_collect_kanban_notifications(origin)) == 1
+
+    def test_disconnected_origin_tab_leaves_the_event_to_a_sibling(self):
+        conn = kbc.connect()
+        try:
+            tid = kb.create_task(conn, title="notify tui", assignee="worker")
+            kbn.add_notify_sub(conn, task_id=tid, platform="tui", chat_id=SESSION_KEY,
+                               delivery_metadata={"origin_ui_session_id": "origin-sid"})
+        finally:
+            conn.close()
+        _complete(tid)
+        origin, sibling = {**_session(), "transport": _detached_ws_transport}, _session()
+
+        with patch.dict("tui_gateway.server._sessions", {"origin-sid": origin, "sibling-sid": sibling}):
+            assert len(_collect_kanban_notifications(sibling)) == 1
+
     def test_zero_sub_board_is_never_opened_writable(self):
         conn = kbc.connect()
         conn.close()

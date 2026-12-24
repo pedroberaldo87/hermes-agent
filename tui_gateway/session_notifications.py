@@ -525,7 +525,24 @@ def _kb_reclaim_stray_subs(_kbn, slug: str, session_key: str, stray: tuple) -> b
         return False
 
 
-def _kb_poll_board(_kb, slug: str, session_key: str, stray: tuple = (), unreclaimed: list | None = None) -> list:
+def _kb_sub_belongs_elsewhere(sub: dict, session: dict) -> bool:
+    """True when the tab that created this subscription is another live session that still polls its key. A
+    closed, disconnected, finalized or re-keyed origin leaves the row to any session on the durable key."""
+    origin = str((sub.get("delivery_metadata") or {}).get("origin_ui_session_id") or "")
+    if not origin:
+        return False
+
+    def owned_by_other(sessions) -> bool:
+        other = sessions.get(origin)
+        return (other is not None and other is not session and not other.get("_finalized")
+                and not _transport_is_dead(other.get("transport"))  # ty: ignore[unresolved-reference]  # from server.py
+                and str(other.get("session_key") or "") == sub.get("chat_id"))
+
+    return _notif_locked_sessions(owned_by_other, False)
+
+
+def _kb_poll_board(_kb, slug: str, session_key: str, stray: tuple = (), unreclaimed: list | None = None,
+                   session: dict | None = None) -> list:
     """Claim + format this session's unseen events on one board. One poller per live session: the board is not opened
     writable unless it has a subscription owned by this exact session (a failed read-only probe — locked/corrupt DB —
     falls through so delivery is preserved). A board whose stray-subscription reclaim failed lands in ``unreclaimed``."""
@@ -548,6 +565,8 @@ def _kb_poll_board(_kb, slug: str, session_key: str, stray: tuple = (), unreclai
             return []
         for sub in subs:
             if (sub.get("platform") or "").lower() != "tui" or sub.get("chat_id") != session_key:
+                continue
+            if _kb_sub_belongs_elsewhere(sub, session or {}):
                 continue
             sub_ident = dict(task_id=sub["task_id"], platform=sub["platform"], chat_id=sub["chat_id"],
                              thread_id=sub.get("thread_id") or "")
@@ -595,7 +614,8 @@ def _collect_kanban_notifications(session: dict) -> list:
     for slug, resolved in (_kb_board_key(_kb, board_meta) for board_meta in boards):
         unique.setdefault(resolved, slug)
     stray, unreclaimed = _kb_stray_delegate_keys(session, session_key), []
-    texts = [t for slug in unique.values() for t in _kb_poll_board(_kb, slug, session_key, stray, unreclaimed)]
+    texts = [t for slug in unique.values()
+             for t in _kb_poll_board(_kb, slug, session_key, stray, unreclaimed, session=session)]
     if stray and not unreclaimed:
         session["_kanban_stray_keys"] = ()  # every board is clean; stop probing
     return texts
