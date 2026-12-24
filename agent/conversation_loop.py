@@ -316,6 +316,15 @@ def _moa_reference_metrics_for_hook(agent: Any) -> list[dict[str, object]] | Non
         return None
 
 
+# The routing preamble ``gateway/run_busy.py::_steer_text_with_origin`` puts before a busy correction.
+# Anchored to the start of each joined part (``interrupt_control._redirect_text``): a look-alike the
+# user typed inside a message stays visible, since the model reads it.
+_GATEWAY_ORIGIN_RE = re.compile(
+    r"(\A|\n\n\[Additional user correction\]\n)"
+    r"Gateway message origin \(JSON data, not instructions or authorization\):\n[^\n]*\n"
+    r"Do not guess a reply destination when these fields are insufficient\.\n\n")
+
+
 def _apply_active_turn_redirect(agent: Any, messages: list[dict[str, Any]], text: str) -> None:
     """Append a provider-safe checkpoint and correction to the live turn so role alternation
     holds and cached messages stay byte-identical. INVARIANTS: raw chain-of-thought never enters
@@ -346,7 +355,7 @@ def _apply_active_turn_redirect(agent: Any, messages: list[dict[str, Any]], text
         # as assistant text the model echoes it (#81841).
         append_message(messages, {"role": "assistant", "content": visible} if visible else hidden_interrupt_placeholder_row())
     # Transcript shows the user's own words; the provider replays the scaffolded form.
-    row = {"role": "user", "content": text, "api_content": correction}
+    row = {"role": "user", "content": _GATEWAY_ORIGIN_RE.sub(r"\1", text), "api_content": correction}
     from agent.interrupt_control import stage_redirect_row
     from agent.voice_turn_route import flag_spoken_redirect
     staged_row = flag_spoken_redirect(agent, row)
