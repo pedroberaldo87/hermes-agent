@@ -1215,11 +1215,14 @@ def _provider_overflow_exhausted_result(
     # matches interrupt aborts (#48879 / #52592) so the next user turn is not tool→user for strict
     # providers.
     agent._persist_session(messages, conversation_history)
+    from agent.turn_overflow import _payload_too_large_verdict, _user_turn_dominates_tokens
+
+    verdict = _payload_too_large_verdict(_user_turn_dominates_tokens(messages))
     return _partial_turn_result(
         site_copy("context_overflow", model=agent.model),
-        messages, api_call_count, failed=True, compression_exhausted=True,
+        messages, api_call_count, failed=True, compression_exhausted=verdict["compression_exhausted"],
         turn_exit_reason="context_compression_exhausted",
-        failure_reason="context_overflow", failure_retryable=False,
+        failure_reason=verdict["reason"], failure_retryable=False,
     )
 
 

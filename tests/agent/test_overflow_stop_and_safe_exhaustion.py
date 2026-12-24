@@ -77,6 +77,39 @@ def _context_length(attempts, error="prompt is too long: 150000 tokens", *, pass
     return _recover_context_length(st, TurnRetryState(), error).result
 
 
+def _context_length_one_huge_user_turn(attempts):
+    from agent.turn_overflow import _recover_context_length
+    from agent.turn_retry_state import TurnRetryState
+
+    st = _recovery(attempts=attempts, messages=[
+        {"role": "assistant", "content": "y" * 40}, {"role": "user", "content": "z" * 4_000}])
+    return _recover_context_length(st, TurnRetryState(), "prompt is too long: 1212924 tokens").result
+
+
+@pytest.mark.parametrize("attempts", [3, 0], ids=["attempt-cap", "no-progress"])
+def test_context_overflow_from_one_huge_user_turn_keeps_the_session(attempts):
+    """A new session would drop healthy history over one pasted message (#145195)."""
+    result = _context_length_one_huge_user_turn(attempts)
+
+    assert result["failed"] is True
+    assert not result.get("compression_exhausted")
+    assert result["failure_reason"] == "payload_too_large"
+
+
+def test_rebuilt_request_still_too_large_from_one_huge_user_turn_keeps_the_session():
+    """After compaction shrank the history, the preflight fail-closed exit applies the same rule (#145195)."""
+    from agent.conversation_loop import _provider_overflow_exhausted_result
+
+    messages = [{"role": "assistant", "content": "y" * 40}, {"role": "user", "content": "z" * 4_000}]
+    st = _recovery(attempts=0, messages=messages)
+
+    result = _provider_overflow_exhausted_result(st.agent, messages, messages, 1, 150_000, 3)
+
+    assert result["failed"] is True
+    assert not result.get("compression_exhausted")
+    assert result["failure_reason"] == "payload_too_large"
+
+
 def _partial_stream_overflow():
     from agent.turn_truncation import recover_from_truncation
 

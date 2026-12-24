@@ -337,6 +337,15 @@ def _user_turn_dominates_payload(api_messages: Any, messages: Any) -> bool:
     return _last_user_message_bytes(wire) >= total_bytes * 0.5
 
 
+def _user_turn_dominates_tokens(messages: list[dict[str, Any]]) -> bool:
+    """``_user_turn_dominates_payload`` for a context overflow, which is measured in tokens (an
+    image's base64 bytes say little about its token cost)."""
+    from agent.model_metadata import estimate_messages_tokens_rough
+
+    newest = next((m for m in reversed(messages) if isinstance(m, dict) and m.get("role") == "user"), None)
+    return newest is not None and estimate_messages_tokens_rough([newest]) * 2 > estimate_messages_tokens_rough(messages)
+
+
 def _try_shrink_413_images(st: _Recovery, _retry: TurnRetryState, error_msg: str) -> Optional[OverflowVerdict]:
     """Shrink inline image data URLs before touching history compression on HTTP 413."""
     if _retry.payload_image_shrink_attempts >= _MAX_413_IMAGE_SHRINK_ATTEMPTS:
@@ -602,7 +611,9 @@ def _recover_context_length(st: _Recovery, _retry: TurnRetryState, error_msg: st
             reason=FailoverReason.server_error.value, retryable=True,
         )
 
-    exhausted = st.count_attempt("context_overflow", compression_exhausted=True)
+    # A fresh session only when earlier turns are what does not fit, as for a 413 (#167519).
+    exhausted = st.count_attempt(
+        "context_overflow", **_payload_too_large_verdict(_user_turn_dominates_tokens(st.messages)))
     if exhausted is not None:
         return exhausted
     agent._buffer_diagnostic_status(COMPRESSION_RETRY_TOO_LARGE_STATUS_TEMPLATE.format(
@@ -633,7 +644,7 @@ def _recover_context_length(st: _Recovery, _retry: TurnRetryState, error_msg: st
             _RETRY_HINT,
         ),
         log=("%sContext length exceeded: %s tokens. Cannot compress further.", agent.log_prefix, f"{new_tokens:,}"),
-        compression_exhausted=True,
+        **_payload_too_large_verdict(_user_turn_dominates_tokens(st.messages)),
     )
 
 
