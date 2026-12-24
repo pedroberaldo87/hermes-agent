@@ -270,3 +270,32 @@ def test_an_unreadable_config_after_start_keeps_the_listener_and_says_so(monkeyp
 
     assert result["started"] is True
     assert result["persist_error"] == "config service unavailable"
+
+
+def test_a_disable_saved_between_the_compare_and_the_write_is_not_lost(monkeypatch):
+    import threading
+
+    from hermes_cli.config import read_user_config_raw
+    from hermes_cli.config_backend import write_config_key
+    from hermes_constants import get_hermes_home
+
+    config_path = get_hermes_home() / "config.yaml"
+    config_path.write_text("wake_word:\n  phrase: hey worker\n", encoding="utf-8")
+    read = server._saved_wake_enabled
+    writers = []
+
+    def read_then_disable_elsewhere():
+        value = read()
+        if wake_word.is_listening() and not writers:  # the settle's re-read, after the start
+            writers.append(threading.Thread(target=write_config_key,
+                                            args=(config_path, "wake_word.enabled", False)))
+            writers[0].start()
+            writers[0].join(1)  # blocked on the settle's lock when the two are serialised
+        return value
+
+    monkeypatch.setattr(server, "_saved_wake_enabled", read_then_disable_elsewhere)
+
+    _click(monkeypatch, surface="auto", engine=lambda _cfg: _DeafToJose())
+    writers[0].join(10)
+
+    assert read_user_config_raw(config_path)["wake_word"]["enabled"] is False

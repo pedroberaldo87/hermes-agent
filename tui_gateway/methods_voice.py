@@ -364,19 +364,24 @@ def _settle_enabling_gesture(transport, saved: object) -> dict | None:
     choice is the latest intent: on stays on (nothing to write); off stops this listener and
     returns ``None``. Otherwise the reply fields; when the write (or the re-read) fails, the
     listener keeps running for the session and ``persist_error`` / ``persist_if`` say so."""
+    from hermes_cli import config as config_mod
+    from hermes_constants import get_hermes_home
     from speech.wake_word.phrases import wake_on
     unsaved = {"enabled_persisted": False, "persist_if": _saved_wake_token(saved)}
     try:
-        now = _saved_wake_enabled()
+        # One lock over the compare and the write: every config writer takes it, so a disable saved
+        # meanwhile lands either before the read or after this write, never between them.
+        with config_mod._CONFIG_LOCK, config_mod._path_write_lock(get_hermes_home() / "config.yaml", "config"):
+            now = _saved_wake_enabled()
+            if now == saved:
+                error = _persist_wake_enabled(True)
+                return {**unsaved, "persist_error": error} if error else {"enabled_persisted": True}
     except Exception as e:  # health: allow BLE001 -- the listener already runs; an unreadable config must not orphan it, the caller reports it
         return {**unsaved, "persist_error": str(e) or type(e).__name__}
-    if now != saved:
-        if wake_on(now):
-            return {"enabled_persisted": False}
-        _release_wake_for_transport(transport)
-        return None
-    error = _persist_wake_enabled(True)
-    return {**unsaved, "persist_error": error} if error else {"enabled_persisted": True}
+    if wake_on(now):
+        return {"enabled_persisted": False}
+    _release_wake_for_transport(transport)
+    return None
 
 
 def _owner_result(rid, field: str, ok, **extra) -> dict:
