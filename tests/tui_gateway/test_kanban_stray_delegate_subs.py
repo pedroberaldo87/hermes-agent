@@ -113,3 +113,25 @@ def test_reclaims_a_subscription_bound_to_a_misrouted_childs_continuation(tmp_pa
         assert _chat_ids(tid) == ["parent"]
     finally:
         db.close()
+
+
+def test_reclaims_a_subscription_left_on_a_compacted_predecessor(tmp_path):
+    """A card subscribed before compaction names a key no tab polls; the continuation takes it over."""
+    db = open_persistence(profile_scope(home=tmp_path))
+    try:
+        _create(db, "old", "desktop")
+        db.messages.append(SessionId("old"), NewMessage(role="user", content="start the card"))
+        tid = _subscribed_task("old")
+        session = {"session_key": "old"}
+        with patch.object(server, "_get_db", lambda: db):
+            server._kb_stray_delegate_keys(session, "old")
+            db.lineage.publish_compression_child(
+                SessionId("old"), CompressionChild(session_id=SessionId("new"), source="desktop"),
+                [NewMessage(role="user", content="summary")], require_compression_lease=False)
+            session["session_key"] = "new"
+            texts = server._collect_kanban_notifications(session)
+
+        assert len(texts) == 1 and tid in texts[0]
+        assert _chat_ids(tid) == ["new"]
+    finally:
+        db.close()

@@ -489,23 +489,26 @@ def _kb_board_key(_kb, board_meta) -> tuple[str, str]:
 
 
 def _kb_stray_delegate_keys(session: dict, session_key: str) -> tuple:
-    """This session's marked delegate subagent ids, looked up once per live session. Before the reserved child
-    kept its ``_delegate_from`` marker, ``kanban_create`` resolved the parent's key to the unmarked child and
-    subscribed the card under the child's id, so its completions went to the subagent (#150198)."""
-    if (cached := session.get("_kanban_stray_keys")) is not None:
-        return cached
+    """Dead or misrouted keys whose subscriptions belong to this session, looked up once per session key: its
+    marked delegate subagent ids (before the reserved child kept its ``_delegate_from`` marker, ``kanban_create``
+    resolved the parent's key to the unmarked child and subscribed the card under the child's id, #150198), and
+    the compression ancestors it continues (a card subscribed before the rotation names a key nobody polls)."""
+    if (cached := session.get("_kanban_stray_keys")) is not None and cached[0] == session_key:
+        return cached[1]
     import sqlite3
     from persistence.core.errors import PermanentStoreError, StoreUnavailable, TransientStoreError
     try:
         with _session_db(session) as db, _persistence_for(db) as persistence:
             if persistence is None:
                 return ()  # store unavailable: not cached, so a later poll retries
-            keys = persistence.lineage.delegate_descendant_ids(session_key)
+            chain = persistence.lineage.lineage(session_key)
+            ancestors = chain[:chain.index(session_key)] if session_key in chain else ()
+            keys = (*persistence.lineage.delegate_descendant_ids(session_key), *ancestors)
     except (sqlite3.Error, TransientStoreError, PermanentStoreError, StoreUnavailable) as exc:
         # busy/locked store: not cached, so a later poll retries
         _notif_log_failure("kanban stray-subscription lookup failed", exc)
         return ()
-    session["_kanban_stray_keys"] = keys
+    session["_kanban_stray_keys"] = (session_key, keys)
     return keys
 
 
@@ -597,7 +600,7 @@ def _collect_kanban_notifications(session: dict) -> list:
     stray, unreclaimed = _kb_stray_delegate_keys(session, session_key), []
     texts = [t for slug in unique.values() for t in _kb_poll_board(_kb, slug, session_key, stray, unreclaimed)]
     if stray and not unreclaimed:
-        session["_kanban_stray_keys"] = ()  # every board is clean; stop probing
+        session["_kanban_stray_keys"] = (session_key, ())  # every board is clean; stop probing
     return texts
 
 
