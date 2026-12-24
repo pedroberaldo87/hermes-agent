@@ -410,7 +410,9 @@ def test_complete_goal_mode_rejected_by_judge(monkeypatch, tmp_path):
     assert "error" in d
     assert "Goal completion rejected by judge" in d["error"]
     assert "missing verification evidence" in d["error"]
-    assert f"parents=[{goal_task_id}]" in d["error"]
+    # A parent edge to this unfinished task would strand the continuation if it blocks.
+    assert "WITHOUT parents" in d["error"] and goal_task_id in d["error"]
+    assert "parents=[" not in d["error"]
 
     # Verify the task is NOT completed in the DB
     conn2 = kbc.connect()

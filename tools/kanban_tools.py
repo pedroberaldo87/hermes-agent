@@ -489,7 +489,8 @@ _GOAL_GATE_MESSAGES = {
         "continue": (
             "Goal completion rejected by judge: {reason}. To proceed, either: (1) provide "
             "explicit acceptance evidence in your summary matching the task's criteria, or (2) "
-            "create continuation tasks with parents=[{tid}] and keep this task alive.")},
+            "create continuation tasks WITHOUT parents, naming {tid} in their body (a parent "
+            "edge would strand them if this task blocks), and keep this task alive.")},
     "kanban_request_review": {
         "blocked": (
             "Goal review handoff rejected: judge ruled the goal unachievable — {reason}. "
