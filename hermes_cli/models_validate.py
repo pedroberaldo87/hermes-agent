@@ -514,6 +514,22 @@ def _validate_minimax(req: _Request) -> Optional[dict[str, Any]]:
     )
 
 
+def _foreign_model_owner(model: str, provider: str, *, family: str) -> Optional[tuple[str, str]]:
+    """``(provider, model id as its catalog spells it)`` for another direct provider whose shipped catalog
+    lists *model*; None for *provider*'s own *family* (hidden and snapshot ids) and for unknown names."""
+    from hermes_cli.models import detect_static_provider_for_model
+
+    name = model.strip().lower()
+    if family in name:
+        return None
+    # Catalogs spell versions with dots; a typed id may use hyphens (gpt-5-6-sol).
+    for candidate in (name, re.sub(r"(?<=\d)-(?=\d)", ".", name)):
+        hit = detect_static_provider_for_model(candidate, provider)
+        if hit and hit[0] != provider:
+            return hit
+    return None
+
+
 def _validate_anthropic(req: _Request) -> Optional[dict[str, Any]]:
     """Native Anthropic: /v1/models needs x-api-key (or OAuth Bearer) + anthropic-version, so the
     generic Bearer probe 401s — use the native fetcher. None (fall through) when no token is
@@ -524,9 +540,16 @@ def _validate_anthropic(req: _Request) -> Optional[dict[str, Any]]:
     if models is None:
         return None
     match = _match_in_catalog(req.lookup, models, suggest_query=req.requested)
+    if (verdict := match.verdict(req)) is not None:
+        return verdict
+    if not req.base_url or base_url_host_matches(req.base_url, "api.anthropic.com"):
+        if hit := _foreign_model_owner(req.lookup, "anthropic", family="claude"):
+            owner, owner_model = hit
+            return _reject(f"`{req.requested}` is not an Anthropic model; {owner} lists it. "
+                           f"Switch provider too: /model {owner_model} --provider {owner}")
     # Accept anyway — Anthropic gates newer/preview models (snapshot IDs, early access) behind
     # accounts even though they aren't listed on /v1/models.
-    return match.verdict(req) or _soft_accept(
+    return _soft_accept(
         f"Note: `{req.requested}` was not found in Anthropic's /v1/models listing. "
         f"It may still work if you have early-access or snapshot IDs."
         f"{match.suggestion_text}"

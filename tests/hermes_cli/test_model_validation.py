@@ -855,3 +855,12 @@ def test_picker_payload_omits_ids_the_validator_rejects_for_whitespace():
     assert "claude-opus-4.6" in by_slug["anthropic"]
     assert "Go reasoning" in by_slug["omniroute"]
     assert "Meta Llama 3.1 8B" in by_slug["lmstudio"]
+
+
+def test_anthropic_rejects_another_providers_model_but_soft_accepts_unlisted_claude():
+    with patch("hermes_cli.models._fetch_anthropic_models", return_value=["claude-opus-4-6"]):
+        foreign = validate_requested_model("gpt-5-6-sol", "anthropic")
+        hidden = validate_requested_model("claude-early-access-9", "anthropic")
+    assert foreign["accepted"] is False
+    assert "/model gpt-5.6-sol --provider " in foreign["message"]  # the spelling that provider accepts
+    assert hidden["accepted"] is True and hidden["recognized"] is False
