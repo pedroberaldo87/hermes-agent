@@ -1649,9 +1649,14 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
             max_iterations = room.max_iterations
             ctx.enabled_toolsets = list(room.enabled_toolsets)
         try:
-            model, runtime_kwargs = runner._resolve_session_agent_runtime(
-                source=ctx.source, session_key=ctx.session_key, user_config=ctx.user_config,
-            )
+            primary_error = None
+            try:
+                model, runtime_kwargs = runner._resolve_session_agent_runtime(
+                    source=ctx.source, session_key=ctx.session_key, user_config=ctx.user_config,
+                )
+            except Exception as exc:
+                from gateway.session_api_turn import runtime_for_caller_route
+                primary_error, (model, runtime_kwargs) = exc, runtime_for_caller_route(exc)
             # Stashed turn-locally by _resolve_session_agent_runtime when the primary's credentials failed and
             # a fallback was resolved before any agent exists (#74349); one-shot per turn.
             from agent.primary_auth_fallback import (
@@ -1661,6 +1666,8 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
             resolved_model, resolved_route = model, route_snapshot(runtime_kwargs)
             from gateway.session_api_turn import prepare_api_runtime
             model, runtime_kwargs = prepare_api_runtime(model, runtime_kwargs)
+            if primary_error is not None and not (model and runtime_kwargs.get("base_url")):
+                raise primary_error
             if policy and policy.model and not pending_fallback_notice:
                 # The frozen route's model, unless resolution just fell back: the fallback entry's
                 # model is the one this agent must send (#112600).
