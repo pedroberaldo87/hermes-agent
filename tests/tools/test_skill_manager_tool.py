@@ -794,6 +794,21 @@ class TestSkillManageDispatcher:
         rec = usage.get("test-skill") or {}
         assert rec.get("created_by") in {"learn", None, "", False}
 
+    @pytest.mark.parametrize("origin", ["subagent", "cron"])
+    def test_unattended_session_create_is_curator_managed(self, tmp_path, origin):
+        from tools.skill_provenance import reset_current_write_origin, set_current_write_origin
+
+        token = set_current_write_origin(origin)
+        try:
+            with _skill_dir(tmp_path):
+                raw = skill_manage(action="create", name="test-skill", content=VALID_SKILL_CONTENT)
+                from tools.skill_usage import load_usage
+                usage = load_usage()
+        finally:
+            reset_current_write_origin(token)
+        assert json.loads(raw)["success"] is True
+        assert usage["test-skill"]["created_by"] == "agent"
+
 
 
 

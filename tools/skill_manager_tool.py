@@ -808,12 +808,17 @@ def apply_skill_pending(payload: dict[str, Any], origin: str = "foreground") -> 
     """Replay a staged skill write, bypassing the gate (the /skills approve handler). A write the
     background-review fork staged keeps its mandatory scan; only the scan, not the fork's other
     guards, follows it, since the approving user has not skill_view'd the target."""
-    from tools.skill_provenance import BACKGROUND_REVIEW
     token = _skill_gate_bypass.set(True)
-    bg_token = _replaying_background_write.set(origin == BACKGROUND_REVIEW)
+    bg_token = _replaying_background_write.set(origin == skill_provenance.BACKGROUND_REVIEW)
+    # An approved subagent/cron create keeps its author. The review fork's origin is not rebound:
+    # that would re-arm its guards against the approving user.
+    origin_token = (skill_provenance.set_current_write_origin(origin)
+                    if origin in skill_provenance.UNATTENDED_PLATFORMS else None)
     try:
         return _skill_manage_from(payload)
     finally:
+        if origin_token is not None:
+            skill_provenance.reset_current_write_origin(origin_token)
         _replaying_background_write.reset(bg_token)
         _skill_gate_bypass.reset(token)
 
@@ -875,8 +880,8 @@ def _publish_success(action, name, result, *, file_path, absorbed_into, task_id,
         except Exception:
             logger.warning("Could not forward cron references for approved skill %s", name, exc_info=True)
             result["cron_warning"] = f"Check scheduled jobs: could not update skill references from '{name}' to '{destination}'."
-    # Curator telemetry: only the background review fork marks a skill agent-created
-    # (foreground creates belong to the user). A recoverable curator archive keeps its
+    # Curator telemetry: only unattended writers (review fork, subagent, cron) mark a skill
+    # agent-created (foreground creates belong to the user). A recoverable curator archive keeps its
     # record as STATE_ARCHIVED (`hermes curator status`/`restore`); only a hard delete forgets.
     with suppress(Exception):
         # During the curator consolidation pass, a verified consolidation must be RECOVERABLE: archival into
@@ -885,7 +890,7 @@ def _publish_success(action, name, result, *, file_path, absorbed_into, task_id,
         # archive primitive instead of permanent rmtree so a misjudged consolidation can be undone (#29912).
         # Foreground, user-directed deletes keep their existing hard-delete semantics.
         if action == "create":
-            skill_usage.record_created(name, agent_created=skill_provenance.is_background_review(),
+            skill_usage.record_created(name, agent_created=skill_provenance.is_unattended_writer(),
                                        task_id=task_id, session_id=session_id)
         elif action in {"patch", "edit", "write_file", "remove_file"}:
             skill_usage.bump_patch(name, action=action, task_id=task_id, session_id=session_id)

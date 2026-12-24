@@ -214,11 +214,12 @@ are true:
 2. Its name is **not** in `~/.hermes/skills/.hub/lock.json` (hub-installed skills).
 3. Its `.usage.json` entry has `"created_by": "agent"` or `"agent_created": true`.
 
-Currently, only the **background self-improvement review fork** sets this marker
-— when it creates a new umbrella skill during its periodic review pass (~every 10
-agent turns). The background fork runs with a write origin of `"background_review"`
-(via `tools/skill_provenance.py`), which is the only path that triggers the
-`mark_agent_created()` call in `skill_manage`.
+Skills created by an **unattended writer** get this marker: the background
+self-improvement review fork (when it creates a new umbrella skill during its
+periodic review pass, ~every 10 agent turns), a delegated subagent, and a cron
+job. `skill_manage` decides this from the write origin (`"background_review"`,
+`"subagent"` or `"cron"`, see `tools/skill_provenance.py`). This includes a skill
+you asked for inside a delegated task or a cron prompt.
 
 Skills the foreground agent creates via `skill_manage(action="create")` during a
 conversation (including `/learn`) are **not** marked as agent-created — they are

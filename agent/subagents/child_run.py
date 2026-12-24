@@ -674,7 +674,9 @@ def _validate_child_output_schema(
             str(getattr(child, "session_id", "") or ""), delegation_id=_kernel_owner_session_id(child),
         ):
             _retry_prompt = append_output_contract(build_retry_message(_schema_errors), _output_schema)
-            _retry_result = child.run_conversation(
+            # A copied context: the child's write origin must not stick to the parent's thread.
+            _retry_result = contextvars.copy_context().run(
+                child.run_conversation,
                 user_message=_retry_prompt,
                 task_id=child_task_id,
                 stream_callback=relay_child_text, conversation_history=_history,

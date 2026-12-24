@@ -1,6 +1,6 @@
-"""Skill write-origin provenance: a ContextVar separating background-review skill writes from foreground
-user-directed writes (the curator only curates skills the self-improvement review fork created; skills a user
-asked for belong to the user). run_agent.py binds the origin before each tool loop, mirroring
+"""Skill write-origin provenance: a ContextVar separating unattended skill writes (review fork, subagent, cron)
+from foreground user-directed writes (the curator manages skills an unattended writer created; skills a user
+asked for in a conversation belong to the user). run_agent.py binds the origin before each tool loop, mirroring
 AIAgent._memory_write_origin: ``token = set_current_write_origin(...)`` / ``reset_current_write_origin(token)``."""
 
 import contextvars
@@ -18,12 +18,23 @@ def reset_current_write_origin(token: contextvars.Token[str]) -> None:
 
 
 def get_current_write_origin() -> str:
-    """"foreground" for any regular agent (CLI, gateway, cron, subagent); "background_review" for the review fork."""
+    """"background_review" for the review fork, "subagent"/"cron" for those sessions, else the
+    foreground value ("foreground"/"assistant_tool")."""
     return _write_origin.get()
 
 
 def is_background_review() -> bool:
     return get_current_write_origin() == BACKGROUND_REVIEW
+
+
+# Sessions whose agent platform doubles as their write origin: nobody is there to ask for a skill.
+UNATTENDED_PLATFORMS = ("subagent", "cron")
+
+
+def is_unattended_writer() -> bool:
+    """Whether a skill created now is the agent's own (curator-managed) rather than the user's.
+    Provenance only: edit/delete guards stay on ``is_background_review()``."""
+    return is_background_review() or get_current_write_origin() in UNATTENDED_PLATFORMS
 
 
 # Attendedness is orthogonal to origin: an explicit ``/refine`` fork IS a background review (every
