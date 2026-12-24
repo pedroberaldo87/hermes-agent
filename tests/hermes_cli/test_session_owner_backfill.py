@@ -109,3 +109,28 @@ def test_backfill_treats_empty_string_profile_as_legacy(client):
     assert resp.status_code == 200
     assert resp.json()["stamped"] == 1
     assert _profiles(get_hermes_home() / "state.db")["legacy-empty"] == "default"
+
+
+def test_backfill_leaves_a_store_owned_by_a_standalone_gateway_alone(client, monkeypatch):
+    """A separate gateway holds the owner lock: answer a no-op, never a 409 (split topology)."""
+    from types import SimpleNamespace
+
+    from gateway.runtime_ownership import ProfileOwnership
+    from hermes_constants import get_hermes_home
+
+    db_path = get_hermes_home() / "state.db"
+    _seed(db_path, [("legacy-null", None)])
+    monkeypatch.setattr(
+        "hermes_cli.gateway_runtime.discover_gateway_endpoint",
+        lambda home, **_: SimpleNamespace(endpoint=object()),
+    )
+    owner = ProfileOwnership()
+    owner.reserve([get_hermes_home()])
+    try:
+        resp = client.post("/api/sessions/owner-backfill", json={})
+    finally:
+        owner.close()
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["stamped"] == 0
+    assert _profiles(db_path)["legacy-null"] is None

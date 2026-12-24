@@ -1291,6 +1291,16 @@ def _owner_store_for(request: Request, profile: Optional[str]):
     return None if authority is None else authority_persistence(authority)
 
 
+async def _standalone_gateway_owns(profile: Optional[str]) -> bool:
+    """Whether a live gateway outside this process answers for *profile*'s home (read-only probe)."""
+    from hermes_cli.gateway_runtime import discover_gateway_endpoint
+    from hermes_cli.web_server_sessions import _session_db_path_for_profile
+
+    home = _session_db_path_for_profile(profile).parent
+    discovery = await asyncio.to_thread(discover_gateway_endpoint, home, timeout=1.5)
+    return discovery.endpoint is not None
+
+
 @manage_router.post("/api/sessions/owner-backfill")
 async def backfill_session_owner_profiles(body: SessionOwnerBackfill, request: Request):
     """Stamp legacy ``profile_name = NULL`` rows with the serving-profile identity.
@@ -1315,6 +1325,10 @@ async def backfill_session_owner_profiles(body: SessionOwnerBackfill, request: R
             # A live gateway owns this store: it is the only writer (the offline maintenance lock
             # would 409 every Desktop boot), so the idempotent stamp runs on its own connection.
             stamped = await asyncio.to_thread(owner_store.sessions.backfill_session_owners, stamp=stamp)
+        elif await _standalone_gateway_owns(body.profile):
+            # A gateway in another process owns this store and stamps these rows itself when it
+            # brings the profile up, so there is nothing to reserve or write from here.
+            stamped = 0
         else:
             stamped = await asyncio.to_thread(
                 _with_db, body.profile, lambda store: store.sessions.backfill_session_owners(stamp=stamp),
