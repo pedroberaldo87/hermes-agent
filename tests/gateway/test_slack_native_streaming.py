@@ -372,3 +372,30 @@ class TestDisconnectCleanup:
         client.chat_stopStream.assert_awaited()
         assert client.chat_stopStream.await_args.kwargs["channel"] == "D1"
         assert not adapter._active_streams
+
+
+class TestDisconnectBestEffort:
+    @pytest.mark.asyncio
+    async def test_cancelled_seal_still_stops_socket_and_releases_lock(self):
+        adapter, client = _make_adapter()
+        await adapter.send_draft("D1", 7, "Dangling", metadata=META)
+
+        sealing = asyncio.Event()
+
+        async def _hang(**_):
+            sealing.set()
+            await asyncio.Event().wait()
+
+        client.chat_stopStream = AsyncMock(side_effect=_hang)
+        adapter._stop_socket_mode_handler = AsyncMock()
+        adapter._release_platform_lock = MagicMock()
+
+        task = asyncio.create_task(adapter.disconnect())
+        await asyncio.wait_for(sealing.wait(), timeout=5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        adapter._stop_socket_mode_handler.assert_awaited()
+        adapter._release_platform_lock.assert_called_once()
+        assert not adapter._active_streams

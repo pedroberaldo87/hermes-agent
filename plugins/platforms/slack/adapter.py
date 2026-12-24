@@ -1176,9 +1176,12 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
                 closer = getattr(client, method_name, None)
                 if not callable(closer):
                     continue
-                result = closer()
-                if inspect.isawaitable(result):
-                    await result
+                try:  # one client that will not close must not strand the others
+                    result = closer()
+                    if inspect.isawaitable(result):
+                        await result
+                except Exception:  # pragma: no cover - defensive logging
+                    logger.warning("[Slack] Closing a workspace client failed", exc_info=True)
                 break
 
     @staticmethod
@@ -1881,25 +1884,41 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
                 parent_chat_id, exc)
         return None
 
+    async def _teardown_step(self, label: str, step: Awaitable[Any]) -> None:
+        """Await one disconnect step; its failure is logged so the later steps still run."""
+        try:
+            await step
+        except Exception:  # pragma: no cover - defensive logging
+            logger.warning("[Slack] %s failed during disconnect", label, exc_info=True)
+
     async def disconnect(self) -> None:
         """Disconnect from Slack."""
         self._running = False
-        # Seal dangling native streams so no live-typing indicator survives a restart.
-        for key, stream in list(self._active_streams.items()):
-            await self._seal_stream(key, stream)
-        self._active_streams.clear()
-        # A watchdog that lost the cancel race must not block cleanup/lock release.
-        await self._cancel_socket_watchdog("[Slack] Watchdog task raised during disconnect")
-        # Finalize native streams while workspace clients are still live —
-        # shutdown safety net for cancellation/reconnect races.
-        for key, stream in list(self._native_task_card_streams.items()):
-            await self._stop_native_task_card_stream(key, stream)
-        await self._stop_socket_mode_handler()
-        await self._close_workspace_clients()
-        self._app = self._app_token = self._proxy_url = self._bot_user_id = None
-        self._team_clients, self._team_bot_user_ids = {}, {}
-        self._channel_team, self._dm_conversation_cache = {}, {}
-        self._release_platform_lock()
+        # The gateway bounds this call by cancelling it: each ``finally`` keeps the later cleanup
+        # and the lock release reachable when a Slack API call hangs.
+        try:
+            # Seal dangling native streams so no live-typing indicator survives a restart.
+            for key, stream in list(self._active_streams.items()):
+                await self._teardown_step("Sealing a stream", self._seal_stream(key, stream))
+            # A watchdog that lost the cancel race must not block cleanup/lock release.
+            await self._cancel_socket_watchdog("[Slack] Watchdog task raised during disconnect")
+            # Finalize native streams while workspace clients are still live —
+            # shutdown safety net for cancellation/reconnect races.
+            for key, stream in list(self._native_task_card_streams.items()):
+                await self._teardown_step(
+                    "Stopping a task card stream", self._stop_native_task_card_stream(key, stream))
+        finally:
+            try:
+                await self._cancel_socket_watchdog("[Slack] Watchdog task raised during disconnect")
+                await self._teardown_step("Stopping Socket Mode", self._stop_socket_mode_handler())
+                await self._teardown_step("Closing workspace clients", self._close_workspace_clients())
+            finally:
+                self._active_streams.clear()
+                self._native_task_card_streams.clear()
+                self._app = self._app_token = self._proxy_url = self._bot_user_id = None
+                self._team_clients, self._team_bot_user_ids = {}, {}
+                self._channel_team, self._dm_conversation_cache = {}, {}
+                self._release_platform_lock()
         logger.info("[Slack] Disconnected")
 
     @staticmethod
