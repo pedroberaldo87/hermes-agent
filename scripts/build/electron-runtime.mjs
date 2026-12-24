@@ -13,6 +13,25 @@ import { lockImporters } from './pnpm-lock.mjs'
 // `run` runs the installer; node-deps passes one that kills it once its run loses the checkout lock.
 const runInstaller = (file, args, options) => execFileSync(file, args, { ...options, stdio: 'inherit' })
 
+// Electron's installer downloads a large release archive, so one dropped connection would fail the
+// whole build. It prints its error to the inherited terminal, which leaves only its exit status here.
+const RETRY_DELAYS_MS = [2_000, 4_000]
+const sleepSync = ms => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) }
+
+/** Exit status 1 is the installer's own failure. A signal or a lost checkout lock is not retried. */
+function runWithRetry(run, file, args, options) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return run(file, args, options)
+    } catch (error) {
+      if (error.status !== 1 || attempt >= RETRY_DELAYS_MS.length) throw error
+      console.warn(`electron-runtime: Electron installer failed; retrying in ${RETRY_DELAYS_MS[attempt] / 1000}s`
+        + ` (attempt ${attempt + 2} of ${RETRY_DELAYS_MS.length + 1})`)
+      sleepSync(RETRY_DELAYS_MS[attempt])
+    }
+  }
+}
+
 /** @param {{ source: string, install?: boolean, env?: NodeJS.ProcessEnv, run?: typeof runInstaller }} options @returns {string} */
 export function prepareElectronRuntime({ source, install = true, env = process.env, run = runInstaller }) {
   source = resolve(source)
@@ -58,7 +77,7 @@ export function prepareElectronRuntime({ source, install = true, env = process.e
     copyFileSync(env.HERMES_VC_RUNTIME, join(binding, 'vcruntime140.dll'))
   }
   console.log(`electron-runtime: preparing locked Electron ${version} (${process.platform}-${process.arch})...`)
-  run(process.execPath, [join(packageRoot, 'install.js')], { cwd: source, env: installerEnv })
+  runWithRetry(run, process.execPath, [join(packageRoot, 'install.js')], { cwd: source, env: installerEnv })
   if (!prepared()) throw new Error('Electron installer did not produce the prepared host runtime')
   return executable
 }
