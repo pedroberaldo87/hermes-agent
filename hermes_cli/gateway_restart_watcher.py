@@ -103,7 +103,7 @@ _SOURCE = textwrap.dedent(
                     _popen_kwargs["env"] = {{**_base_env, _WINDOWS_GATEWAY_BREAKAWAY_ENV: "0"}}
                     subprocess.Popen(cmd, **_popen_kwargs)
             elif start_gateway_job is not None and _stdio_fh and start_gateway_job(
-                    cmd, env=_base_env, cwd=os.getcwd(), log_path=_log_dir / "gateway-stdio.log"):
+                    cmd, env=_base_env, cwd=_respawn_cwd or os.getcwd(), log_path=_log_dir / "gateway-stdio.log"):
                 pass  # a launchd job: its LAN access outlives whoever ran this one
             else:
                 if _respawn_env_overlay:

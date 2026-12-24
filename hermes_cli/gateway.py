@@ -1017,6 +1017,12 @@ before the relaunch it is verifying has even started (#107002).
 """
 
 
+def _replay_cwd(run_argv: list[str]) -> str | None:
+    """The cwd a replayed ``python -m hermes_cli.main`` argv needs: a store interpreter finds the
+    package only through the checkout it was started in. None for launchers, which carry their own path."""
+    return str(PROJECT_ROOT) if list(run_argv[1:3]) == ["-m", "hermes_cli.main"] else None
+
+
 def _spawn_gateway_restart_watcher(old_pid: int, run_argv: list[str], *, host: bool | None = None, home: str | None = None) -> bool:
     """Spawn the detached watcher that respawns ``run_argv`` once ``old_pid`` exits. Watcher and respawn
     both need platform-appropriate detach: POSIX setsid; on Windows ``start_new_session`` does NOT detach
@@ -1030,8 +1036,9 @@ def _spawn_gateway_restart_watcher(old_pid: int, run_argv: list[str], *, host: b
     # the watcher respawns it under CREATE_NO_WINDOW detach flags so the gateway owns one hidden
     # console all descendants inherit and nothing flashes (#54220/#56747). The spec helper
     # normalizes the interpreter and captures a stable cwd + env overlay (HERMES_HOME,
-    # VIRTUAL_ENV, PYTHONPATH) so the respawn doesn't depend on the watcher's cwd. No-op on POSIX.
-    respawn_cwd = ""
+    # VIRTUAL_ENV, PYTHONPATH) so the respawn doesn't depend on the watcher's cwd. No-op on POSIX,
+    # where only a ``-m`` argv needs its cwd back.
+    respawn_cwd = _replay_cwd(run_argv) or ""
     # See gateway_windows.windowless_gateway_restart_spec. See #54220, #56747.
     respawn_env_overlay: dict[str, str] = {}
     if sys.platform == "win32":

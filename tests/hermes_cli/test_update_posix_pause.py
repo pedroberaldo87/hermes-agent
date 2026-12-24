@@ -68,6 +68,28 @@ def test_a_prompt_while_the_gateways_are_paused_takes_its_default_at_once(tmp_pa
     assert not (tmp_path / ".update_prompt.json").exists()
 
 
+@pytest.mark.platforms("posix")
+def test_a_replayed_module_gateway_starts_in_the_install_root(tmp_path, monkeypatch):
+    """A recorded ``python -m hermes_cli.main`` argv imports the package only from the checkout."""
+    from hermes_cli import update_cmd_posix_pause as pause
+    from hermes_cli.gateway import PROJECT_ROOT
+
+    states = iter([("absent", None), ("adopt", 99)])
+    seen: dict = {}
+
+    class _Proc:
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(pause, "_gateway_on_home", lambda *_args: next(states))
+    monkeypatch.setattr(pause, "_bare_replay_env", lambda _home: {})
+    monkeypatch.setattr(pause.subprocess, "Popen", lambda _argv, **kwargs: seen.update(kwargs) or _Proc())
+    entry = {"pid": 4242, "home": str(tmp_path), "argv": ["python3", "-m", "hermes_cli.main", "gateway", "run"]}
+
+    assert pause._relaunch_bare(entry) == 99
+    assert seen["cwd"] == str(PROJECT_ROOT)
+
+
 _KILLED_AFTER_RECORDING = """
     import os, signal, sys
     from hermes_cli import update_cmd_posix_pause as m, update_pause_record as r

@@ -56,3 +56,23 @@ def test_restart_watcher_relaunches_from_an_interpreter_without_site_packages(tm
         "the restart watcher never relaunched the gateway command"
         + (f"; stdio log:\n{stdio.read_text(errors='replace')}" if stdio.exists() else ""))
     assert os.path.getsize(marker) == 2
+
+
+def test_restart_watcher_starts_a_module_gateway_in_the_install_root(tmp_path, monkeypatch):
+    """A recorded ``python -m hermes_cli.main`` argv imports the package only from the checkout (#167895)."""
+    marker = tmp_path / "cwd"
+    python = tmp_path / "python"
+    python.write_text(f'#!/bin/sh\npwd -P > "{marker}"\n', encoding="utf-8")
+    python.chmod(0o755)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.chdir(tmp_path)
+
+    assert gateway._spawn_gateway_restart_watcher(
+        _dead_pid(), [str(python), "-m", "hermes_cli.main", "gateway", "run"], host=False)
+
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and not (marker.exists() and marker.read_text().endswith("\n")):
+        time.sleep(0.1)
+    assert Path(marker.read_text().strip()) == gateway.PROJECT_ROOT.resolve()
