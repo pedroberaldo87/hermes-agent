@@ -66,8 +66,12 @@ class TelegramPendingProbeMixin:
         get_webhook_info = getattr(bot, "get_webhook_info", None)
         if not callable(get_webhook_info):
             return False
+        from plugins.platforms.telegram.adapter import _await_with_thread_deadline
+
         try:
-            info = await asyncio.wait_for(get_webhook_info(), probe_timeout)  # type: ignore[arg-type]
+            info = await _await_with_thread_deadline(
+                get_webhook_info(), timeout=probe_timeout, label="heartbeat get_webhook_info",
+                dump_on_blocked_loop=False)
         except (TimeoutError, OSError):
             return False  # connectivity symptom for the get_me() path, not a stuck-queue signal
         pending = int(getattr(info, "pending_update_count", 0) or 0)

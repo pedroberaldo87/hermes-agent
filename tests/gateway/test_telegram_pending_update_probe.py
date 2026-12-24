@@ -199,3 +199,26 @@ async def test_short_confirm_passes_do_not_speed_up_dispatch_stall_watchdog():
         await asyncio.wait_for(adapter._polling_heartbeat_loop(), 10)
     assert 30 in delays  # the flicker really did shorten passes
     assert reported_at and reported_at[0] >= 90 * tg_adapter._INGRESS_DISPATCH_STALL_HEARTBEATS
+
+
+@pytest.mark.asyncio
+async def test_probe_returns_when_webhook_info_absorbs_cancellation():
+    """A request that swallows its cancellation must not park the heartbeat loop."""
+    adapter = _make_adapter(pending=0)
+    release = asyncio.Event()
+
+    async def stuck():
+        try:
+            await release.wait()
+        except asyncio.CancelledError:
+            await release.wait()
+            raise
+
+    adapter._app.bot.get_webhook_info = stuck
+    probe = asyncio.create_task(adapter._probe_pending_updates(adapter._app.bot, 0.05))
+    try:
+        done, _ = await asyncio.wait({probe}, timeout=5)
+        assert done, "the probe waited for the abandoned request"
+        assert probe.result() is False
+    finally:
+        release.set()

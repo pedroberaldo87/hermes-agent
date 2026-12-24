@@ -2042,7 +2042,10 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 # No get_me() ⇒ not a live polling client (torn down / test double): exit, don't spin.
                 if not callable(getattr(bot, "get_me", None)):
                     return
-                await asyncio.wait_for(bot.get_me(), PROBE_TIMEOUT)
+                # Thread deadline, not wait_for: a probe that absorbs cancellation would park this loop
+                # and the wedged-recovery watchdog above would never run again.
+                await _await_with_thread_deadline(
+                    bot.get_me(), timeout=PROBE_TIMEOUT, label="heartbeat get_me", dump_on_blocked_loop=False)
                 # get_me() refreshes PTB's cached bot user: adopt a BotFather rename before routing on it.
                 self._bot_identity_checked_at = time.monotonic()
                 self._note_bot_username(getattr(bot, "username", None))
@@ -2167,7 +2170,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 reason="polling progress verifier: updater not running")
             return
         try:
-            await asyncio.wait_for(app.bot.get_me(), PROBE_TIMEOUT)
+            await _await_with_thread_deadline(
+                app.bot.get_me(), timeout=PROBE_TIMEOUT, label="verifier get_me", dump_on_blocked_loop=False)
         except Exception as probe_err:
             if self._verifier_stale(generation, progress):
                 return
