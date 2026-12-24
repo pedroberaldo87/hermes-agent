@@ -910,7 +910,8 @@ class SessionAuthority:
                             raw=None, owner_raw=None, relay_arrival=None):
         # Off the loop and in admission order: the redelivery reconcile reads the ledger it decides
         # against, so a concurrent first delivery of the same message cannot slip between them.
-        from gateway.session_ingress_media import drop_capture_lease, reconcile_native_retry, release_unheld_media
+        from gateway.session_ingress_media import (
+            connector_scoped_request_id, drop_capture_lease, reconcile_native_retry, release_unheld_media)
         fresh = payload.get('native_text_v1', {}).get('media', [])
         session_id = self._current_owner(session_id)
         store = authority_persistence(self)
@@ -919,6 +920,8 @@ class SessionAuthority:
             with self._raw_lock:
                 self._raw_publishing += 1
         try:
+            request_id = connector_scoped_request_id(store, principal_id=principal_id, session_id=session_id,
+                                                     request_id=request_id, payload=payload)
             payload = reconcile_native_retry(store, principal_id=principal_id, session_id=session_id,
                                              request_id=request_id, payload=payload, raw=raw)
             # A /retry re-send's rewrite runs inside the admission's own write; an exact replay runs no rewrite.

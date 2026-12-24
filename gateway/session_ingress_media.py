@@ -271,6 +271,25 @@ def _committed_arrival_context(payload, retained):
     return {**payload, 'native_text_v1': envelope}
 
 
+def connector_scoped_request_id(store, *, principal_id, session_id, request_id, payload):
+    """Provider message ids are counted per bot/account, so after a credential swap the new one reuses
+    ids the old one already admitted. Such a reuse (another connector, another message) takes its own
+    identity; everything else keeps the bare id, so committed rows still reconcile their redeliveries."""
+    envelope = payload.get('native_text_v1', {})
+    connector = envelope.get('provenance', {}).get('connector')
+    if connector is None:
+        return request_id
+    row = store.admissions.find(principal_id=principal_id, session_id=session_id, request_id=request_id)
+    if row is None:
+        return request_id
+    committed = row.payload.get('native_text_v1', {})
+    if (committed.get('provenance', {}).get('connector') in (None, connector)
+            or (row.payload.get('text'), committed.get('timestamp'))
+            == (payload.get('text'), envelope.get('timestamp'))):
+        return request_id
+    return f'{request_id}:connector:{connector}'
+
+
 def reconcile_native_retry(store, *, principal_id, session_id, request_id, payload, raw=None):
     """A redelivered native message (lost provider ACK, Relay buffer replay) re-downloads its media
     under a fresh disposable staging name, so its captured path differs from the committed one.
