@@ -1,5 +1,6 @@
 """Tests for the platform adapter registry and dynamic Platform enum."""
 
+import os
 import threading
 from unittest.mock import MagicMock
 
@@ -644,3 +645,75 @@ def test_registry_walk_from_plugin_load_worker_does_not_wait_on_parent(monkeypat
     assert sorted(e.name for e in reg.plugin_entries()) == ["reentrant", "sibling"]
     assert nested == [nested_sees_sibling]
     assert abandoned == []
+
+
+def test_a_load_worker_asking_for_a_deferred_platform_does_not_wait_on_its_parent(monkeypatch):
+    """A plugin's register() runs on a fresh deadline worker while the sweep holds the discovery lock."""
+    monkeypatch.setattr(plugins_loader, "_resolve_plugin_load_timeout", lambda: 0.5)
+    reg = PlatformRegistry()
+    discovery_lock = threading.RLock()
+    abandoned = []
+
+    class Ctx:
+        def _abandon_load(self):
+            abandoned.append(True)
+
+    def loader():
+        with discovery_lock:
+            pass
+
+    reg.register_deferred("deferred", loader)
+    with discovery_lock:
+        plugins_loader.run_with_load_deadline("probe", Ctx(), lambda: reg.get("deferred"))
+        # Skipped, not deleted: reported unresolved so the YAML loader keeps the platform's settings.
+        _entries, unresolved = plugins_loader.run_with_load_deadline(
+            "probe", Ctx(), lambda: reg.configured_load(lambda _name: True))
+
+    assert unresolved is True
+    assert abandoned == []
+
+
+def test_a_load_worker_does_not_wait_on_a_deferred_load_another_thread_started(monkeypatch):
+    monkeypatch.setattr(plugins_loader, "_resolve_plugin_load_timeout", lambda: 0.5)
+    reg = PlatformRegistry()
+    discovery_lock = threading.RLock()
+    started = threading.Event()
+    abandoned = []
+
+    class Ctx:
+        def _abandon_load(self):
+            abandoned.append(True)
+
+    def loader():
+        started.set()
+        with discovery_lock:
+            pass
+
+    reg.register_deferred("deferred", loader)
+    other = threading.Thread(target=reg.get, args=("deferred",), daemon=True)
+    with discovery_lock:
+        other.start()
+        assert started.wait(5)
+        assert plugins_loader.run_with_load_deadline("probe", Ctx(), lambda: reg.get("deferred")) is None
+    other.join(5)
+
+    assert abandoned == []
+
+
+def test_the_gateway_env_bridge_covers_plugin_tasks_without_running_discovery(monkeypatch):
+    from gateway.run import _bridge_auxiliary_config_to_env
+    from hermes_cli import plugins
+
+    calls = []
+    monkeypatch.setattr(plugins, "get_plugin_auxiliary_tasks", lambda: calls.append(True) or [])
+    monkeypatch.setenv("AUXILIARY_MY_PLUGIN_TASK_MODEL", "")
+
+    monkeypatch.setenv("AUXILIARY_VIDEO_MODEL", "")
+
+    # A YAML ``on:`` key and a blank value must neither break the bridge nor be exported as "None".
+    _bridge_auxiliary_config_to_env(
+        {True: {"model": "x"}, "video": {"model": None}, "my_plugin_task": {"model": "small-model"}})
+
+    assert os.environ["AUXILIARY_MY_PLUGIN_TASK_MODEL"] == "small-model"
+    assert os.environ["AUXILIARY_VIDEO_MODEL"] == ""
+    assert calls == []

@@ -1831,23 +1831,23 @@ def _bridge_max_turns_to_env(agent_cfg: Any) -> None:
 
 def _bridge_auxiliary_config_to_env(_auxiliary_cfg: dict) -> None:
     """Bridge auxiliary model/endpoint overrides (vision, approval, plugins); compression reads yaml."""
-    _aux_bridged_keys = {"vision", "approval"}
-    try:
-        from hermes_cli.plugins import get_plugin_auxiliary_tasks
-        for _entry in get_plugin_auxiliary_tasks():
-            _aux_bridged_keys.add(_entry["key"])
-    except Exception:
-        pass  # plugin discovery failure must not break startup; built-in bridging stays intact
+    from hermes_cli.config_defaults import DEFAULT_CONFIG
+    # A plugin's task is a configured block core does not ship, named as register_auxiliary_task accepts.
+    # Asking the plugin registry runs discovery inside this import: it waits on the boot sweep, whose
+    # plugins may be waiting on this import (their register() imports gateway.run).
+    _aux_bridged_keys = {"vision", "approval"} | {
+        k for k in _auxiliary_cfg
+        if isinstance(k, str) and k.replace("_", "").isalnum() and k not in DEFAULT_CONFIG["auxiliary"]}
     for _task_key in _aux_bridged_keys:
         _task_cfg = _auxiliary_cfg.get(_task_key, {})
         if not isinstance(_task_cfg, dict):
             continue
         _upper = _task_key.upper()
-        _prov = str(_task_cfg.get("provider", "")).strip()
+        _prov = str(_task_cfg.get("provider") or "").strip()
         if _prov and _prov != "auto":
             os.environ[f"AUXILIARY_{_upper}_PROVIDER"] = _prov
         for _field, _suffix in (("model", "MODEL"), ("base_url", "BASE_URL"), ("api_key", "API_KEY")):
-            _value = str(_task_cfg.get(_field, "")).strip()
+            _value = str(_task_cfg.get(_field) or "").strip()
             if _value:
                 os.environ[f"AUXILIARY_{_upper}_{_suffix}"] = _value
 

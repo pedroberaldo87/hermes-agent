@@ -375,7 +375,7 @@ class PlatformRegistry:
             global_key = (None, name)
             event = self._inflight.get(scoped_key)
             load_key = scoped_key
-            if event is None and name not in entries and self._loading.get():
+            if name not in entries:
                 from hermes_cli.plugins_loader import in_plugin_load_worker
                 if in_plugin_load_worker():
                     return  # on a deadline worker: never block on a sibling load the parent may hold the lock for; caller sees it unloaded
@@ -475,6 +475,7 @@ class PlatformRegistry:
             entries = list({**self._entries, **self._scoped_entries.get(scope, {})}.values())
             unresolved = {name for (owner, name) in self._consumed_loaders if owner in (None, scope)}
             unresolved.update(name for (owner, name) in self._failed_loads if owner in (None, scope))
+            unresolved.update(self._pending_names(scope))  # skipped on a deadline worker (see _resolve)
             unresolved.difference_update(entry.name for entry in entries)
         return entries, any(wanted(name) for name in unresolved)
 
