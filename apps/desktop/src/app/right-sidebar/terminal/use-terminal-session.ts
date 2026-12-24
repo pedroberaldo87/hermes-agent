@@ -317,13 +317,16 @@ export function useTerminalSession({
     const session = createSessionAttemptController(id, {
       isDisposed: () => disposed,
       isReplayingHistory: () => history.isReplaying(),
-      onStarted: started => {
+      onStarted: (started, size) => {
         // Only a start that succeeded: a failed one leaves the harness to time out.
         if (boot && boot.ptyStarted === undefined) {
           boot.ptyStarted = performance.now()
         }
 
-        lastSentSize = { cols: term.cols, rows: term.rows }
+        // A fit while the start was pending had no session to resize: compare
+        // against what the PTY was asked for, and send the current size if it moved.
+        lastSentSize = size
+        fitAndResize()
         shellNameRef.current = started.shell || 'shell'
         setShellName(started.shell || 'shell')
         onShellRef.current?.(started.shell || 'shell')

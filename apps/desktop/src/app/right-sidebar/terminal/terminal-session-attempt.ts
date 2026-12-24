@@ -53,8 +53,9 @@ interface SessionAttemptOptions {
   isDisposed: () => boolean
   /** True while restored local history is parsing; its query replies must not reach the shell. */
   isReplayingHistory: () => boolean
-  /** The attempt adopted a live session: seed size, shell name and selection. */
-  onStarted: (session: HermesTerminalSession) => void
+  /** The attempt adopted a live session: seed size, shell name and selection. `size`
+   *  is what the start asked the PTY for; xterm may have been refitted since. */
+  onStarted: (session: HermesTerminalSession, size: { cols: number; rows: number }) => void
   /** Cwd for the next shell; read at each start so a retry follows a `cd`. */
   resolveCwd: () => string
   /** Runs once start metadata says whether the server replays history itself. */
@@ -160,9 +161,11 @@ export function createSessionAttemptController(
       adoptTerminalGateway(id, gateway)
     }
 
+    const size = { cols: term.cols, rows: term.rows }
+
     void terminalApi
       // Prefer the last observed cwd so retry/relaunch stays in the same directory.
-      .start({ cols: term.cols, cwd: resolveCwd(), restoreKey: id, resumeOnly, rows: term.rows, ...gateway })
+      .start({ ...size, cwd: resolveCwd(), restoreKey: id, resumeOnly, ...gateway })
       .then(async session => {
         // No registry to pick from (Webapp, early boot): main routed it.
         if (!gateway && session.connectionId) {
@@ -195,7 +198,7 @@ export function createSessionAttemptController(
         restoreHistory()
         attemptSessionId = session.id
         sessionIdRef.current = session.id
-        onStarted(session)
+        onStarted(session, size)
 
         subscriptions.push(
           terminalApi.onData(session.id, (data, options) => {

@@ -633,6 +633,47 @@ it('native Desktop: a removed gateway shows the exited state and never attaches'
   expect($terminals.get().some(tab => tab.id === id)).toBe(true)
 })
 
+// A fit that lands while the start is pending has no session to resize, so the
+// PTY must be brought to xterm's size once the start resolves.
+it('native Desktop: resizes the PTY when xterm changed size while the shell was starting', async () => {
+  let resolveStart: (session: { id: string; shell: string }) => void = () => {}
+  const resize = vi.fn(async () => true)
+  const start = vi.fn(
+    (_options: { cols: number; rows: number }) =>
+      new Promise<{ id: string; shell: string }>(resolve => {
+        resolveStart = resolve
+      })
+  )
+
+  delete window.document.documentElement.dataset.hermesDesktopHost
+  ;(window as unknown as { hermesDesktop: unknown }).hermesDesktop = {
+    terminal: {
+      attach: vi.fn(async () => true),
+      cwd: vi.fn(async () => null),
+      dispose: vi.fn(async () => true),
+      onData: vi.fn(() => () => {}),
+      onExit: vi.fn(() => () => {}),
+      resize,
+      start,
+      write: vi.fn(async () => true)
+    }
+  }
+  const { Terminal } = await import('@xterm/xterm')
+  const loadAddon = vi.spyOn(Terminal.prototype, 'loadAddon')
+  const id = createTerminal('/work')
+  render(<Harness id={id} />)
+  await waitFor(() => expect(start).toHaveBeenCalled())
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({ cols: 80, rows: 24 }))
+
+  const term = loadAddon.mock.contexts[0] as { cols: number }
+  term.cols = 76
+
+  await act(async () => resolveStart({ id: 'pty-1', shell: 'bash' }))
+
+  expect(resize).toHaveBeenCalledWith('pty-1', { cols: 76, rows: 24 })
+  loadAddon.mockRestore()
+})
+
 // First reveal used to compile WebGL in the same turn as open+fit (p100 892–1133ms).
 // The PTY has to be fitted and accepting input before that compile runs.
 it('fits and accepts input before WebGL attaches on a later frame', async () => {
