@@ -7,6 +7,7 @@ Helper names must not collide with server.py's own (``_cmd_`` / ``_toolset_`` / 
 
 import contextlib
 import sys
+import uuid
 from pathlib import Path
 from session_rules.automation import DEFAULT_MAX_TURNS
 
@@ -357,8 +358,9 @@ def _(rid, params: dict) -> dict:
         return _ok(rid, refusal)
     if session and _session_uses_compute_host(session):
         try:
+            # The supervisor keys its waiter on this id, and client rids repeat across connections.
             ack = _get_compute_host_supervisor().reload_mcp(
-                str(params.get("session_id") or ""), request_id=f"reload-mcp-{rid}")
+                str(params.get("session_id") or ""), request_id=f"reload-mcp-{uuid.uuid4().hex}")
         except Exception as exc:
             return _err(rid, 5019, f"compute-host reload_mcp failed: {exc}")
         if (resp := _compute_host_ack_error(rid, ack, 5019, "compute-host reload_mcp failed")) is not None:  # ty: ignore[unresolved-reference]  # rebound from server.py

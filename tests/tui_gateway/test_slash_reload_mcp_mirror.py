@@ -163,6 +163,18 @@ def test_compute_host_reload_mcp_uses_unique_request_ids_and_persists_always(mon
     assert reload_session.worker.commands == []
 
 
+def test_compute_host_reload_mcp_does_not_key_the_host_wait_on_the_client_rid(monkeypatch, reload_session):
+    """Two connections may send the same JSON-RPC id; each host wait needs its own key."""
+    _write_config(servers=reload_session.servers, confirm=True)
+    host = _ComputeHost({"type": "reload_mcp.ack", "response": {"result": {"status": "reloaded"}}})
+    _on_compute_host(monkeypatch, host)
+
+    for _ in range(2):
+        server._methods["reload.mcp"]("1", {"session_id": reload_session.sid, "confirm": True})
+
+    assert len(host.request_ids) == 2 and host.request_ids[0] != host.request_ids[1]
+
+
 def test_compute_host_reload_mcp_error_ack_does_not_persist_always(monkeypatch, reload_session):
     _write_config(servers=reload_session.servers, confirm=True)
     _on_compute_host(monkeypatch, _ComputeHost({"type": "control.error", "message": "host disconnected"}))
