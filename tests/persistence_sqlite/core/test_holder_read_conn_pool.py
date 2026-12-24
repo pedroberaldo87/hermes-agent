@@ -558,6 +558,23 @@ def test_no_read_connection_is_opened_without_descriptor_headroom(db, monkeypatc
     db._close_read_conn(conn)
 
 
+@pytest.mark.parametrize("open_fds, listings", [(1_000, 1), (3_900, 2)])
+def test_fd_listing_is_reused_longer_only_while_headroom_is_ample(monkeypatch, open_fds, listings):
+    from persistence.sqlite._state import readpool
+
+    clock, counted = [100.0], []
+    monkeypatch.setattr(readpool.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(readpool, "_fd_soft_limit", lambda: 4096)
+    monkeypatch.setattr(readpool, "_open_fd_count", lambda: counted.append(1) or open_fds)
+    monkeypatch.setattr(readpool, "_fd_usage_cache", (0.0, None))
+
+    assert readpool._fd_headroom_ok()
+    clock[0] += 1.0
+    assert readpool._fd_headroom_ok()
+
+    assert len(counted) == listings
+
+
 def test_fd_headroom_guard_fails_open_where_it_cannot_measure(monkeypatch):
     """No RLIMIT_NOFILE (Windows) means unmeasurable, not tight."""
     from persistence.sqlite._state import readpool

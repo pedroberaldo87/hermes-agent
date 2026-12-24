@@ -78,6 +78,10 @@ _FD_HEADROOM_RESERVE = 64
 # The fd count is a directory listing; cache it briefly so a read burst isn't a
 # syscall per query (staleness lets through at most the ceiling's worth of opens).
 _FD_USAGE_CACHE_SECONDS = 0.25
+# With this much room left above the reserve the count is nowhere near deciding anything, so it is kept longer: on a
+# process holding ~1,000 descriptors the listing itself was a large share of the CPU.
+_FD_AMPLE_HEADROOM = 8 * _FD_HEADROOM_RESERVE
+_FD_AMPLE_CACHE_SECONDS = 5.0
 
 _process_read_permits = threading.BoundedSemaphore(_READ_POOL_PROCESS_MAX)
 
@@ -181,11 +185,17 @@ def _fd_headroom_ok(*, need: int = 1, fresh: bool = False) -> bool:
     now = time.monotonic()
     with _fd_usage_lock:
         stamp, cached = _fd_usage_cache
-        cache_valid = not fresh and cached is not None and (now - stamp) < _FD_USAGE_CACHE_SECONDS
+        ample = cached is not None and cached >= 0 and soft - cached - _FD_HEADROOM_RESERVE >= _FD_AMPLE_HEADROOM
+        ttl = _FD_AMPLE_CACHE_SECONDS if ample else _FD_USAGE_CACHE_SECONDS
+        cache_valid = not fresh and cached is not None and (now - stamp) < ttl
+        if not cache_valid:
+            # Claim the refresh: concurrent readers answer from the old count instead of all listing at once.
+            _fd_usage_cache = (now, cached)
     if not cache_valid:
         cached = _open_fd_count()
         with _fd_usage_lock:
-            _fd_usage_cache = (now, cached)
+            # Stamped after the listing: a slow one must not be stale the moment it lands.
+            _fd_usage_cache = (time.monotonic(), cached)
     if cached is None:
         return True
     return cached >= 0 and soft - cached - need >= _FD_HEADROOM_RESERVE
