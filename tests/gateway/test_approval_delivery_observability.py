@@ -10,6 +10,7 @@ state only; never the command text.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from types import SimpleNamespace
 from typing import Any
@@ -22,7 +23,9 @@ import pytest
 # active during a test, so the probe must happen here at collection time.
 import gateway.run as gateway_run
 from gateway.run_turn_runner import TurnRunner
+from gateway.config import Platform
 from gateway.platforms.base import SendResult
+from gateway.session import SessionSource
 from approval import gate as _approval
 from approval import gateway_wait as wait_mod
 
@@ -141,9 +144,71 @@ def test_text_fallback_send_leaves_a_record(tmp_path, monkeypatch, caplog, text_
     runner._close_native_stream_boundary = lambda _why: None
 
     with caplog.at_level(logging.INFO, logger="gateway.run"):
-        runner._approval_notify_sync(dict(APPROVAL, request_id="req-1"))
+        with contextlib.nullcontext() if text_ok else pytest.raises(RuntimeError, match="not delivered"):
+            runner._approval_notify_sync(dict(APPROVAL, request_id="req-1"))
 
     text = [r for r in caplog.records if r.message.startswith("Exec approval text prompt send")]
     assert len(text) == 1 and text[0].levelno == level
     assert f"success={text_ok}" in text[0].message and "request_id=req-1" in text[0].message
     assert "rm -rf" not in text[0].message
+
+
+def test_prompt_undelivered_on_both_lanes_fails_the_wait_closed(tmp_path, monkeypatch):
+    """Nothing is on screen to answer, so the tool must not block for the approval timeout."""
+    _clear_queues()
+    (tmp_path / "config.yaml").write_text("display: {}")
+    monkeypatch.setattr(gateway_run, "_hermes_home", tmp_path)
+    monkeypatch.setattr("gateway.platforms.base_exec_approval.approval_timeout_seconds", lambda: 300)
+    monkeypatch.setattr(wait_mod._ctx, "_fire_approval_hook", lambda name, **kw: None)
+    monkeypatch.setattr(wait_mod, "_poll_event", lambda *_a, **_kw: pytest.fail("the wait must not be entered"))
+
+    class _FloodedAdapter:
+        typed_command_prefix = "/"
+
+        def pause_typing_for_chat(self, chat_id: str) -> None:
+            return None
+
+        async def send(self, chat_id: str, message: str, **k: Any) -> SendResult:
+            return SendResult(success=False, error="flood_control:52.0")
+
+    runner = object.__new__(TurnRunner)
+    runner._ctx = SimpleNamespace(
+        _status_adapter=_FloodedAdapter(), _status_chat_id="C1", _status_thread_metadata=None, session_key=SESSION)
+    runner._schedule = lambda coro, _label: SimpleNamespace(result=lambda timeout=None, _r=asyncio.run(coro): _r)
+    runner._close_native_stream_boundary = lambda _why: None
+
+    decision = wait_mod._await_gateway_decision(SESSION, runner._approval_notify_sync, dict(APPROVAL))
+
+    assert decision["notify_failed"] is True
+    assert not _approval._gateway_queues.get(SESSION)
+
+
+def test_api_run_prompt_is_published_although_the_chat_send_fails(tmp_path, monkeypatch):
+    """The API server's ``send()`` always fails: its run answers the prompt published after the send."""
+    (tmp_path / "config.yaml").write_text("display: {}")
+    monkeypatch.setattr(gateway_run, "_hermes_home", tmp_path)
+    monkeypatch.setattr("gateway.platforms.base_exec_approval.approval_timeout_seconds", lambda: 300)
+
+    class _NoSendAdapter:
+        typed_command_prefix = "/"
+
+        def pause_typing_for_chat(self, chat_id: str) -> None:
+            return None
+
+        async def send(self, chat_id: str, message: str, **k: Any) -> SendResult:
+            return SendResult(success=False, error="API server uses HTTP request/response, not send()")
+
+    published: list[str] = []
+    runner = object.__new__(TurnRunner)
+    runner._ctx = SimpleNamespace(
+        _status_adapter=_NoSendAdapter(), _status_chat_id="C1", _status_thread_metadata=None, session_key=SESSION,
+        source=SessionSource(platform=Platform.API_SERVER, chat_id="C1"))
+    runner._schedule = lambda coro, _label: SimpleNamespace(result=lambda timeout=None, _r=asyncio.run(coro): _r)
+    runner._close_native_stream_boundary = lambda _why: None
+    runner._approval_owner = (SimpleNamespace(
+        check_approval_generation=lambda *_a: None,
+        register_approval=lambda _sid, _gen, _route, data, **_kw: published.append(data["command"])), "s", 1)
+
+    runner._approval_notify_sync(dict(APPROVAL))
+
+    assert published == [APPROVAL["command"]]
