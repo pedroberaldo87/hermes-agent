@@ -33,7 +33,8 @@ _LEAN_ANCHOR_HEADING = "## Anchor Index (mechanically extracted, exact)"
 _LEAN_ANCHOR_BUDGET_CHARS = 7_000
 _ANCHOR_PATTERNS: list[tuple[str, re.Pattern[str], int]] = [
     ("PRs/issues", re.compile(r"#\d{3,6}\b"), 120),
-    ("commits", re.compile(r"\b[0-9a-f]{9,40}\b"), 40),
+    # A SHA carries a hex letter (all digits is a build number) and is not a UUID's tail group.
+    ("commits", re.compile(r"\b(?<![0-9a-fA-F]{4}-)(?=[0-9]*[a-f])[0-9a-f]{9,40}\b"), 40),
     ("branches", re.compile(r"\b(?:fix|feat|docs|refactor|chore|salvage|ent)/[A-Za-z0-9._/-]{3,60}"), 40),
     ("files", _FILE, 80),
     ("errors", re.compile(r"\b(?:[A-Z][a-zA-Z]*Error|Exception|ENOSPC|EACCES|SIGKILL|Traceback)\b[^\n]{0,90}"), 40),

@@ -100,6 +100,12 @@ def test_file_anchors_skip_long_nonmatches_without_losing_paths():
     assert 'files: 路径/a.py(x2), x/a.md/y.rs, lib/b.ts' in result
 
 
+def test_commit_anchors_ignore_build_numbers_and_uuid_tails():
+    text = 'memory d4e74cab-c16c-4e5b-a434-5aad31e0988f, build 262209022, fixed in ccc8db9e44c1'
+    result = _build_anchor_index([{'role': 'assistant', 'content': text}])
+    assert 'commits: ccc8db9e44c1\n' in result
+
+
 class TestLeanSingleAuxiliaryCall:
     def test_exactly_one_call_llm_per_lean_attempt(self):
         c = _mk_compressor()
