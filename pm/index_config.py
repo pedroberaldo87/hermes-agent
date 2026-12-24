@@ -257,7 +257,9 @@ def bridged_index_settings(ambient: Mapping[str, str]) -> dict[str, str]:
     """The uv index/transport settings *ambient* asks for, pip knobs translated.
 
     ``PIP_INDEX_URL`` beats pip.conf, as in pip; any explicit uv index knob beats both.
-    pip.conf's extra indexes travel with it, unless a pip or uv variable names its own.
+    pip.conf's extra indexes travel with a bridged primary index, unless a pip or uv variable
+    names its own. Alone (Raspberry Pi OS ships piwheels that way) they stay out: uv would
+    consult them before PyPI.
     """
     settings = {key: value for key, value in ambient.items() if is_forwarded(key)}
     conf_applies = not any(settings.get(key) for key in _UV_INDEX_KNOBS)
@@ -269,7 +271,7 @@ def bridged_index_settings(ambient: Mapping[str, str]) -> dict[str, str]:
         value = (ambient.get(pip_key) or "").strip()
         if value and not settings.get(uv_key):
             settings[uv_key] = value
-    if conf_applies and not settings.get("UV_EXTRA_INDEX_URL"):
+    if conf_applies and settings.get("UV_INDEX_URL") and not settings.get("UV_EXTRA_INDEX_URL"):
         extra = pip_conf_extra_index_urls(ambient)
         if extra:
             settings["UV_EXTRA_INDEX_URL"] = extra

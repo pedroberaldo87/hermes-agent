@@ -124,6 +124,11 @@ def test_pip_conf_extra_indexes_reach_uv(clean_index_env, monkeypatch):
     monkeypatch.setenv("UV_DEFAULT_INDEX", "https://explicit.example/simple")
     assert "UV_EXTRA_INDEX_URL" not in _base_environment()
 
+    # Without a replaced primary index, uv would put the extra one ahead of PyPI.
+    monkeypatch.delenv("UV_DEFAULT_INDEX")
+    pip_conf.write_text("[global]\nextra-index-url = https://wheels.example/simple\n", encoding="utf-8")
+    assert "UV_EXTRA_INDEX_URL" not in _base_environment()
+
 
 def test_streamed_runs_do_not_request_uv_debug_output(tmp_path, monkeypatch):
     import io
