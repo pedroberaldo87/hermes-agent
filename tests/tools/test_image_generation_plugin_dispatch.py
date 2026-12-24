@@ -122,6 +122,28 @@ class TestPluginDispatch:
         assert fal_calls[0]["upscale"] is True
         assert ig.UPSCALER_MODEL in result["note"] and "Krea Enhance" in result["note"]
 
+    @pytest.mark.parametrize("size,asked,sent", [
+        ((64, 64), None, "square"), ((40, 80), None, "portrait"), ((64, 64), "landscape", "landscape"),
+    ])
+    def test_edit_without_aspect_ratio_keeps_the_source_shape(self, monkeypatch, tmp_path, size, asked, sent):
+        from PIL import Image
+        from tools import image_generation_tool as ig
+
+        source = tmp_path / "source.png"
+        Image.new("RGB", size).save(source)
+        seen = []
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+        monkeypatch.setattr(ig, "_confine_source_images", lambda image_url, refs, task_id: (image_url, refs, None))
+        monkeypatch.setattr(
+            ig, "_dispatch_to_plugin_provider",
+            lambda prompt, aspect_ratio, **kwargs: seen.append(aspect_ratio) or json.dumps({"success": False}))
+
+        args = {"prompt": "brass hinges", "image_url": str(source)}
+        if asked:
+            args["aspect_ratio"] = asked
+        ig._handle_image_generate(args)
+        assert seen == [sent]
+
     def test_deepinfra_key_alone_does_not_select_image_backend(self, monkeypatch):
         """DeepInfra chat credentials do not imply consent to image billing."""
         from tools import image_generation_tool

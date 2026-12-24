@@ -6,8 +6,11 @@
 keys. Clarity upscaling is strictly per-call opt-in: default-on degraded text/CJK/faces.
 """
 
+import base64
+import io
 import json
 import logging
+import math
 import os
 import datetime
 import threading
@@ -588,7 +591,7 @@ IMAGE_GENERATE_SCHEMA: dict[str, Any] = {
             "aspect_ratio": {
                 "type": "string",
                 "enum": list(VALID_ASPECT_RATIOS),
-                "description": "The aspect ratio of the generated image. 'landscape' is 16:9 wide, 'portrait' is 16:9 tall, 'square' is 1:1.",
+                "description": "The aspect ratio of the generated image. 'landscape' is 16:9 wide, 'portrait' is 16:9 tall, 'square' is 1:1. When editing, omit it to keep the source image's shape.",
                 "default": DEFAULT_ASPECT_RATIO,
             },
             # image_url / reference_image_urls / upscale are added per-capability; never statically.
@@ -781,11 +784,39 @@ def _confine_source_images(image_url, reference_image_urls, task_id, *, permitte
     return image_url, reference_image_urls, None
 
 
+def _source_aspect_ratio(source: Any) -> Optional[str]:
+    """The supported ratio nearest a local or ``data:`` source image, else ``None``.
+
+    Remote URLs are not fetched for this.
+    """
+    if not isinstance(source, str) or not source.strip():
+        return None
+    source = source.strip()
+    try:
+        from PIL import Image
+        if source.startswith("data:"):
+            handle: Any = io.BytesIO(base64.b64decode(source.partition(",")[2]))
+        elif "://" in source:
+            return None
+        else:
+            handle = os.path.expanduser(source)
+        with Image.open(handle) as img:
+            width, height = img.size
+            if img.getexif().get(0x0112) in (5, 6, 7, 8):  # stored sideways
+                width, height = height, width
+        ratio = math.log(width / height)
+    except Exception as exc:  # unreadable source: the provider reports it
+        logger.debug("Could not read source image size: %s", exc)
+        return None
+    shapes = {"landscape": math.log(16 / 9), "square": 0.0, "portrait": math.log(9 / 16)}
+    return min(shapes, key=lambda name: abs(shapes[name] - ratio))
+
+
 def _handle_image_generate(args, **kw):
     prompt = args.get("prompt", "")
     if not prompt:
         return tool_error("prompt is required for image generation")
-    aspect_ratio = args.get("aspect_ratio", DEFAULT_ASPECT_RATIO)
+    aspect_ratio = args.get("aspect_ratio")
     upscale = args.get("upscale")
     task_id = kw.get("task_id")
     # Confinement chokepoint BEFORE any dispatch: every route receives sandbox-confined bytes.
@@ -793,6 +824,8 @@ def _handle_image_generate(args, **kw):
         args.get("image_url"), args.get("reference_image_urls"), task_id)
     if confine_error is not None:
         return confine_error
+    # An edit that names no ratio keeps its source's shape instead of the landscape default.
+    aspect_ratio = aspect_ratio or _source_aspect_ratio(image_url) or DEFAULT_ASPECT_RATIO
     # Order matters: explicit plugin provider, then the model-driven managed gateways (Krea /
     # Portal — only under the "nous"/unset selection, so BYO/direct FAL stays untouched), then FAL.
     sources = dict(image_url=image_url, reference_image_urls=reference_image_urls,
