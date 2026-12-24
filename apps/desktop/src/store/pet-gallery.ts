@@ -1,5 +1,6 @@
 import { atom } from 'nanostores'
 
+import { translateNow } from '@/i18n'
 import { isMissingRpcMethod } from '@/lib/gateway-rpc'
 import { normalize } from '@/lib/text'
 import {
@@ -8,6 +9,7 @@ import {
   mergePetInfoMeta,
   type PetInfo,
   type PetInfoMeta,
+  petOwnerIsForeign,
   petProfile,
   setPetInfo
 } from '@/store/pet'
@@ -302,6 +304,17 @@ function patchGallery(fn: (gallery: PetGallery) => PetGallery): void {
   }
 }
 
+/** Refuses a pet write while another connection's chat is focused, and says why. */
+function refuseForeignOwner(): boolean {
+  if (!petOwnerIsForeign()) {
+    return false
+  }
+
+  $petGalleryError.set(translateNow('commandCenter.pets.otherConnection'))
+
+  return true
+}
+
 /** Shared mutation wrapper: spin, fire, patch on success, surface failures. */
 async function mutate(
   busyKey: string,
@@ -309,6 +322,10 @@ async function mutate(
   request: GatewayRequest,
   run: () => Promise<void>
 ): Promise<boolean> {
+  if (refuseForeignOwner()) {
+    return false
+  }
+
   $petBusy.set(busyKey)
   $petGalleryError.set(null)
 
@@ -473,7 +490,7 @@ export async function exportPet(request: GatewayRequest, slug: string, fallback:
 export function renamePet(request: GatewayRequest, slug: string, name: string, fallback: string): Promise<boolean> {
   const trimmed = name.trim()
 
-  if (!trimmed) {
+  if (!trimmed || refuseForeignOwner()) {
     return Promise.resolve(false)
   }
 
