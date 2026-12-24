@@ -51,8 +51,9 @@ if [[ -e "$xlock" ]] && ! kill -0 "$(tr -d ' ' < "$xlock" 2>/dev/null)" 2>/dev/n
 fi
 : > "$XAUTHORITY"; chmod 600 "$XAUTHORITY"
 # The cookie goes in on stdin, not argv: a command line is readable by every local user via ps.
+# System dirs first, so an unrelated `od` on PATH is not picked; PATH still covers hosts without them.
 xauth -q -f "$XAUTHORITY" source - <<COOKIE
-add $DISPLAY MIT-MAGIC-COOKIE-1 $(command -p od -An -N16 -tx1 /dev/urandom | command -p tr -d ' \n')
+add $DISPLAY MIT-MAGIC-COOKIE-1 $(PATH="/usr/bin:/bin:$PATH"; od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 COOKIE
 
 # ---- look: dark theme from whatever the host ships (first match wins), Hermes wallpaper ----
