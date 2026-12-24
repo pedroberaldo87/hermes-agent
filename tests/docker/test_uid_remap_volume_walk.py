@@ -84,6 +84,16 @@ def test_later_remapped_boot_does_not_walk_the_volume(built_image: str, volume: 
     assert out[-1:] == ["10000"], out
 
 
+def test_remapped_gid_regroups_the_default_gid_files(built_image: str, volume: str) -> None:
+    _run(built_image, volume, "true")  # a volume first run under the image's default UID/GID
+    _plant(built_image, volume, "/opt/data/projects/notes.txt", 10000)
+    _run(built_image, volume, "-c", "chgrp 10000 /opt/data/projects/notes.txt", root_shell=True)
+
+    out = _run(built_image, volume, "stat", "-c", "%u:%g", "/opt/data/projects/notes.txt", env=_REMAP)
+
+    assert out[-1:] == ["1000:1000"], out
+
+
 def test_a_host_owned_root_does_not_hide_the_default_uid_files_below_it(built_image: str, volume: str) -> None:
     """A host directory already owned by PUID, holding a restore made under the image's default UID:
     the root looks migrated, nothing below it is. A walk stopped part-way leaves the same picture."""

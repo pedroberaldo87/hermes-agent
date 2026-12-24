@@ -129,7 +129,7 @@ HERMES_GID="${HERMES_GID:-${PGID:-}}"
 # image's passwd always starts at its build UID), ~35 min on a TrueNAS ixVolume,
 # and a FUSE mount inside it can hang the walk forever (#77072, #35025). Point the
 # passwd home at an empty private dir for the UID change instead; the build UID's
-# files are re-owned by reown_build_uid_files below.
+# files are re-owned by reown_build_uid_files below, which covers the group too.
 remap_hermes_uid() {
     new_uid="$1"
     original_home=$(getent passwd hermes | cut -d: -f6)
@@ -151,14 +151,15 @@ remap_hermes_uid() {
     return "$usermod_rc"
 }
 
-# Re-own the files the image's build UID left in the passwd home to the UID hermes
-# runs as, on every boot, until a walk to that UID has completed — whether this
+# Re-own the files the image's build UID/GID left in the passwd home to the IDs hermes
+# runs as, on every boot, until a walk to those IDs has completed — whether this
 # boot remapped hermes or an earlier boot of the same container did (`docker
 # restart` keeps the remapped /etc/passwd, so the remap step above is skipped).
 #
 # The volume records the completed walk explicitly: UID_REMAP_MARKER in the home
-# holds the UID its files were last re-owned to, written only after the walk
-# finished. No other evidence counts. The home's own owner proves nothing (a
+# holds the UID (UID:GID when the group is remapped) its files were last re-owned
+# to, written only after the walk finished. No other evidence counts.
+# The home's own owner proves nothing (a
 # host-owned root can already be the new UID with restored build-UID files below
 # it, and a walk stopped part-way leaves the same picture). A boot under the build
 # UID drops the record, since what it writes was never re-owned. Only a regular
@@ -167,30 +168,44 @@ remap_hermes_uid() {
 UID_REMAP_MARKER=".hermes-uid-remap"
 BUILD_UID=$(cat /etc/hermes/build-uid 2>/dev/null) || BUILD_UID=""
 validate_uid_gid "$BUILD_UID" || BUILD_UID=$(/usr/bin/id -u hermes)  # read before any remap below
+BUILD_GID=$(cat /etc/hermes/build-gid 2>/dev/null) || BUILD_GID=""
+validate_uid_gid "$BUILD_GID" || BUILD_GID=$(/usr/bin/id -g hermes)
 
 reown_build_uid_files() {
     home=$(getent passwd hermes | cut -d: -f6)
     uid=$(/usr/bin/id -u hermes)
+    gid=$(/usr/bin/id -g hermes)
     [ -n "$home" ] && [ -d "$home" ] && [ ! -L "$home" ] || return 0
     marker="$home/$UID_REMAP_MARKER"
+    target="$uid"
+    [ "$gid" = "$BUILD_GID" ] || target="$uid:$gid"
     recorded=""
     if [ ! -L "$marker" ] && [ -f "$marker" ]; then
         recorded=$(head -c 16 "$marker" 2>/dev/null | tr -d '[:space:]') || recorded=""
     fi
-    if [ "$uid" = "$BUILD_UID" ] || [ "$recorded" != "$uid" ]; then
+    default_ids=false
+    [ "$uid" != "$BUILD_UID" ] || [ "$gid" != "$BUILD_GID" ] || default_ids=true
+    if [ "$default_ids" = true ] || [ "$recorded" != "$target" ]; then
         if [ -e "$marker" ] || [ -L "$marker" ]; then
             rm -f "$marker" 2>/dev/null || true
         fi
     fi
-    [ "$uid" != "$BUILD_UID" ] && [ "$recorded" != "$uid" ] || return 0
-    echo "[stage2] Re-owning $home files from UID $BUILD_UID to $uid (no completed re-own to this UID recorded)"
-    if ! find "$home" -xdev -user "$BUILD_UID" -exec chown -h "$uid" {} + 2>/dev/null; then
+    [ "$default_ids" = false ] && [ "$recorded" != "$target" ] || return 0
+    echo "[stage2] Re-owning $home files from $BUILD_UID:$BUILD_GID to $uid:$gid (no completed re-own to these IDs recorded)"
+    walked=true
+    if [ "$uid" != "$BUILD_UID" ]; then
+        find "$home" -xdev -user "$BUILD_UID" -exec chown -h "$uid" {} + 2>/dev/null || walked=false
+    fi
+    if [ "$gid" != "$BUILD_GID" ]; then
+        find "$home" -xdev -group "$BUILD_GID" -exec chgrp -h "$gid" {} + 2>/dev/null || walked=false
+    fi
+    if [ "$walked" != true ]; then
         echo "[stage2] Warning: re-owning files under $home failed (rootless container?) — continuing"
         return 0
     fi
     # noclobber: anything planted at the path since the rm is refused, never followed.
-    if (set -C && printf '%s\n' "$uid" > "$marker") 2>/dev/null; then
-        chown -h "$uid" "$marker" 2>/dev/null || true
+    if (set -C && printf '%s\n' "$target" > "$marker") 2>/dev/null; then
+        chown -h "$uid:$gid" "$marker" 2>/dev/null || true
     else
         echo "[stage2] Warning: could not record the re-own in $marker — the next boot walks again"
     fi
@@ -200,13 +215,13 @@ if [ -n "${HERMES_UID:-}" ] && validate_uid_gid "$HERMES_UID" && [ "$HERMES_UID"
     echo "[stage2] Changing hermes UID to $HERMES_UID"
     remap_hermes_uid "$HERMES_UID"
 fi
-reown_build_uid_files
 if [ -n "${HERMES_GID:-}" ] && validate_uid_gid "$HERMES_GID" && [ "$HERMES_GID" != "$(/usr/bin/id -g hermes)" ]; then
     echo "[stage2] Changing hermes GID to $HERMES_GID"
     # -o allows non-unique GID (e.g. macOS GID 20 "staff" may already
     # exist as "dialout" in the Debian-based container image).
     groupmod -o -g "$HERMES_GID" hermes 2>/dev/null || true
 fi
+reown_build_uid_files
 
 # --- Docker socket group membership (docker-in-docker / DooD) ---
 # When the user bind-mounts the host Docker daemon socket
