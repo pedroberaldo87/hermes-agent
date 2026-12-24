@@ -855,3 +855,11 @@ def test_picker_payload_omits_ids_the_validator_rejects_for_whitespace():
     assert "claude-opus-4.6" in by_slug["anthropic"]
     assert "Go reasoning" in by_slug["omniroute"]
     assert "Meta Llama 3.1 8B" in by_slug["lmstudio"]
+
+
+@pytest.mark.parametrize("requested", ["models/gemini-4-carbon", "gemini-4-carbon"])
+def test_gemini_accepts_either_spelling_of_a_listed_id(requested):
+    result = _validate(requested, "gemini", api_models=["models/gemini-4-carbon"])
+
+    assert result["accepted"] is True
+    assert result["recognized"] is True

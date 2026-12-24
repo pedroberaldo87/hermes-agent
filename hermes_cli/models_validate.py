@@ -625,6 +625,11 @@ def _validate_live_listing(req: _Request) -> Optional[dict[str, Any]]:
     against that catalog (``provider_model_ids`` — the picker's list) before the generic listing."""
     from hermes_cli import models as _m
 
+    # Gemini's OpenAI-compat listing prefixes ids with "models/" while the curated list uses the bare
+    # id: compare both sides bare, so either spelling of a request matches.
+    if req.normalized == "gemini":
+        req.lookup = req.lookup.removeprefix("models/")
+
     catalog, authoritative = _profile_catalog(req.normalized, req.base_url)
     if catalog:
         match = _match_in_catalog(req.lookup, catalog, suggest_query=req.requested)
@@ -640,8 +645,6 @@ def _validate_live_listing(req: _Request) -> Optional[dict[str, Any]]:
     if api_models is None:
         return None
     if req.normalized == "gemini":
-        # Gemini's OpenAI-compat listing prefixes ids with "models/"; curated list and user input
-        # use the bare id, so strip before comparing.
         api_models = [m[len("models/"):] if isinstance(m, str) and m.startswith("models/") else m for m in api_models]
     match = _match_in_catalog(req.lookup, api_models)
     if match.exact:
