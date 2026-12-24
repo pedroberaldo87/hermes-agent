@@ -4376,6 +4376,7 @@ export const frOverrides = {
     workerNoProgress: 'Aucune progression enregistrée pour le moment.',
     workerReadFailed: 'Impossible de lire la progression enregistrée.',
     restoreImageDraft: "Restaurer le brouillon d'image",
+    queueCardDismissed: "La carte a été retirée de cette application uniquement. Le backend ne peut pas annuler le tour en file d'attente, qui pourrait donc encore s'exécuter.",
     queueCancelFailed: "Impossible de retirer le tour en file d'attente",
     steerAnsweredTitle: 'La correction a atteint l\'agent',
     steerAnsweredBody: 'La connexion a été coupée, mais Hermes indique que l\'agent a reçu votre correction et a répondu ensuite avant la fin du tour. Elle n\'a pas été renvoyée — vérifiez dans la réponse si elle a eu un effet.',

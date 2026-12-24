@@ -201,6 +201,23 @@ it('guards held-only, empty, missing-key, reordered, unheld-lost, local, and loa
   expect(getQueuedPrompts('stored').map(entry => entry.id)).toEqual(['head', 'later'])
 })
 
+it('dismisses a card the backend cannot cancel, and says it may still run', async () => {
+  reconcilePendingSubmissions('stored', [{ admission_id: 'stale', status: 'queued', user: 'stale follow-up' }])
+  renderSlot(
+    vi.fn(async () => {
+      throw new JsonRpcGatewayError('unknown method: prompt.cancel', { code: -32601 })
+    })
+  )
+
+  await expand()
+  fireEvent.click(rowButtons('stale follow-up').getByRole('button', { name: en.composer.queueDelete }))
+
+  await vi.waitFor(() => expect(getQueuedPrompts('stored')).toEqual([]))
+  expect($notifications.get().map(({ kind, message }) => [kind, message])).toEqual([
+    ['warning', en.composer.queueCardDismissed]
+  ])
+})
+
 it('preserves pause and queue panel state when the sibling appears or clears', async () => {
   reconcilePendingSubmissions('stored', [
     { admission_id: 'head', status: 'unknown', user: 'running', detached_hold: EXPIRED_HOLD },

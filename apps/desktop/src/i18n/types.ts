@@ -3331,6 +3331,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
     workerNoProgress: string
     workerReadFailed: string
     restoreImageDraft: string
+    queueCardDismissed: string
     queueCancelFailed: string
     steerAnsweredTitle: string
     steerAnsweredBody: string

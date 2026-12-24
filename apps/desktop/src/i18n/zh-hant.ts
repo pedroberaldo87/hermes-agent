@@ -259,6 +259,7 @@ export const zhHantOverrides = {
     workerNoProgress: '尚無儲存的進度。',
     workerReadFailed: '無法讀取已儲存的進度。',
     restoreImageDraft: '還原圖片草稿',
+    queueCardDismissed: '僅從此應用程式移除了卡片。後端無法取消排隊的回合，因此它仍可能執行。',
     queueCancelFailed: '無法移除排隊的回合',
     steerAnsweredTitle: '更正已送達代理',
     steerAnsweredBody: '連線中斷了，但 Hermes 顯示代理已收到你的更正，並在本輪結束前於其後作出回覆。未重新傳送——請查看回覆確認是否生效。',

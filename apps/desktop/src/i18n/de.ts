@@ -4369,6 +4369,7 @@ export const deOverrides = {
     workerNoProgress: 'Noch kein Fortschritt gespeichert.',
     workerReadFailed: 'Gespeicherter Fortschritt konnte nicht geladen werden.',
     restoreImageDraft: 'Bildentwurf wiederherstellen',
+    queueCardDismissed: 'Die Karte wurde nur aus dieser App entfernt. Das Backend kann den wartenden Zug nicht abbrechen, er läuft also möglicherweise trotzdem.',
     queueCancelFailed: 'Der wartende Zug konnte nicht entfernt werden',
     steerAnsweredTitle: 'Korrektur hat den Agenten erreicht',
     steerAnsweredBody: 'Die Verbindung brach ab, aber laut Hermes hat der Agent deine Korrektur erhalten und danach geantwortet, bevor der Zug endete. Sie wurde nicht erneut gesendet – prüfe in der Antwort, ob sie gewirkt hat.',

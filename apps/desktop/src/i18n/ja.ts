@@ -2949,6 +2949,7 @@ export const jaOverrides = {
     workerNoProgress: '保存された進捗はまだありません。',
     workerReadFailed: '保存された進捗を読み取れませんでした。',
     restoreImageDraft: '画像の下書きを復元',
+    queueCardDismissed: 'このアプリからカードを削除しただけです。バックエンドはキュー内のターンをキャンセルできないため、実行される可能性があります。',
     queueCancelFailed: 'キュー内のターンを削除できませんでした',
     steerAnsweredTitle: '修正はエージェントに届きました',
     steerAnsweredBody: '接続が切れましたが、Hermes によるとエージェントは修正を受け取り、ターン終了前にその後で応答しました。再送はしていません。応答を見て反映されたか確認してください。',

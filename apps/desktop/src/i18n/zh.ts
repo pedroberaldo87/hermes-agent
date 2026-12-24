@@ -3806,6 +3806,7 @@ export const zhOverrides = {
     workerNoProgress: '尚无保存的进度。',
     workerReadFailed: '无法读取已保存的进度。',
     restoreImageDraft: '恢复图片草稿',
+    queueCardDismissed: '仅从此应用中移除了卡片。后端无法取消排队的轮次，因此它仍可能运行。',
     queueCancelFailed: '无法移除排队的轮次',
     steerAnsweredTitle: '更正已送达智能体',
     steerAnsweredBody: '连接中断了，但 Hermes 显示智能体已收到你的更正，并在本轮结束前于其后作出了回复。未重新发送——请查看回复确认它是否生效。',

@@ -38,6 +38,8 @@ export interface RemoveQueuedPromptOptions {
    * owns the snapshot (drain handoff). Default false = entry discarded.
    */
   retainPreviewUrls?: boolean
+  /** Dismiss a server-marked card too: only for a backend with no method to withdraw its admission. */
+  includeServerOwned?: boolean
 }
 
 export interface QueuedPromptEntry {
@@ -598,10 +600,11 @@ export const removeQueuedPrompt = (
 
   let removed: QueuedPromptEntry | undefined
 
-  // Server-owned (admitted) rows retire through the gateway, never locally.
+  // Server-owned (admitted) rows retire through the gateway, never locally, unless the caller
+  // says the backend cannot withdraw them.
 
   mutateSession(sid, queue => {
-    removed = queue.find(e => e.id === id && !e.serverStatus)
+    removed = queue.find(e => e.id === id && (options?.includeServerOwned || !e.serverStatus))
 
     return removed ? queue.filter(e => e.id !== id) : null
   })

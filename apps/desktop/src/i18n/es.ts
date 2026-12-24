@@ -4361,6 +4361,7 @@ export const esOverrides = {
     workerNoProgress: 'Aún no hay progreso guardado.',
     workerReadFailed: 'No se pudo leer el progreso guardado.',
     restoreImageDraft: 'Restaurar borrador con imagen',
+    queueCardDismissed: 'La tarjeta se quitó solo de esta aplicación. El backend no puede cancelar el turno en cola, así que aún podría ejecutarse.',
     queueCancelFailed: 'No se pudo quitar el turno en cola',
     steerAnsweredTitle: 'La corrección llegó al agente',
     steerAnsweredBody: 'Se cortó la conexión, pero Hermes indica que el agente recibió tu corrección y respondió después, antes de que terminara el turno. No se volvió a enviar: revisa la respuesta para ver si tuvo efecto.',

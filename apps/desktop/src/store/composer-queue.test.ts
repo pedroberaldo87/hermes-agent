@@ -270,6 +270,15 @@ describe('parked queue sessions', () => {
     expect(isQueueParked('owner-legacy')).toBe(false)
   })
 
+  it('drops a server-marked card only when told the backend cannot withdraw it', () => {
+    const owned = { attachments: [], id: 'adm-1', queuedAt: 0, serverStatus: 'queued', text: 'next' }
+    $queuedPromptsBySession.set({ 'owner-stale': [owned] })
+
+    expect(removeQueuedPrompt('owner-stale', 'adm-1')).toBe(false)
+    expect(removeQueuedPrompt('owner-stale', 'adm-1', { includeServerOwned: true })).toBe(true)
+    expect(getQueuedPrompts('owner-stale')).toEqual([])
+  })
+
   it("mirrors the owner's queue hold, and lifts only the park it made", () => {
     const owned = { attachments: [], id: 'adm-1', queuedAt: 0, serverStatus: 'queued', text: 'next' }
     $queuedPromptsBySession.set({ 'owner-holds': [owned] })

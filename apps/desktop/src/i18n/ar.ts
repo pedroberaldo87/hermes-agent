@@ -199,6 +199,7 @@ export const arOverrides = {
     workerNoProgress: 'لم يتم حفظ أي تقدم بعد.',
     workerReadFailed: 'تعذرت قراءة التقدم المحفوظ.',
     restoreImageDraft: 'استعادة مسودة الصورة',
+    queueCardDismissed: 'أزيلت البطاقة من هذا التطبيق فقط. لا يمكن للواجهة الخلفية إلغاء الدور المنتظر، لذا قد يُنفَّذ مع ذلك.',
     queueCancelFailed: 'تعذّر إزالة الدور المنتظر',
     steerAnsweredTitle: 'وصل التصحيح إلى الوكيل',
     steerAnsweredBody: 'انقطع الاتصال، لكن Hermes يُظهر أن الوكيل تلقّى تصحيحك وردّ بعده قبل انتهاء الدور. لم يُرسَل مرة أخرى — راجع الرد لتعرف إن كان قد أثّر.',

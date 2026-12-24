@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 
 import type { HermesGateway } from '@/hermes'
 import type { Translations } from '@/i18n'
+import { isMissingRpcMethod } from '@/lib/gateway-rpc'
 import { useStoresSelector } from '@/lib/use-session-slice'
 import { type QueuedPromptEntry, removeQueuedPrompt } from '@/store/composer-queue'
 import { type NotificationKind, notify, notifyError } from '@/store/notifications'
@@ -147,9 +148,18 @@ export function renderComposerQueueSlot({
 
           const withdraw = serverStatus === 'unknown' ? discardLostPrompt : cancelQueuedPrompt
 
-          withdraw(sessionId, activeQueueSessionKey, id, gateway.request.bind(gateway)).catch((error: unknown) =>
+          withdraw(sessionId, activeQueueSessionKey, id, gateway.request.bind(gateway)).catch((error: unknown) => {
+            // This backend cannot withdraw the admission, so the card could never be cleared. Dismiss
+            // it here and say so: that is not a cancellation, and another owner may still run it.
+            if (isMissingRpcMethod(error)) {
+              removeQueuedPrompt(activeQueueSessionKey, id, { includeServerOwned: true })
+              notify({ id: `queue-card-dismissed:${id}`, kind: 'warning', message: t.composer.queueCardDismissed })
+
+              return
+            }
+
             notifyError(error, t.composer.queueCancelFailed)
-          )
+          })
 
           return
         }
