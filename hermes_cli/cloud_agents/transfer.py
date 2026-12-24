@@ -41,8 +41,9 @@ CHUNK_BYTES = 8 * 1024 * 1024
 _RETRIES = 5
 _RESYNCS = 5
 _POLL_S = 1.0
-#: A restoring cloud agent pauses its gateway; this many status reads in a row may fail meanwhile.
-_POLL_FAILURES = 10
+#: A restoring cloud agent pauses its gateway and may restart; this many status reads in a row (one
+#: per ``_POLL_S``, about two minutes) may fail meanwhile.
+_POLL_FAILURES = 120
 _REQUEST_TIMEOUT_S = 300.0
 _READY_POLL_S = 5.0
 #: The portal's own advice for following a create (docs/agents-provisioning).
@@ -63,11 +64,17 @@ class TransferError(RuntimeError):
 
 class TransferRestoreError(TransferError):
     """The restore failed after it was requested. With *undo_archive* set the cloud agent had
-    already taken its undo point, so it may be half-restored: :func:`undo` puts it back."""
+    already taken its undo point, so it may be half-restored: :func:`undo` puts it back.
+    *outcome_unknown*: its status stopped answering, so it may still be running or have finished."""
 
-    def __init__(self, message: str, undo_archive: Optional[str]):
+    def __init__(self, message: str, undo_archive: Optional[str], *, outcome_unknown: bool = False):
         super().__init__(message)
         self.undo_archive = undo_archive
+        self.outcome_unknown = outcome_unknown
+
+
+class _StatusUnavailable(TransferError):
+    """An action's status could not be read for too long; says nothing about the action itself."""
 
 
 @dataclass(frozen=True)
@@ -321,8 +328,10 @@ def wait_for_action(dashboard: AgentDashboard, name: str, progress: Progress, *,
             failures = 0
         except TransferError as exc:
             failures += 1
-            if _final(exc) or failures > _POLL_FAILURES:
+            if _final(exc):
                 raise
+            if failures > _POLL_FAILURES:
+                raise _StatusUnavailable(str(exc)) from None
             continue
         if status.get("undo_archive") and not undo_seen:
             undo_seen = True
@@ -359,7 +368,8 @@ def restore(dashboard: AgentDashboard, size: int, upload_id: str, progress: Prog
         finished = wait_for_action(dashboard, started.get("name") or "import", progress,
                                    on_undo=undo.append, sleep=sleep, action_id=started.get("action_id"))
     except TransferError as exc:
-        raise TransferRestoreError(str(exc), undo[0] if undo else None) from None
+        raise TransferRestoreError(str(exc), undo[0] if undo else None,
+                                   outcome_unknown=isinstance(exc, _StatusUnavailable)) from None
     if not undo:
         raise TransferRestoreError("The cloud agent did not report its undo point.", None)
     return TransferResult(undo_archive=undo[0], messaging_off=tuple(finished.get("messaging_off") or ()),

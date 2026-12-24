@@ -228,3 +228,32 @@ def test_a_failed_transfer_says_a_retry_finishes_it_only_when_nothing_else_went_
 
     assert text[:3] == [line.strip() for line in warnings[:3]]
     assert text[3:] == ([_RETRY_FINISHES] if retry_finishes else [])
+
+
+def test_a_restore_whose_status_stops_answering_is_reported_as_unknown_not_failed():
+    """The cloud agent pauses its gateway while restoring; silence is not a failed import."""
+    from hermes_cli.cloud_agents import transfer
+
+    reads = []
+
+    class Dashboard:
+        def call(self, method, path, **_kwargs):
+            if method == "POST":
+                return {"name": "import"}
+            reads.append(path)
+            if len(reads) <= 30:
+                raise transfer.TransferError("The cloud agent answered 503.")
+            return {"running": False, "exit_code": 0, "undo_archive": "undo.zip"}
+
+    result = transfer.restore(Dashboard(), 1, "a" * 24, lambda _line: None, sleep=lambda _s: None)
+    assert result.undo_archive == "undo.zip"
+
+    class Silent(Dashboard):
+        def call(self, method, path, **_kwargs):
+            if method == "POST":
+                return {"name": "import"}
+            raise transfer.TransferError("The cloud agent answered 503.")
+
+    with pytest.raises(transfer.TransferRestoreError) as raised:
+        transfer.restore(Silent(), 1, "a" * 24, lambda _line: None, sleep=lambda _s: None)
+    assert raised.value.outcome_unknown

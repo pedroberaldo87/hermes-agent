@@ -171,7 +171,11 @@ def _run_transfer(args) -> int:
     try:
         result = transfer.transfer(dashboard, agent["name"], _say, _fraction, source=args.source_context)
     except transfer.TransferRestoreError as exc:
-        _say(f"The restore on {agent['name']} failed: {exc}")
+        if exc.outcome_unknown:
+            _say(f"Lost contact with {agent['name']} during the restore: {exc}")
+            _say("It may still be running or have finished. Check the cloud agent before running this again.")
+        else:
+            _say(f"The restore on {agent['name']} failed: {exc}")
         if exc.undo_archive:
             _say(f"Put it back with: hermes cloud undo --agent {agent['id']} --archive {exc.undo_archive}")
         return 1
