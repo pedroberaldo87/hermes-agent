@@ -365,3 +365,17 @@ def test_validating_in_another_home_runs_under_multiplex_semantics(launch, monke
     provision_profile(ProfileCreateRequest(name="a", provider="p", model="m", model_validate_in=launch))
     provision_profile(ProfileCreateRequest(name="b", provider="p", model="m", model_validate_in=other))
     assert (seen, is_multiplex_active()) == ([False, True], False)
+
+
+def test_a_launch_only_provider_plugin_is_warned_about(launch):
+    """Provider plugins load per profile, so the inherited model would fail with "Unknown provider"."""
+    plugin = launch / "plugins" / "model-providers" / "launch-only"
+    plugin.mkdir(parents=True)
+    (plugin / "__init__.py").write_text(
+        "from providers import register_provider\n"
+        "from providers.base import ProviderProfile\n"
+        "register_provider(ProviderProfile(name='launch-only', base_url='https://launch-only.invalid/v1'))\n",
+        encoding="utf-8")
+    (launch / "config.yaml").write_text("model:\n  default: m\n  provider: launch-only\n")
+    result = provision_profile(ProfileCreateRequest(name="work"))
+    assert any("launch-only" in warning for warning in result.warnings)

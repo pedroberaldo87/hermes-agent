@@ -297,6 +297,10 @@ def provision_profile(request: ProfileCreateRequest) -> ProvisionResult:
         result.model_set = step("model", lambda: _pin_model(path, request, result), default=False)
     elif request.mirror_credentials:
         result.mirrored["model_inherited"] = step("model inherit", lambda: inherit_launch_model(path), default=False)
+    # ``create_profile`` already seeds the launch model, so ``model_inherited`` alone misses it.
+    if result.model_set or request.mirror_credentials:
+        step("model provider check", lambda: _warn_unloadable_provider(
+            path, request.name, result, request.model_validate_in if result.model_set else None))
     if request.mcp_servers:
         result.mcp_written = step("MCP servers", lambda: write_profile_mcp_servers(path, list(request.mcp_servers)),
                                   default=0)
@@ -328,6 +332,26 @@ def _pin_model(path: Path, request: ProfileCreateRequest, result: ProvisionResul
         result.model_error = str(exc)
         return False
     return True
+
+
+def _warn_unloadable_provider(path: Path, name: str, result: ProvisionResult, source: Optional[Path]) -> None:
+    """Warn when the model written into *path* names a plugin provider only *source* (default: the
+    launch profile) can load: provider plugins are discovered per profile."""
+    from hermes_cli.config import read_user_config_raw
+    from hermes_constants import get_hermes_home
+    from providers import get_provider_profile, provider_source
+    from tui_gateway.launch_profile_policy import profile_config_scope
+    with profile_config_scope(path):
+        provider = str((read_user_config_raw().get("model") or {}).get("provider") or "")
+        if not provider or get_provider_profile(provider) is not None:
+            return
+    with profile_config_scope(source or get_hermes_home()):
+        if get_provider_profile(provider) is None or provider_source(provider) != "user":
+            return  # not a plugin of that home (a named custom endpoint, ``auto``, ...)
+    result.warnings.append(
+        f"model provider '{provider}' comes from a plugin this profile does not have, so chats will fail "
+        f"with 'Unknown provider'. Install the plugin in the profile (`hermes -p {name} plugins install "
+        f"...`) or pick another model (`hermes -p {name} model`).")
 
 
 def disable_unselected_skills(profile_dir: Path, keep: tuple[str, ...]) -> int:
