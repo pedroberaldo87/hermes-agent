@@ -53,3 +53,16 @@ def test_an_unready_relaunch_stalls_one_launch_per_backoff_window_and_stays_owed
     assert handed == [["alpha"], ["alpha"]], "the debt was not retried once its backoff elapsed"
     [claim] = _claims()
     assert pause_record.read(claim)["token"]["relaunch_retry"]["profile:alpha"]["attempts"] == 2
+
+
+def test_gateway_status_reports_a_paused_set_without_restarting_it(tmp_path, monkeypatch, capsys):
+    """Regression for #175686."""
+    import hermes_cli.update_cmd_windows as w
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    pause_record.write(pause_record.stamp_tree({"resume_needed": True, "profiles": {"alpha": 4194000}}),
+                       owner=pause_record.UNOWNED)
+    monkeypatch.setattr(w, "_resume_windows_gateways_after_update",
+                        lambda _token: pytest.fail("a status query restarted a gateway"))
+    pause_record.recover(["gateway", "status"])
+    assert "paused" in capsys.readouterr().err
+    assert pause_record.orphans(), "the restart debt was dropped"

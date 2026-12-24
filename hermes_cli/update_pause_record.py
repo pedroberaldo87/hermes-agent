@@ -1151,6 +1151,11 @@ def recover(argv: list[str] | None = None) -> None:
     if command[:1] == ["update"] or command[:2] == ["gateway", "run"]:
         return  # the update adopts it itself; a booting gateway must not block on its siblings
     try:
+        if command[:2] == ["gateway", "status"]:  # a query reports the debt and never starts anything
+            if orphans():
+                print("  ⚠ An interrupted `hermes update` left gateway(s) paused. "
+                      "`hermes gateway start` brings them back.", file=sys.stderr)
+            return
         retire_redundant()
         for src, _body in orphans():
             won = claim(src)
