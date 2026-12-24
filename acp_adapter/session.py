@@ -23,7 +23,10 @@ def _normalize_cwd_for_compare(cwd: str | None) -> str:
     # the current drive onto a ``/mnt/...`` spelling instead of resolving it.
     windows_host = os.name == "nt"
     if windows_host and not expanded.startswith("/"):
-        expanded = os.path.realpath(expanded)
+        try:
+            expanded = os.path.realpath(expanded)
+        except OSError:  # e.g. an unreachable share; one stored row must not fail the listing
+            expanded = os.path.normpath(expanded)
 
     # Windows drive paths -> WSL mount form so history filters match across hosts.
     translated = windows_path_to_wsl(expanded)
