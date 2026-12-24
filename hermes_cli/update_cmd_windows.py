@@ -1762,13 +1762,16 @@ def _poll_until_ready(targets: list, deadline: float, taken: set, respawn_window
             _time.sleep(_READY_INTERVAL_S)
 
 
-def _verify_relaunched_gateways_alive(token: dict, profiles: dict, unmapped: list) -> None:
+def _verify_relaunched_gateways_alive(token: dict, profiles: dict, unmapped: list, vouched: set | None = None) -> None:
     """Retire each relaunched runtime on ITS OWN readiness: a profile on a stable gateway in its
     profile home, an unmapped entry on a stable gateway running its argv. A watcher only proves a
     relaunch was scheduled, and another target's readiness proves nothing about this one.
 
     A parent Job Object denying CREATE_BREAKAWAY_FROM_JOB can kill the gateway on updater teardown.
-    Vouched PIDs are persisted so a death AFTER updater exit is reported by the next CLI invocation."""
+    Vouched PIDs are persisted so a death AFTER updater exit is reported by the next CLI invocation.
+    *vouched* holds the PIDs an earlier pass credited: no unmapped entry may claim one again, and
+    this pass's are added to it."""
+    vouched = set() if vouched is None else vouched
     with _abort_on_error("Could not load Windows gateway liveness helpers"):
         from gateway.status import _pid_exists
         from hermes_cli import gateway_windows
@@ -1778,8 +1781,8 @@ def _verify_relaunched_gateways_alive(token: dict, profiles: dict, unmapped: lis
     # Profiles first: a gateway on a profile's home is that profile's, never an unmapped entry's.
     targets: list[tuple[tuple[str, Any], Callable[..., Any], bool]] = [(("profile", name), lambda _scan, h=Path(get_profile_dir(name)), o=int(old_pid): gateway_windows._live_gateway_pids(
         home=h, pid_filter=lambda ps: [p for p in ps if int(p) != o]), True) for name, old_pid in sorted(profiles.items())]
-    targets += [(("unmapped", i), lambda scan, f=_unmapped_ready_filter(entry, taken): f(scan()), False)
-                for i, entry in enumerate(unmapped)]
+    targets += [(("unmapped", i), lambda scan, f=_unmapped_ready_filter(entry, taken): f(
+        [p for p in scan() if p not in vouched]), False) for i, entry in enumerate(unmapped)]
     ready = _poll_until_ready(targets, deadline, taken, respawn_window=_RELAUNCH_VERIFY_TIMEOUT_S)
     ready_profiles = [name for name in sorted(profiles) if ("profile", name) in ready]
     ready_unmapped = [entry for i, entry in enumerate(unmapped) if ("unmapped", i) in ready]
@@ -1789,9 +1792,10 @@ def _verify_relaunched_gateways_alive(token: dict, profiles: dict, unmapped: lis
     token["relaunched_profiles"] = ready_profiles
     token["profiles"] = {n: pid for n, pid in (token.get("profiles") or {}).items() if n not in ready_profiles}
     token["unmapped"] = [u for u in (token.get("unmapped") or []) if u not in ready_unmapped]
+    vouched.update(ready_pids)
     if ready_pids:
         with suppress(Exception):
-            gateway_windows._write_start_attestation(sorted(set(ready_pids)), "post-update relaunch")
+            gateway_windows._write_start_attestation(sorted(vouched), "post-update relaunch")
     if ready_profiles:
         print(f"\n  ✓ Restarting Windows gateway profile(s): {', '.join(ready_profiles)}")
     if ready_unmapped:
@@ -1810,8 +1814,9 @@ def _verify_relaunch_with_one_retry(token: dict, profiles: dict, unmapped: list)
     """:func:`_verify_relaunched_gateways_alive`, with one more relaunch for whatever did not verify
     before the restart is left owed: a respawn killed in its first seconds is often transient. A
     recovering launch skips the retry so it never stalls an unrelated command twice."""
+    vouched: set = set()
     try:
-        _verify_relaunched_gateways_alive(token, profiles, unmapped)
+        _verify_relaunched_gateways_alive(token, profiles, unmapped, vouched)
         return
     except RuntimeError as exc:
         if token.get("recovery"):
@@ -1825,7 +1830,7 @@ def _verify_relaunch_with_one_retry(token: dict, profiles: dict, unmapped: list)
     if not (again or again_unmapped) or len(again) < len(pending) or len(again_unmapped) < len(pending_unmapped):
         raise first_failure
     try:
-        _verify_relaunched_gateways_alive(token, again, again_unmapped)
+        _verify_relaunched_gateways_alive(token, again, again_unmapped, vouched)
     finally:
         # The second pass lists only its own targets; reconciliation needs the first pass's too.
         token["relaunched_profiles"] = sorted({*verified, *(token.get("relaunched_profiles") or [])})

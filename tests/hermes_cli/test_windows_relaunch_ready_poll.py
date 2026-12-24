@@ -83,6 +83,34 @@ def test_one_gateway_never_retires_two_unmapped_debts(running, monkeypatch, tmp_
         child.wait(timeout=10)
 
 
+@pytest.mark.platforms("linux")
+@pytest.mark.spawns_gateway_lookalike  # a stub child that sleeps; reaped below
+def test_the_retry_never_credits_a_gateway_the_first_pass_used(running, monkeypatch, tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    from hermes_cli import gateway
+    monkeypatch.setattr(update_cmd_windows, "_RELAUNCH_VERIFY_TIMEOUT_S", 3.0)
+    monkeypatch.setattr(update_cmd_windows, "_relaunch_paused_gateways",
+                        lambda profiles, unmapped: (dict(profiles), list(unmapped)))
+    entry = tmp_path / "bin" / "hermes"
+    entry.parent.mkdir()
+    entry.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
+    argv = [sys.executable, str(entry), "gateway", "run"]
+    debts = [{"pid": 40011, "argv": argv}, {"pid": 40012, "argv": argv}]
+    child = subprocess.Popen(argv, env=dict(os.environ))
+    try:
+        monkeypatch.setattr(gateway, "find_gateway_pids", lambda all_profiles=False: [child.pid])
+        token = {"profiles": {}, "unmapped": list(debts)}
+        with pytest.raises(RuntimeError, match="pid 40012"):
+            update_cmd_windows._verify_relaunch_with_one_retry(token, {}, debts)
+        assert token["unmapped"] == [debts[1]], "the retry retired a second debt with the same gateway"
+    finally:
+        child.kill()
+        child.wait(timeout=10)
+
+
 def test_an_unverified_relaunch_is_retried_once_before_it_is_left_owed(running, monkeypatch):
     """Regression for #175725: the profile that did not come up is relaunched again in the same run."""
     monkeypatch.setattr(update_cmd_windows, "_RELAUNCH_VERIFY_TIMEOUT_S", 3.0)
