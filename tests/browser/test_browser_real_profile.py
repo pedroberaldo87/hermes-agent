@@ -1035,6 +1035,64 @@ class TestReviewRound3:
         assert matched[0].info["name"] == "chrome.exe"
         assert f"--user-data-dir={ud}" in " ".join(matched[0].info["cmdline"])
 
+    def test_processes_holding_default_profile_include_a_normal_launch(self, tmp_path, monkeypatch):
+        """A browser started from the dock or menu passes no --user-data-dir, yet holds the default dir."""
+        import sys as _sys
+        import hermes_cli.browser_connect as bc
+
+        exe = str(tmp_path / "Brave Browser")
+        ud = str(tmp_path / "Brave-Browser")
+        monkeypatch.setattr(bc.platform, "system", lambda: "Darwin")
+        monkeypatch.setattr(bc, "real_profile_data_dir",
+                            lambda browser, system=None: ud if browser == "brave" else None)
+        monkeypatch.setattr(bc, "chromium_executable", lambda browser, system=None: exe)
+
+        def proc(*flags, user="me"):
+            return SimpleNamespace(info={"name": "Brave Browser", "cmdline": [exe, *flags],
+                                         "exe": exe, "username": user})
+
+        normal = proc()
+        procs = [normal, proc(f"--user-data-dir={tmp_path / 'other'}"), proc("--type=renderer"),
+                 proc(user="someone-else")]
+        monkeypatch.setitem(_sys.modules, "psutil", SimpleNamespace(
+            NoSuchProcess=LookupError, AccessDenied=PermissionError,
+            Process=lambda: SimpleNamespace(username=lambda: "me"),
+            process_iter=lambda attrs=None: iter(procs)))
+        assert list(bc._processes_holding_profile(ud)) == [normal]
+
+    @pytest.mark.parametrize("target, profile", [
+        ("snap", "Brave-Browser"),
+        ("firejail", "Brave-Browser"),
+        ("brave-origin-nightly/brave-origin", "Brave-Origin"),
+    ])
+    def test_default_profile_executables_skip_other_programs(self, tmp_path, monkeypatch, target, profile):
+        import hermes_cli.browser_connect as bc
+
+        other = tmp_path / target
+        other.parent.mkdir(exist_ok=True)
+        other.write_text("", encoding="utf-8")
+        shim = tmp_path / "shim"
+        shim.symlink_to(other)
+        monkeypatch.setattr(bc.platform, "system", lambda: "Linux")
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+        monkeypatch.setattr(bc, "chromium_executable", lambda browser, system=None: str(shim))
+        found = bc._default_profile_executables(str(tmp_path / "BraveSoftware" / profile))
+        assert str(other.resolve()) not in found
+
+    def test_close_reports_failure_while_a_holder_survives(self, tmp_path, monkeypatch):
+        import sys as _sys
+        import hermes_cli.browser_connect as bc
+
+        holder = SimpleNamespace(children=lambda recursive=False: [], terminate=lambda: None,
+                                 kill=lambda: None)
+        monkeypatch.setitem(_sys.modules, "psutil", SimpleNamespace(
+            NoSuchProcess=LookupError, AccessDenied=PermissionError,
+            wait_procs=lambda procs, timeout=None: ([], list(procs))))
+        monkeypatch.setattr(bc, "_processes_holding_profile", lambda src: iter([holder]))
+        monkeypatch.setattr(bc, "_profile_is_locked", lambda s, p: False)
+        closed, _msg = bc.close_browser_holding_profile(str(tmp_path), timeout=0.1)
+        assert closed is False
+
     def test_consent_off_triggers_cleanup(self, tmp_path, monkeypatch):
         called = {"n": 0}
         with patch.object(bs_cloud, "use_real_profile", return_value=False), \

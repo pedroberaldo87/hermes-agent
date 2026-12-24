@@ -892,10 +892,36 @@ def _real_profile_autoclose() -> bool:
     return bool(_browser_setting("real_profile_autoclose") or False)
 
 
+def _default_profile_executables(src: str) -> set[str]:
+    """Executables that open ``src`` when started with no ``--user-data-dir``: those of the browser whose
+    default user-data-dir it is ({} for any other dir)."""
+    system = platform.system()
+    norm = os.path.normcase(os.path.normpath(src))
+    found: set[str] = set()
+    for b in _BROWSERS:
+        if system in ("Darwin", "Windows"):
+            default_dir = real_profile_data_dir(b.key, system)
+        else:  # native installs only: snap and Flatpak keep their profile elsewhere and run other binaries
+            config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+            default_dir = posixpath.join(config, *b.linux_config.split("/"))
+        if not default_dir or os.path.normcase(os.path.normpath(default_dir)) != norm:
+            continue
+        paths = [chromium_executable(b.key, system)]
+        if system not in ("Darwin", "Windows"):
+            paths.extend(b.linux_paths)  # the PATH entry is often a wrapper script, not the running binary
+        # Only a browser's own binary: an entry can link to a shared launcher (snap, firejail) whose other
+        # processes are unrelated. A -nightly install on a known path keeps its profile elsewhere.
+        real = (os.path.normcase(os.path.realpath(p)) for p in paths if p)
+        found.update(r for r in real if "-nightly" not in r and any(
+            name in os.path.basename(r).lower() for name in ("chrome", "chromium", "brave", "edge")))
+    return found
+
+
 def _processes_holding_profile(src: str):
     """Yield psutil.Process instances holding ``src`` open: Chromium-family binaries whose
-    cmdline references THIS user-data-dir — never an unrelated same-PID process. An unreadable
-    cmdline is skipped."""
+    cmdline references THIS user-data-dir, and, when ``src`` is a browser's default dir, this
+    account's browser process of that install started without ``--user-data-dir`` (a normal
+    launch). Never an unrelated same-PID process. An unreadable cmdline is skipped."""
     try:
         import psutil
     except ImportError:  # hard dep; defensive
@@ -904,12 +930,21 @@ def _processes_holding_profile(src: str):
     browser_bins = (
         "chrome", "chrome.exe", "chromium", "chromium.exe", "chrome_crashpad",
         "brave", "brave.exe", "msedge", "msedge.exe", "google chrome")
-    for proc in psutil.process_iter(["name", "cmdline"]):
+    default_exes = _default_profile_executables(src)
+    me = psutil.Process().username() if default_exes else None
+    attrs = ["name", "cmdline", "exe", "username"] if default_exes else ["name", "cmdline"]
+    for proc in psutil.process_iter(attrs):
         try:
             name = (proc.info.get("name") or "").lower()
             cmd = proc.info.get("cmdline") or []
             joined = " ".join(cmd)
         except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+            continue
+        exe = proc.info.get("exe") if default_exes else None
+        if (exe and cmd and os.path.normcase(os.path.realpath(exe)) in default_exes
+                and proc.info.get("username") == me
+                and "--user-data-dir" not in joined and "--type=" not in joined):
+            yield proc
             continue
         argv0 = cmd[0].lower() if cmd else ""  # some platforms report a generic name
         if not any(b in name or b in argv0 for b in browser_bins):
@@ -947,10 +982,12 @@ def close_browser_holding_profile(src: str, timeout: float = 15.0) -> tuple[bool
     psutil.wait_procs(alive, timeout=3.0)
     # The lock releases slightly after the process exits on Windows; poll.
     source_profile = _resolve_source_profile(src)[0] or _last_used_profile(src)
-    if poll_until(lambda: not _profile_is_locked(src, source_profile), timeout, 0.5):
+    # The lock probe only sees Windows share locks, so a surviving or relaunched holder is checked too.
+    if poll_until(lambda: not _profile_is_locked(src, source_profile)
+                  and not any(_processes_holding_profile(src)), timeout, 0.5):
         return True, "closed the browser and the profile lock released."
     return False, (
-        "closed the browser processes but the profile is still locked — "
+        "closed the browser processes but the profile is still in use — "
         "another instance may have relaunched (background/tray mode).")
 
 
