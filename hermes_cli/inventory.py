@@ -1102,6 +1102,28 @@ def _plan_usage_window(g) -> dict:
     }
 
 
+def _with_nous_on_sale_models(row: dict, models: list, pricing: dict, force_fresh_nous_tier: bool) -> list:
+    """The picker row was built from cached pricing only; on a cold cache its paid-tier sale models are
+    still missing when the live pricing arrives, so add them here."""
+    from hermes_cli.models import check_nous_free_tier, union_with_nous_on_sale_models
+    from hermes_cli.models_pricing import nous_policy_allowed_ids, restrict_to_nous_policy
+
+    try:
+        if check_nous_free_tier(force_fresh=force_fresh_nous_tier):
+            return models
+        added = [m for m in union_with_nous_on_sale_models(list(models), pricing) if m not in models]
+        if added:
+            added = restrict_to_nous_policy(added, nous_policy_allowed_ids(), rescue_empty=False)
+    except Exception:
+        logging.getLogger(__name__).debug("Nous on-sale model expansion failed", exc_info=True)
+        return models
+    if added:
+        row["models"] = [*models, *added]
+        if isinstance(row.get("total_models"), int):
+            row["total_models"] += len(added)
+    return row["models"]
+
+
 # health: allow CC -- usage-window plans: one branch attaches plan usage to the Nous row (built in _attach_nous_plan_usage); over target on main
 def _apply_pricing(rows: list[dict], *, force_fresh_nous_tier: bool = False, cached_only: bool = False,
                    allow_nous_plan: bool = True) -> None:
@@ -1158,6 +1180,9 @@ def _apply_pricing(rows: list[dict], *, force_fresh_nous_tier: bool = False, cac
                 row["pricing_pending"] = True
                 row["unavailable_models"] = list(models) if cached_nous_tier else []
             continue
+
+        if slug == "nous" and not cached_only and not row.get("is_user_defined"):
+            models = _with_nous_on_sale_models(row, models, raw_pricing, force_fresh_nous_tier)
 
         formatted: dict[str, dict] = {}
         for mid in models:

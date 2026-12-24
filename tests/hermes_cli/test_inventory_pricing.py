@@ -679,3 +679,18 @@ def test_cache_only_window_plan_keeps_shape_not_expired_account_numbers(monkeypa
     inventory._attach_nous_plan_usage(row, warm=False)
     assert row["plan_usage"]["plan"] == "Window Plan"
     assert row["plan_usage"]["gauges"] == [] and "usage" not in row
+
+
+def test_apply_pricing_adds_nous_sale_models_that_live_pricing_reveals(monkeypatch):
+    """A cold cache builds the row without them; the live price read must still list them."""
+    sale = {"prompt": "0.000001", "completion": "0.000002",
+            "original": {"prompt": "0.000002", "completion": "0.000004"}}
+    _patch_pricing(monkeypatch, free_tier=False, pricing={"nous": {"curated/a": sale, "sale/b": sale}})
+    monkeypatch.setattr(models_pricing, "nous_policy_allowed_ids", lambda: None)
+    rows = [{"slug": "nous", "models": ["curated/a"], "total_models": 1}]
+
+    inv._apply_pricing(rows, allow_nous_plan=False)
+
+    assert rows[0]["models"] == ["curated/a", "sale/b"]
+    assert rows[0]["total_models"] == 2
+    assert "sale/b" in rows[0]["pricing"]
