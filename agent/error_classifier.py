@@ -340,6 +340,9 @@ _CONTEXT_OVERFLOW_PATTERNS = (
     # Together/Fireworks-style: "Input length 131393 exceeds the maximum allowed input length of 131040
     # tokens."  No other pattern in this list matches that wording.
     "maximum allowed input length",
+    # OrcaRouter free tier: "This prompt is longer than the free tier allows for a single request".
+    # Kept narrow: its spent-quota refusal is also about the free tier and compression cannot fix that.
+    "prompt is longer than the free tier",
     # DeepInfra: "requested input length 135000 exceeds maximum input length 131072".
     "exceeds maximum input length",
     *_TGI_OVERFLOW_PATTERNS,

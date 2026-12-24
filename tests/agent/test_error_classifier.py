@@ -1647,6 +1647,15 @@ class TestExpandedOverflowPatterns:
         result = classify_api_error(e, provider="openrouter", model="m")
         assert result.reason == FailoverReason.context_overflow
 
+    def test_free_tier_prompt_size_refusal_is_overflow(self):
+        e = Exception(
+            "This prompt is longer than the free tier allows for a single request. "
+            "Shorten it, or add credits to use this model without the free-tier cap"
+        )
+        result = classify_api_error(e, provider="custom", model="m")
+        assert result.reason == FailoverReason.context_overflow
+        assert result.should_compress is True
+
 
 class TestServerInjectedParameterRejection:
     """A 400 blaming a parameter the client never sent is a server-side flake.
