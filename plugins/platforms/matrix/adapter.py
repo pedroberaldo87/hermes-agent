@@ -71,7 +71,8 @@ except ImportError:
         "PRIVATE": "private_chat", "PUBLIC": "public_chat", "TRUSTED_PRIVATE": "trusted_private_chat"})
     TrustState = type("_TrustStateStub", (), {"UNVERIFIED": 0, "VERIFIED": 1})  # type: ignore[misc,assignment]
 
-from gateway.approval_actor import approval_is_list_only, approval_refusal, picker_refusal, refusal_text
+from gateway.approval_actor import (approval_is_list_only, approval_refusal, picker_refusal, refusal_text,
+                                    slash_confirm_refusal)
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.base import (
     gateway_trust_env, BasePlatformAdapter, ExecApprovalPrompt, transcode_to_ogg_opus,
@@ -278,6 +279,7 @@ class _MatrixPickerPrompt:
     expires_at: float | None = None
     resolved: bool = False
     bot_reaction_events: dict[str, str] = field(default_factory=dict)
+    confirm_id: str = ""  # slash-confirm cards only: the pending confirm a reaction answers
 
 
 _MatrixModelPickerPrompt = _MatrixChoicePickerPrompt = _MatrixPickerPrompt
@@ -727,6 +729,7 @@ class MatrixAdapter(BasePlatformAdapter):
         self._approval_timeout_seconds = _env_number("MATRIX_APPROVAL_TIMEOUT_SECONDS", 300, int)
         self._model_picker_prompts_by_event: dict[str, _MatrixPickerPrompt] = {}
         self._choice_picker_prompts_by_event: dict[str, _MatrixPickerPrompt] = {}
+        self._slash_confirm_prompts_by_event: dict[str, _MatrixPickerPrompt] = {}
         # Authz lists: scoped env → this profile's YAML (``allowed_users`` / ``ignore_user_patterns``,
         # seeded by the bridge) → empty. Under multiplex os.environ is the DEFAULT profile's allowlist,
         # which must not decide who approves tool calls on a secondary bot.
@@ -1537,6 +1540,28 @@ class MatrixAdapter(BasePlatformAdapter):
                 expires_at=expires_at, request_id=prompt.request_id, offered=tuple(choices), kind=prompt.kind)
         return await self._send_reaction_prompt(
             chat_id, text, prompt.metadata, _make, self._approval_prompts_by_event, reactions, "approval")
+
+    async def send_slash_confirm(
+        self, chat_id: str, title: str, message: str, session_key: str, confirm_id: str,
+        metadata: Optional[dict[str, Any]] = None) -> SendResult:
+        """Reaction-based slash-command confirmation (/new, /reset): once / always / cancel."""
+        if not self._client:
+            return SendResult(success=False, error="Not connected")
+        choices = {"✅": "once", "♾️": "always", "♾": "always", "❌": "cancel"}
+        text = "\n".join((
+            message, "", t("platform.matrix.approval.legend_intro"), t("platform.matrix.approval.legend_once"),
+            t("platform.matrix.approval.legend_always"), f"❌ = {t('platform.slack.confirm.cancel')}"))
+
+        async def _resolve(choice: str) -> Optional[str]:
+            from approval.slash_confirm import resolve
+            return await resolve(session_key, confirm_id, choice)
+
+        return await self._send_reaction_prompt(
+            chat_id, text, metadata,
+            lambda message_id, requester, expires_at: _MatrixPickerPrompt(
+                chat_id=chat_id, message_id=message_id, session_key=session_key, choices=choices,
+                on_selected=_resolve, requester_user_id=requester, expires_at=expires_at, confirm_id=confirm_id),
+            self._slash_confirm_prompts_by_event, ("✅", "♾️", "❌"), "slash confirm")
 
     async def send_model_picker(
         self, chat_id: str, providers: list, current_model: str, current_provider: str, session_key: str,
@@ -2358,7 +2383,7 @@ class MatrixAdapter(BasePlatformAdapter):
             key = str(getattr(relates_to, "key", ""))
         logger.info("Matrix: reaction %s from %s on %s in %s", key, sender, reacts_to, hash_for_log(room_id))
         for handler in (self._handle_approval_reaction, self._handle_model_picker_reaction,
-                        self._handle_choice_picker_reaction):
+                        self._handle_choice_picker_reaction, self._handle_slash_confirm_reaction):
             if await handler(room_id, reacts_to, key, sender):
                 return
 
@@ -2415,6 +2440,29 @@ class MatrixAdapter(BasePlatformAdapter):
                 await self._expire_matrix_approval_prompt(room_id, reacts_to, prompt)
         except Exception as exc:
             logger.error("Failed to resolve gateway approval from Matrix reaction: %s", exc)
+        return True
+
+    async def _handle_slash_confirm_reaction(self, room_id: str, reacts_to: str, key: str, sender: str) -> bool:
+        """Answer a pending slash-command confirmation. True if the reaction targeted its card."""
+        async def _expire(_room_id, target_event_id, _prompt):
+            self._slash_confirm_prompts_by_event.pop(target_event_id, None)
+        handled, prompt, choice = await self._claim_reaction_prompt(
+            self._slash_confirm_prompts_by_event, room_id, reacts_to, key, sender, "slash confirm",
+            t("platform.matrix.picker.invalid_choice_reaction"), _expire)
+        if choice is None:
+            return handled
+        if requester := slash_confirm_refusal(prompt.session_key, prompt.confirm_id, sender, extra=self.config.extra):
+            await self._send_invalid_reaction_feedback(room_id, reacts_to, refusal_text(requester))
+            return True
+        prompt.resolved = True
+        self._slash_confirm_prompts_by_event.pop(reacts_to, None)
+        try:
+            reply = await prompt.on_selected(choice)
+            await self._redact_bot_approval_reactions(room_id, prompt)
+            if reply:
+                await self.send(room_id, reply, reply_to=reacts_to)
+        except Exception as exc:
+            logger.error("Failed to resolve slash confirmation from Matrix reaction: %s", exc)
         return True
 
     async def _handle_model_picker_reaction(self, room_id: str, reacts_to: str, key: str, sender: str) -> bool:
