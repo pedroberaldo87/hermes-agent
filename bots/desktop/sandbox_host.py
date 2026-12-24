@@ -353,10 +353,30 @@ def open_rfb_stream(env: Any, profile: str) -> subprocess.Popen:
     return streams.open_stream(env, ["python3", "-c", _RELAY, f"{rdir}/rfb.sock"], user=_user_for(env))
 
 
+def _cua_mcp_args(env: Any, child_env: dict[str, str]) -> list[str]:
+    """``mcp_invocation.args`` from the SANDBOX driver's ``manifest`` (0.77+ needs ``--legacy-mcp`` to list the
+    full tool set, older drivers reject that flag); ``["mcp"]`` when the driver does not say. An answer is cached
+    on the env object: capture and input paths rebuild the invocation just to ask where the driver runs."""
+    cached = getattr(env, "_bd_cua_mcp_args", None)
+    if cached is not None:
+        return cached
+    try:
+        proc = streams.run_in(env, ["cua-driver", "manifest"], child_env=child_env, user=_user_for(env), timeout=15,
+                              stdin=b"")  # EOF: a driver without the verb must not sit reading stdin
+        if proc.returncode == 0:
+            args = json.loads(proc.stdout.decode("utf-8", "replace"))["mcp_invocation"]["args"]
+            if isinstance(args, list) and all(isinstance(a, str) for a in args):
+                env._bd_cua_mcp_args = args
+                return args
+    except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+        logger.debug("sandbox cua-driver manifest unavailable: %s", exc)
+    return ["mcp"]
+
+
 def cua_mcp_invocation(env: Any, profile: str, published: dict[str, str]) -> tuple[str, list[str]]:
-    """``(command, args)`` for ``StdioServerParameters``: the backend's exec prefix running ``cua-driver mcp`` on
-    the sandbox display."""
-    argv = streams.remote_command(env, ["cua-driver", "mcp", "--no-overlay"], child_env=published,
+    """``(command, args)`` for ``StdioServerParameters``: the backend's exec prefix running cua-driver's MCP
+    server on the sandbox display."""
+    argv = streams.remote_command(env, ["cua-driver", *_cua_mcp_args(env, published), "--no-overlay"], child_env=published,
                                   user=_user_for(env), interactive=True)
     if argv is None:
         raise RuntimeError(f"{type(env).__name__} cannot host cua-driver")

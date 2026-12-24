@@ -74,9 +74,27 @@ def test_sandbox_rfb_and_cua_ride_the_exec_prefix(monkeypatch):
     assert spawned[0][:6] == ["docker", "exec", "-i", "-u", "pn", "c0ffee"]
     assert "rfb.sock" in spawned[0][-1] and "python3" in spawned[0][-1]
 
+    monkeypatch.setattr(streams, "run_in", lambda e, argv, **kw: subprocess.CompletedProcess(argv, 64, b"", b""))
     command, args = sandbox_host.cua_mcp_invocation(env, "p1", {"DISPLAY": ":20"})
     assert command == "docker" and args[:5] == ["exec", "-i", "-u", "pn", "c0ffee"]
     assert "cua-driver mcp" in args[-1] and "export DISPLAY=:20" in args[-1]
+
+
+def test_sandbox_cua_launch_follows_the_sandbox_drivers_manifest(monkeypatch):
+    from bots.desktop import sandbox_host
+    manifest = json.dumps({"mcp_invocation": {"args": ["mcp", "--legacy-mcp"]}}).encode()
+    monkeypatch.setattr(sandbox_host, "_user_for", lambda e: None)
+    monkeypatch.setattr(streams, "exec_prefix", lambda e, *, user=None, interactive=True: ["docker", "exec", "-i", "c0ffee"])
+    probes: list = []
+    monkeypatch.setattr(streams, "run_in", lambda e, argv, **kw: probes.append(kw.get("child_env"))
+                        or subprocess.CompletedProcess(argv, 0, manifest, b""))
+    env, published = _FakeDocker(), {"DISPLAY": ":20", "CUA_DRIVER_RS_TELEMETRY_ENABLED": "0"}
+
+    for _ in range(2):
+        _command, args = sandbox_host.cua_mcp_invocation(env, "p1", published)
+        assert "cua-driver mcp --legacy-mcp --no-overlay" in args[-1]
+
+    assert probes == [published]  # asked once, under the launch env, so telemetry stays off
 
 
 def test_sandbox_status_offers_the_image_switch_instead_of_a_config_hint(monkeypatch):
@@ -197,6 +215,7 @@ def test_terminal_placement_starts_the_sandbox_screen_instead_of_running_on_the_
     monkeypatch.setattr(sandbox_host, "_user_for", lambda e: "pn")
     monkeypatch.setattr(streams, "exec_prefix", lambda e, *, user=None, interactive=True:
                         ["docker", "exec", "-i", "-u", user, e._container_id])
+    monkeypatch.setattr(streams, "run_in", lambda e, argv, **kw: subprocess.CompletedProcess(argv, 64, b"", b""))
     (command, args), child_env = cb.sandbox_mcp_invocation()
     assert command == "docker" and "cua-driver mcp" in args[-1] and "export DISPLAY=:20" in args[-1]
     assert set(child_env) == {"PATH"}  # the host driver's env never reaches the sandbox driver
