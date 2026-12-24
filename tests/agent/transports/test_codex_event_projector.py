@@ -261,6 +261,23 @@ class TestWebSearchProjection:
         assert json.loads(tool["content"])["provider"] == "codex"
 
 
+class TestImageProjection:
+    def test_generated_image_is_recorded_as_image_generate_without_the_payload(self) -> None:
+        from agent.codex_runtime import _codex_item_completion_payload, _codex_item_to_tool_name, _stable_call_id
+
+        item = {"type": "imageGeneration", "id": "ig-1", "status": "completed",
+                "revisedPrompt": "a red square", "result": "QkFTRTY0UEFZTE9BRA==", "savedPath": "/tmp/ig-1.png"}
+        assistant, tool = CodexEventProjector().project(
+            {"method": "item/completed", "params": {"item": item}}).messages
+
+        call = assistant["tool_calls"][0]
+        assert call["function"]["name"] == _codex_item_to_tool_name(item) == "image_generate"
+        assert call["id"] == tool["tool_call_id"] == _stable_call_id(item, "image_generate")
+        assert json.loads(tool["content"]) == {"success": True, "provider": "codex", "image": "/tmp/ig-1.png"}
+        assert item["result"] not in json.dumps([assistant, tool])
+        assert _codex_item_completion_payload(item) == (tool["content"], False)
+
+
 class TestUserAndOpaqueProjection:
     def test_user_message_text_fragments_only(self) -> None:
         item = {

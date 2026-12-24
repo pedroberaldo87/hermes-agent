@@ -2,7 +2,7 @@
 
 userMessage → user; agentMessage → assistant; reasoning → stashed onto the next
 assistant entry; commandExecution / fileChange / mcpToolCall / dynamicToolCall /
-webSearch → assistant tool_call + tool result; anything else → opaque assistant note.
+webSearch / imageGeneration / imageView → assistant tool_call + tool result; anything else → opaque assistant note.
 Each item yields AT MOST one assistant + one tool entry (message-alternation
 invariant). ``is_tool_iteration`` ticks once per completed tool-shaped item.
 """
@@ -28,6 +28,15 @@ def _format_tool_args(d: dict) -> str:
 def _dict_args(raw: Any) -> dict:
     args = raw or {}
     return args if isinstance(args, dict) else {"arguments": args}
+
+
+def codex_image_generation_result(item: dict) -> str:
+    """``image_generate``-shaped result for a codex imageGeneration item (shared with the live card)."""
+    saved = item.get("savedPath") or ""
+    payload = {"success": bool(saved), "provider": "codex"}
+    if saved:
+        payload["image"] = saved
+    return json.dumps(payload, ensure_ascii=False)
 
 
 @dataclass
@@ -154,7 +163,19 @@ class CodexEventProjector:
             result["status"] = item["status"]
         return "web_search", "web_search", {"query": item.get("query") or ""}, json.dumps(result, ensure_ascii=False)
 
+    @staticmethod
+    def _image_generation_spec(item: dict) -> tuple[str, str, dict, str]:
+        # Recorded as image_generate so surfaces render the saved file; the base64 ``result`` is dropped.
+        args = {"prompt": item.get("revisedPrompt") or ""}
+        return "image_generate", "image_generate", args, codex_image_generation_result(item)
+
+    @staticmethod
+    def _image_view_spec(item: dict) -> tuple[str, str, dict, str]:
+        return "view_image", "view_image", {"path": item.get("path") or ""}, json.dumps({"provider": "codex"})
+
     _TOOL_PROJECTIONS: dict[str, Callable[[dict], tuple[str, str, dict, str]]] = {
+        "imageGeneration": _image_generation_spec,
+        "imageView": _image_view_spec,
         "commandExecution": _command_spec,
         "fileChange": _file_change_spec,
         "mcpToolCall": _mcp_tool_call_spec,
