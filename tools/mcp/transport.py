@@ -946,6 +946,17 @@ class _RenderedStr(str):
         return rendered
 
 
+def _repair_inherited_path(path: str) -> str:
+    """A PATH carrying a literal ``$PATH``/``${PATH}`` (systemd ``Environment=``, single quotes) lost
+    the entries that reference stood for: drop it and append the POSIX system dirs. Any other PATH,
+    and every Windows PATH, is returned unchanged."""
+    entries = path.split(os.pathsep)
+    if sys.platform == "win32" or not {"$PATH", "${PATH}"}.intersection(entries):
+        return path
+    kept = [entry for entry in entries if entry not in ("", "$PATH", "${PATH}")]
+    return os.pathsep.join(dict.fromkeys([*kept, "/usr/bin", "/bin"]))
+
+
 def _build_safe_env(user_env: Optional[dict]) -> dict:
     """Filtered env for stdio subprocesses so API keys/tokens don't leak: the safe baseline
     keys, ``XDG_*``, vars injected by an external secret source (users configured that backend
@@ -956,6 +967,8 @@ def _build_safe_env(user_env: Optional[dict]) -> dict:
     env = {
         key: value for key, value in os.environ.items()
         if key in _SAFE_ENV_KEYS or key.upper() in _SAFE_ENV_KEYS_CASE_INSENSITIVE or key.startswith("XDG_")}
+    if "PATH" in env:
+        env["PATH"] = _repair_inherited_path(env["PATH"])
     source_names = secret_source_names()
     withheld = hermes_consumed_credentials(source_names) if source_names else ()
     for key in source_names:
