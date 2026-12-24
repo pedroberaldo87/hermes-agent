@@ -238,7 +238,9 @@ export function ModelPill({
       </Tip>
       <DropdownMenuContent
         align="end"
-        className="w-72 p-0"
+        // Grows with long provider/model names, up to a cap. The floor is clamped to the viewport
+        // too: CSS lets min-width beat max-width, which would push a narrow window's menu off-screen.
+        className="w-max min-w-[min(18rem,calc(100vw/var(--browser-ui-scale,1)-1rem))] max-w-[min(26rem,calc(100vw/var(--browser-ui-scale,1)-1rem))] p-0"
         data-model-picker-surface="true"
         onCloseAutoFocus={event => {
           // Check visibility first: under route-cover (`content-visibility: hidden`),
