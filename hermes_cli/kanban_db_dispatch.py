@@ -520,6 +520,12 @@ def _reap_terminal_worker_row(conn, row, host_prefix: str, signal_fn, reaped: li
             )
     if alive:
         reaped.append(row["task_id"])
+    # A worker that completed its own task left the workspace in place; remove it now, unless
+    # the card was re-queued or another of its workers is still tracked.
+    if (_kb._task_status(conn, row["task_id"]) in ("done", "archived") and not conn.execute(
+            "SELECT 1 FROM task_runs WHERE task_id = ? AND worker_pid IS NOT NULL "
+            "AND worker_started_at IS NOT NULL", (row["task_id"],)).fetchone()):
+        _kb._cleanup_workspace(conn, row["task_id"])
 
 
 def _worker_survived_termination(termination: dict) -> bool:

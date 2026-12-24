@@ -22,6 +22,7 @@ import pytest
 from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_connect as kbc
 from hermes_cli import kanban_db_dispatch as kbd
+from hermes_cli import kanban_db_workspace as kbw
 
 
 @pytest.fixture
@@ -55,6 +56,36 @@ def _completed_card_with_worker(conn, proc, *, ended_ago: int = 600) -> tuple[st
     # Default: the run closed long enough ago that the reaper's grace window has passed.
     conn.execute("UPDATE task_runs SET ended_at = ended_at - ? WHERE id=?", (ended_ago, run_id))
     return tid, run_id
+
+
+def test_own_workers_completion_keeps_scratch_until_the_worker_is_gone(conn, monkeypatch):
+    """A worker completing its own card must not lose its cwd; the reaper removes the
+    scratch folder once that process has ended."""
+    proc = _sleeper()
+    try:
+        tid = kb.create_task(conn, title="scratch", assignee="coder")
+        workspace = kbw.resolve_workspace(kb.get_task(conn, tid))
+        kbw.set_workspace_path(conn, tid, workspace)
+        kb.claim_task(conn, tid, claimer=kb._claimer_id())
+        run_id = kb._current_run_id(conn, tid)
+        kbd._set_worker_pid(conn, tid, proc.pid)
+        monkeypatch.setenv("HERMES_KANBAN_TASK", tid)
+
+        assert kb.complete_task(conn, tid, result="done", expected_run_id=run_id) is True
+        assert workspace.exists()
+
+        monkeypatch.delenv("HERMES_KANBAN_TASK")
+        proc.kill()
+        proc.wait()
+        conn.execute(
+            "UPDATE task_runs SET ended_at = ended_at - ? WHERE id=?",
+            (kbd.TERMINAL_WORKER_REAP_GRACE_SECONDS, run_id),
+        )
+        kbd.reap_terminal_workers(conn)
+        assert not workspace.exists()
+    finally:
+        proc.kill()
+        proc.wait()
 
 
 def test_worker_alive_after_completion_is_reaped_on_dispatch_tick(conn):

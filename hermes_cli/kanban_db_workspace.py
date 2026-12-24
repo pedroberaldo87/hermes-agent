@@ -361,6 +361,22 @@ def _is_managed_scratch_path(p: Path) -> bool:
     return _managed_scratch_path_info(p)[0]
 
 
+def _completing_worker_is_inside(conn: sqlite3.Connection, task_id: str) -> bool:
+    """True when the caller is this task's own worker, whose cwd is the workspace, and the
+    closed run keeps the process evidence the dispatcher needs to finish the cleanup later."""
+    if os.environ.get("HERMES_KANBAN_TASK") != task_id:
+        return False
+    run = conn.execute(
+        "SELECT worker_pid, worker_started_at, claim_lock FROM task_runs "
+        "WHERE task_id = ? AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 1",
+        (task_id,),
+    ).fetchone()
+    return bool(
+        run and run["worker_pid"] and run["worker_started_at"]
+        and str(run["claim_lock"] or "").startswith(_kb._host_prefix())
+    )
+
+
 def _cleanup_workspace(conn: sqlite3.Connection, task_id: str) -> None:
     """Remove a task's scratch workspace dir and kill its stale tmux session.
     Called from :func:`complete_task` after the transaction commits; best-effort
@@ -387,6 +403,10 @@ def _cleanup_workspace(conn: sqlite3.Connection, task_id: str) -> None:
                 "active children still need workspace at %s",
                 kind, task_id, path,
             )
+            return
+        if _completing_worker_is_inside(conn, task_id):
+            # reap_terminal_workers runs this again once that worker is gone.
+            _try_cleanup_parent_workspaces(conn, task_id)
             return
         # Kill the (dead) tmux worker session BEFORE removing a worktree so a
         # lingering worker never has its cwd deleted from under it.
