@@ -50,8 +50,17 @@ export function unstoredLiveRows(messages: ChatMessage[], live: ChatMessage[], t
     .map(row => ({ ...row, id }))
 }
 
+/** A tool round the running turn has already saved: committed, but not its end. */
+const isCurrentTurnToolRound = (message: ChatMessage, turnStartedAt: unknown): boolean =>
+  message.role === 'assistant' &&
+  typeof turnStartedAt === 'number' &&
+  typeof message.timestamp === 'number' &&
+  message.timestamp >= turnStartedAt &&
+  message.parts.some(part => part.type === 'tool-call')
+
 /** Collect the latest turn's contiguous prompt run, excluding `[System:`
- *  gateway notices and skipping live-tail assistant rows. When a committed
+ *  gateway notices and skipping live-tail assistant rows and the running turn's
+ *  saved tool rounds. When a committed
  *  assistant reply between `latestPromptIndex` and a later `[System:` marker
  *  predates `turnStartedAt`, that prompt belongs to an earlier completed turn
  *  and the run stays empty. */
@@ -92,7 +101,11 @@ export function latestPromptRunOf(
       continue
     }
 
-    if (isGatewaySystemMarker(candidate) || (candidate.role === 'assistant' && isLiveTailRow(candidate))) {
+    if (
+      isGatewaySystemMarker(candidate) ||
+      (candidate.role === 'assistant' && isLiveTailRow(candidate)) ||
+      isCurrentTurnToolRound(candidate, turnStartedAt)
+    ) {
       continue
     }
 
