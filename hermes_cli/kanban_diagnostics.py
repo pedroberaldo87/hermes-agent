@@ -484,21 +484,22 @@ def _rule_repeated_crashes(task, events, runs, now, cfg) -> list[Diagnostic]:
     if task_id:
         actions.append(_log_hint_action(task_id))
     actions.extend(_generic_recovery_actions(task, running=_is_running(task)))
+    # The streak survives non-crash outcomes, but the card has moved on from it:
+    # say so, and don't page as if the newest run had crashed.
+    newest = next(filter(None, (_task_field(r, "outcome") for r in _runs_newest_first(runs))))
     severity = "critical" if consecutive >= threshold * 2 else "error"
+    summary = f"{consecutive} runs ended with outcome=crashed with no completed or reclaimed run between them."
+    if newest != "crashed":
+        severity = "warning"
+        summary += f" The newest run ended with outcome={newest}."
     # Error up-front so operators see WHAT broke without opening the logs.
     err_snippet = _error_snippet(last_err)
     if err_snippet:
         title = f"Agent crashed {consecutive}x: {err_snippet.splitlines()[0][:160]}"
-        detail = (
-            f"The last {consecutive} runs ended with outcome=crashed. "
-            f"Full last error:\n\n{err_snippet}"
-        )
+        detail = f"{summary} Full last crash error:\n\n{err_snippet}"
     else:
         title = f"Agent crashed {consecutive}x (no error recorded)"
-        detail = (
-            f"The last {consecutive} runs ended with outcome=crashed but "
-            f"no error text was captured. Check the worker log for more."
-        )
+        detail = f"{summary} No error text was captured. Check the worker log for more."
     return [Diagnostic(
         kind="repeated_crashes", severity=severity,
         title=title, detail=detail, actions=actions,

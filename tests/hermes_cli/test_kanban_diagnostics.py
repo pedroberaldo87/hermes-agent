@@ -95,6 +95,15 @@ def test_running_with_open_parents_fires_only_while_running():
     assert kd.compute_task_diagnostics(_task(status="running"), [], [], graph=done_graph) == []
 
 
+def test_crash_streak_left_behind_is_a_warning_not_a_current_crash():
+    """#147230: crashes followed by a non-crash run must not be reported as the newest runs."""
+    runs = [_run("crashed", run_id=i) for i in (1, 2, 3, 4)] + [_run("blocked", run_id=5)]
+    [diag] = [d for d in kd.compute_task_diagnostics(_task(status="blocked"), [], runs)
+              if d.kind == "repeated_crashes"]
+    assert diag.severity == "warning"
+    assert "outcome=blocked" in diag.detail
+
+
 def test_stuck_in_blocked_fires_past_threshold():
     now = int(time.time())
     task = _task(status="blocked")
