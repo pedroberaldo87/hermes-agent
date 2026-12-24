@@ -102,3 +102,16 @@ class TestLegacyDesktopCheckout:
         monkeypatch.setattr(hermes_main, "PROJECT_ROOT", embedded_context)
         check_legacy_desktop_checkout()
         assert capsys.readouterr().out == ""
+
+
+def test_legacy_windows_tool_paths_lists_only_leftovers_that_exist(tmp_path):
+    from hermes_cli.doctor_state import legacy_windows_tool_paths
+
+    root, home = tmp_path / "root", tmp_path / "home"
+    (root / "bin").mkdir(parents=True)
+    (root / "bin" / "uv.exe").write_bytes(b"")
+    (root / "bin" / "hermes.exe").write_bytes(b"")
+    (home / ".cua-driver" / "packages").mkdir(parents=True)
+
+    assert legacy_windows_tool_paths(root, home, tmp_path / "local") == [
+        root / "bin" / "uv.exe", home / ".cua-driver" / "packages"]

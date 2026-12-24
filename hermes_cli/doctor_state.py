@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 from hermes_cli.doctor_report import (
     Finding, _fail_and_issue, _section, check_bool, check_info, check_ok, check_warn, doctor_check, ensure_dir,
@@ -189,11 +190,43 @@ def check_legacy_desktop_checkout() -> None:
         )
 
 
+def legacy_windows_tool_paths(hermes_root: Path, user_home: Path, local_appdata: Path | None) -> list[Path]:
+    """Existing files that releases before v0.21.6 installed outside the PM store on Windows.
+
+    ``~/.cua-driver`` itself holds the current driver's settings; only ``packages`` is a leftover.
+    """
+    candidates = [hermes_root / "bin" / name for name in ("uv.exe", "uvw.exe", "uvx.exe")]
+    candidates.append(user_home / ".cua-driver" / "packages")
+    if local_appdata is not None:
+        candidates.append(local_appdata / "Programs" / "Cua")
+    return [path for path in candidates if path.exists()]
+
+
+def check_legacy_windows_tools() -> None:
+    """Report, never delete: the user may have installed or still use any of these themselves."""
+    if sys.platform != "win32":
+        return
+    from hermes_constants import get_default_hermes_root
+
+    local_appdata = os.environ.get("LOCALAPPDATA")
+    leftovers = legacy_windows_tool_paths(
+        get_default_hermes_root(), Path.home(), Path(local_appdata) if local_appdata else None)
+    if not leftovers:
+        return
+    # No section banner: this runs inside "Directory Structure", whose own lines follow.
+    check_info("Hermes before v0.21.6 installed tools at these paths; newer releases do not install them there:")
+    for path in leftovers:
+        print(f"      {path}")
+    print("    Check that nothing else (PATH, HERMES_CUA_DRIVER_CMD) uses them before removing.")
+    print("    Doctor does not delete anything.")
+
+
 @doctor_check()
 def _check_directory_structure(should_fix: bool, f: Finding) -> None:
     """HERMES_HOME, expected subdirs, SOUL.md, and the enabled built-in memory files."""
     try:
         check_legacy_desktop_checkout()
+        check_legacy_windows_tools()
     except Exception:
         pass  # best-effort report; must never break the directory check
     from hermes_cli.doctor import HERMES_HOME, _DHH
