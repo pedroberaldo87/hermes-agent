@@ -377,6 +377,27 @@ class TestFleetClassification:
 
         assert fleet[0]["served_profiles"] == ["default", "coder"]
 
+    def test_multiplexer_identify_entries_count_as_served_profiles(self, monkeypatch, tmp_path):
+        """A live ``identify`` publishes ``{"profile_id", "home"}`` entries, not bare names."""
+        from hermes_constants import get_default_hermes_root
+
+        root = get_default_hermes_root()
+        homes = [root, root / "profiles" / "coder"]
+        sha = "a" * 40
+        fleet = self._fleet_with(
+            monkeypatch,
+            tmp_path,
+            {
+                "pid": 4242,
+                "code_sha": sha,
+                "code_version": "1.0",
+                "served_profiles": [{"profile_id": str(home), "home": str(home)} for home in homes],
+            },
+            expected_sha=sha,
+        )
+
+        assert fleet[0]["served_profiles"] == ["default", "coder"]
+
     def test_stale_gateway(self, monkeypatch, tmp_path):
         fleet = self._fleet_with(
             monkeypatch, tmp_path,

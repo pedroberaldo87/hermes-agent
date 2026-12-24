@@ -30,6 +30,17 @@ def live_default_gateway_pid() -> Optional[int]:
     return live_gateway_pid_for_home(get_default_hermes_root())
 
 
+def served_entry_name(entry) -> Optional[str]:
+    """Profile name of one ``served_profiles`` entry, or None when unusable. ``gateway_state.json``
+    records bare names; a live ``identify`` publishes ``{"profile_id", "home"}``."""
+    if isinstance(entry, dict):
+        from hermes_constants import profile_name_for_home
+
+        home = entry.get("home")
+        return profile_name_for_home(home) if isinstance(home, str) else None
+    return entry if isinstance(entry, str) and entry else None
+
+
 def recorded_served_profiles(default_root: Optional[Path] = None) -> Optional[list[str]]:
     """``served_profiles`` the live default gateway recorded, or None when the key is absent (a record
     from before the multiplexer recorded it, or a stopped/absent gateway). Callers fall back to config

@@ -1382,10 +1382,12 @@ def _fleet_row(
     # list. Keep the field only when its shape is usable: callers use it to
     # discharge per-profile restart obligations, so corrupt status must not
     # widen coverage.
-    if isinstance(served_profiles, list) and served_profiles and all(
-        isinstance(name, str) and name for name in served_profiles
-    ):
-        row["served_profiles"] = list(dict.fromkeys(served_profiles))
+    if isinstance(served_profiles, list) and served_profiles:
+        from hermes_cli.gateway_multiplex_served import served_entry_name
+
+        names = [served_entry_name(entry) for entry in served_profiles]
+        if all(names):
+            row["served_profiles"] = list(dict.fromkeys(names))
     return row
 
 

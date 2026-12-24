@@ -130,7 +130,9 @@ def _refuse_multiplexer(home: Path) -> None:
         return
     identity = identify_gateway(root)
     if identity is not None:
-        if home.name in identity.get("served_profiles", []):
+        from hermes_cli.gateway_multiplex_served import served_entry_name
+
+        if home.name in [served_entry_name(entry) for entry in identity.get("served_profiles") or []]:
             raise RuntimeError(f"the default gateway serves {home}; stop the multiplexer explicitly before retrying")
     elif get_running_pid_identity_strict(root / "gateway.pid") is not None:
         raise RuntimeError("the default gateway's profile scope is unverified; stop it explicitly before retrying")
