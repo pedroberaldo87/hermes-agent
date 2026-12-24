@@ -84,7 +84,7 @@ def test_restart_counts_a_unit_whose_start_job_outlived_the_client(monkeypatch):
     monkeypatch.setattr(fleet, "_drain_or_signal_gateway_for_update", lambda *a, **kw: True)
     restarted, failed = [], []
     fleet._restart_one_systemd_gateway_unit(
-        UNIT, scope="user", scope_cmd=SCOPE, drain_budget=45, _manage_cmd_cache={"user": MANAGE},
+        UNIT, scope="user", scope_cmd=SCOPE, drain_budget=45, _manage_cmd_cache={("user", UNIT): MANAGE},
         restarted_services=restarted, failed_or_stale_units=failed,
     )
     assert (restarted, failed, unit.verbs) == ([UNIT], [], ["start"])

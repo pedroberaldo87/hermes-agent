@@ -15,6 +15,16 @@ def _units_belong_to_this_update(monkeypatch):
     monkeypatch.setattr(fleet, "_systemd_unit_owned_by_update", lambda scope_cmd, svc_name: True)
 
 
+def test_sudo_verdict_of_one_unit_is_not_reused_for_another(monkeypatch):
+    """A sudoers entry scoped to one unit says nothing about a sibling in the same scope."""
+    monkeypatch.setattr(fleet, "_needs_sudo", lambda scope: True)
+    monkeypatch.setattr(fleet, "_sudo_noninteractive_ok", lambda probe: probe[-1] == "hermes-gateway")
+    cache: dict = {}
+    assert fleet._resolve_manage_cmd(cache, "system", ["systemctl"], "hermes-serve") is None
+    assert fleet._resolve_manage_cmd(cache, "system", ["systemctl"], "hermes-gateway") == [
+        "sudo", "-n", "systemctl", "--no-ask-password"]
+
+
 @pytest.mark.parametrize("graceful,retry", [(False, False), (False, True), (True, False)])
 def test_unit_transaction_budget_preserves_scope_and_health(monkeypatch, graceful, retry):
     scope = ["systemctl", "--no-ask-password"]
@@ -40,7 +50,7 @@ def test_unit_transaction_budget_preserves_scope_and_health(monkeypatch, gracefu
     restarted, failed = [], []
     fleet._restart_one_systemd_gateway_unit(
         name, scope="system", scope_cmd=scope, drain_budget=45,
-        _manage_cmd_cache={"system": manage}, restarted_services=restarted,
+        _manage_cmd_cache={("system", name): manage}, restarted_services=restarted,
         failed_or_stale_units=failed,
     )
     assert restarted == [name] and not failed
@@ -142,7 +152,7 @@ def test_fleet_restart_repairs_a_system_unit_that_cannot_park_on_exit_78(monkeyp
     for name in ("hermes-gateway", "hermes-gateway-ops"):
         fleet._restart_one_systemd_gateway_unit(
             name, scope="system", scope_cmd=["systemctl"], drain_budget=5,
-            _manage_cmd_cache={"system": ["systemctl"]}, restarted_services=[], failed_or_stale_units=[],
+            _manage_cmd_cache={("system", name): ["systemctl"]}, restarted_services=[], failed_or_stale_units=[],
         )
 
     out = capsys.readouterr().out

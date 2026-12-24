@@ -1250,13 +1250,14 @@ def _resolve_manage_cmd(cache: dict, scope_: str, scope_cmd_: list, svc_name_: s
     no-op we run before every privileged restart anyway). On None the caller must SKIP
     the restart (without draining first!). ``--no-ask-password`` prevents polkit hangs.
     """
-    if scope_ in cache:
-        return cache[scope_]
+    key = (scope_, svc_name_)  # a sudoers entry can name one unit: never reuse another unit's verdict
+    if key in cache:
+        return cache[key]
     cmd = scope_cmd_ + ["--no-ask-password"]
     if _needs_sudo(scope_):
         sudo_cmd = ["sudo", "-n"] + cmd
         cmd = sudo_cmd if _sudo_noninteractive_ok(cmd + ["reset-failed", svc_name_]) else None
-    cache[scope_] = cmd
+    cache[key] = cmd
     return cmd
 
 
