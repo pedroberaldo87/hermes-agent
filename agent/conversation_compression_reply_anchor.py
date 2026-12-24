@@ -174,12 +174,15 @@ def _is_valid_reply_slice(rows: list[dict]) -> bool:
 
 
 def _slot_allows_slice(compressed: list, index: int, anchors: list[dict]) -> bool:
-    """Boundary alternation check: never create assistant;assistant or land inside a tool group."""
+    """Boundary alternation check: never create assistant;assistant, land inside a tool group, or open the
+    transcript. A summary merged into the next user turn leaves no standalone summary row in front of this
+    slot, and a slice placed there would be the first non-system message: strict providers reject that on
+    every later request (#141569)."""
     left = compressed[index - 1] if index > 0 else None
     right = compressed[index] if index < len(compressed) else None
     left_role = left.get("role") if isinstance(left, dict) else None
     right_role = right.get("role") if isinstance(right, dict) else None
-    if left_role == "assistant" or right_role == "tool":
+    if left_role in (None, "system", "assistant") or right_role == "tool":
         return False
     return not (anchors[-1].get("role") == "assistant" and right_role == "assistant")
 
@@ -193,8 +196,8 @@ def _log_skip_reason(reason: Optional[str], session_id: Optional[str]) -> None:
         )
     elif reason == "alternation":
         logger.warning(
-            "Compression: engine folded away the just-delivered assistant reply and left a non-matching "
-            "assistant row at its slot; not reinserting it to keep strict role alternation (session=%s).", sid,
+            "Compression: engine folded away the just-delivered assistant reply and its slot takes no "
+            "assistant row; not reinserting it to keep strict role alternation (session=%s).", sid,
         )
     elif reason == "shrink":
         logger.info(

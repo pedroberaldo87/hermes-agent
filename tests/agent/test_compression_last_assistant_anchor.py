@@ -347,6 +347,37 @@ def test_multi_row_reply_respects_shrink_budget():
     assert _ensure_compressed_keeps_last_assistant_reply(original, compressed_with_final) is None
 
 
+@pytest.mark.parametrize("system", [[], [{"role": "system", "content": "sys"}]], ids=["no_system", "system"])
+def test_reply_is_not_restored_ahead_of_a_summary_merged_into_the_next_turn(system):
+    """#141569: the summary rides on the next user row, so the reply's slot is the head of the transcript.
+    A tool-call group there is rejected by strict providers on every later request."""
+    from agent.context_compressor import (
+        COMPRESSED_SUMMARY_METADATA_KEY,
+        _SUMMARY_END_MARKER,
+    )
+
+    lead = {
+        "role": "assistant", "content": "Checking the file.",
+        "tool_calls": [{"id": "c_lead", "type": "function", "function": {"name": "read", "arguments": "{}"}}],
+    }
+    result = {"role": "tool", "content": "ok", "tool_call_id": "c_lead"}
+    original = [
+        *system,
+        {"role": "user", "content": "Audit the auth module."},
+        lead, result, {"role": "assistant", "content": REPLY},
+        {"role": "user", "content": FOLLOWER},
+    ]
+    carrier = {
+        "role": "user",
+        "content": f"{SUMMARY_PREFIX}\nEarlier turns.\n\n{_SUMMARY_END_MARKER}\n\n{FOLLOWER}",
+        COMPRESSED_SUMMARY_METADATA_KEY: True,
+    }
+    compressed = [*system, carrier]
+
+    assert _ensure_compressed_keeps_last_assistant_reply(original, compressed) is None
+    assert compressed == [*system, carrier]
+
+
 def test_merged_summary_tail_reply_counts_as_present(caplog):
     """A reply row carrying ContextCompressor's merged-summary wrapper is still present and must
     not trigger a false strict-alternation warning."""
