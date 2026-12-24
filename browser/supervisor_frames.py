@@ -48,9 +48,11 @@ class FrameTrackingMixin:
     """Frame-tree bookkeeping for ``CDPSupervisor`` (event handlers run on its loop)."""
 
     async def _enable_page_domains(self, session_id: Optional[str], *, timeout: float) -> None:
-        """Page.enable + Runtime.enable + nested auto-attach on one session."""
+        """Page.enable + nested auto-attach on one session.
+
+        No ``Runtime.enable``: page scripts can detect it (bot checks), no Runtime event is consumed,
+        and ``Runtime.evaluate`` works without it."""
         await self._cdp("Page.enable", session_id=session_id, timeout=timeout)
-        await self._cdp("Runtime.enable", session_id=session_id, timeout=timeout)
         await self._cdp("Target.setAutoAttach", _AUTO_ATTACH_PARAMS, session_id=session_id, timeout=timeout)
 
     def _on_frame_attached(self, params: dict[str, Any], session_id: Optional[str]) -> None:
@@ -115,7 +117,7 @@ class FrameTrackingMixin:
         asyncio.create_task(self._enable_child_domains(sid))
 
     async def _enable_child_domains(self, sid: str) -> None:
-        """Enable Page+Runtime (+nested setAutoAttach) and the dialog bridge on a child session."""
+        """Enable Page (+nested setAutoAttach) and the dialog bridge on a child session."""
         try:
             await self._enable_page_domains(sid, timeout=3.0)
         except Exception as e:

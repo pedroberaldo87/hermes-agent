@@ -41,8 +41,9 @@ Camofox 目录插件（`hermes plugins install camofox`）驱动的是仅支持 
 
 附加时订阅：
 - `Page.enable` — `javascriptDialogOpening`、`frameAttached`、`frameNavigated`、`frameDetached`
-- `Runtime.enable` — `executionContextCreated`、`consoleAPICalled`、`exceptionThrown`
-- `Target.setAutoAttach {autoAttach: true, flatten: true}` — 暴露子 OOPIF target；supervisor 在每个上启用 `Page`+`Runtime`
+- `Target.setAutoAttach {autoAttach: true, flatten: true}` — 暴露子 OOPIF target；supervisor 在每个上启用 `Page`
+
+不发送 `Runtime.enable`：页面脚本能够检测到它，而 `Runtime.evaluate` 无需它即可工作。
 
 通过快照锁实现线程安全的状态访问；工具处理器（同步）读取冻结快照，无需 await。
 

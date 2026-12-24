@@ -7,6 +7,7 @@ is the registry's cache decision.
 
 from __future__ import annotations
 
+import asyncio
 import threading
 from types import SimpleNamespace
 
@@ -101,3 +102,18 @@ def test_missing_thread_and_loop_attrs_trigger_recreate(
     assert fresh is not broken
     assert isolated_registry._by_task["t4"] is fresh
     fresh.stop()
+
+
+def test_page_session_setup_never_enables_the_runtime_domain():
+    """``Runtime.enable`` is detectable by page scripts and no Runtime event is consumed."""
+    supervisor = object.__new__(bs.CDPSupervisor)
+    sent: list[str] = []
+
+    async def record(method, params=None, *, session_id=None, timeout=10.0):
+        sent.append(method)
+        return {}
+
+    supervisor._cdp = record
+    asyncio.run(supervisor._enable_page_domains("S1", timeout=1.0))
+
+    assert sent == ["Page.enable", "Target.setAutoAttach"]

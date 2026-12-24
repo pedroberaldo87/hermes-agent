@@ -59,8 +59,9 @@ Holds a persistent WebSocket to the backend's CDP endpoint. Maintains:
 Subscribes on attach:
 
 - `Page.enable` — `javascriptDialogOpening`, `frameAttached`, `frameNavigated`, `frameDetached`
-- `Runtime.enable` — `executionContextCreated`, `consoleAPICalled`, `exceptionThrown`
-- `Target.setAutoAttach {autoAttach: true, flatten: true}` — surfaces child OOPIF targets; supervisor enables `Page`+`Runtime` on each
+- `Target.setAutoAttach {autoAttach: true, flatten: true}` — surfaces child OOPIF targets; supervisor enables `Page` on each
+
+`Runtime.enable` is not sent: page scripts can detect it, and `Runtime.evaluate` works without it.
 
 Thread-safe state access via a snapshot lock; tool handlers (sync) read the
 frozen snapshot without awaiting.
