@@ -75,7 +75,7 @@ function RecentActivity() {
       try {
         // getLogs throws synchronously when the desktop bridge is absent (plain browser) — await
         // inside this async body turns that into a caught rejection.
-        const response = await getLogs({ file: 'gui', lines: 20 })
+        const response = await getLogs({ file: 'gateway', lines: 20 })
 
         if (!cancelled) {
           setLines(

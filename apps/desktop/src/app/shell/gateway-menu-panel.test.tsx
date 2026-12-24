@@ -51,6 +51,8 @@ vi.mock('@/store/system-actions', () => ({
   runGatewayRestart: vi.fn()
 }))
 
+import { getLogs } from '@/hermes'
+
 import { GatewayMenuPanel } from './gateway-menu-panel'
 
 const renderPanel = (gatewayState: string) =>
@@ -91,6 +93,13 @@ describe('GatewayMenuPanel reconnect action', () => {
     expect((reconnect as HTMLButtonElement).disabled).toBe(true)
 
     await act(async () => finish?.())
+  })
+
+  it('reads recent activity from the gateway log', async () => {
+    renderPanel('open')
+    await act(async () => undefined)
+
+    expect(getLogs).toHaveBeenCalledWith(expect.objectContaining({ file: 'gateway' }))
   })
 
   it('allows recovery when an open socket stops delivering', async () => {

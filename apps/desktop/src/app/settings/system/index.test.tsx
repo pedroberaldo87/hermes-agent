@@ -93,7 +93,7 @@ it('keeps Logs collapsed and reads only the recent-activity log until it opens',
   expect(screen.getByText('Logs').closest('details')?.hasAttribute('open')).toBe(false)
   const askedFiles = mocks.getLogs.mock.calls.map(([query]) => query.file)
 
-  expect(askedFiles).toEqual(['gui'])
+  expect(askedFiles).toEqual(['gateway'])
 })
 
 it('opens the Logs section from a #logs link', () => {

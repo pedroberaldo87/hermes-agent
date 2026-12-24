@@ -48,7 +48,7 @@ function useGatewayLogTail(): string[] {
     // error boundary before the .catch even attaches.
     const load = async () => {
       try {
-        const res = await getLogs({ file: 'gui', lines: LOG_TAIL })
+        const res = await getLogs({ file: 'gateway', lines: LOG_TAIL })
 
         if (cancelled) {
           return
