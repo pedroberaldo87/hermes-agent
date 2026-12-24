@@ -1125,7 +1125,7 @@ def _cron_delivery_notify_enabled(cfg: Optional[dict]) -> bool:
 def _record_delivery_verification(job: dict, unverified_targets: list) -> None:
     """Persist targets acked without evidence, queued Bot Chat receipts and which execution
     failed to reach any target, so a later manual run cannot inherit that result. Never raises."""
-    new_value = list(unverified_targets) or None
+    new_value = list(dict.fromkeys([*unverified_targets, *job.pop("_standalone_unverified", ())])) or None
     queued = {target: receipt for target, receipt in
               job.get("_bot_chat_delivery_receipts", {}).items()
               if receipt["status"] in ("queued", "claimed")} or None
@@ -1370,7 +1370,7 @@ def _live_send_text(
 
     future = safe_schedule_threadsafe(_send_once(), t.loop)
     if future is None:
-        target_errors.append("live adapter event loop scheduling failed")
+        target_errors.append(_unscheduled_live_send(job, t.is_relay))
         return False, False, None
     try:
         send_result = future.result(timeout=_LIVE_SEND_CONFIRM_TIMEOUT_SECS)
@@ -1996,5 +1996,5 @@ from cron.scheduler_delivery_media import _send_media_via_adapter
 from cron import scheduler_preflight as _preflight
 from cron import scheduler_script as _script
 from cron.scheduler_delivery_standalone import (
-    _queue_for_live_reconnect, _standalone_send)
+    _queue_for_live_reconnect, _standalone_send, _unscheduled_live_send)
 from cron import scheduler_delivery_unloaded as _unloaded

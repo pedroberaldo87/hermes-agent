@@ -993,6 +993,10 @@ cleared by the next run that delivers with evidence. An empty payload (no text
 and no media) is never handed to an adapter; it fails closed and is reported in
 `last_delivery_error` instead of being logged as delivered.
 
+The standalone sender (used when the live adapter does not deliver) marks a run
+the same way when its result has neither. The Signal, email, SimpleX and LINE
+senders return no message id, so deliveries through them carry the mark.
+
 ### Continuable jobs (reply to a cron delivery)
 
 By default a cron delivery is fire-and-forget: the message is sent, but it does

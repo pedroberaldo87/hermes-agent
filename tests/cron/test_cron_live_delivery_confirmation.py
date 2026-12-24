@@ -409,6 +409,22 @@ class TestStandaloneSendIsBounded:
         assert error is None
         assert f"delivered to telegram:{CHAT_ID}" in caplog.text
 
+    def test_a_success_with_no_evidence_is_recorded_unverified(self, caplog):
+        async def _bare_ok(*_args, **_kwargs):
+            return {"success": True}
+
+        with patch("gateway.config.load_gateway_config", return_value=_gateway_config()), \
+             patch("cron.scheduler.load_config", return_value={"cron": {"wrap_response": False}}), \
+             patch("cron.jobs.update_job") as update_job, \
+             patch("gateway.outbound.send._send_to_platform", _bare_ok), \
+             caplog.at_level(logging.WARNING, logger="cron.scheduler"):
+            error = _deliver_result(_job(), "Nightly report.")
+
+        assert error is None
+        update_job.assert_called_once_with(
+            "92e639af907f", {"last_delivery_unverified": [f"telegram:{CHAT_ID}"]})
+        assert "UNVERIFIED" in caplog.text
+
 
 @pytest.mark.parametrize("cron_cfg,expected", [(None, True), ({"delivery": {"notify": False}}, False)])
 def test_standalone_fallback_carries_the_cron_notify_choice(cron_cfg, expected):

@@ -30,6 +30,26 @@ logger = logging.getLogger("cron.scheduler")
 _PRE_SEND_LIVE_REJECTIONS = frozenset({"Not connected"})
 
 
+def _unscheduled_live_send(job: dict, is_relay: bool) -> str:
+    """Log the live send the gateway loop refused to schedule; return its ``target_errors`` entry."""
+    msg = "live adapter event loop scheduling failed"
+    _delivery._warn_live_lane_failure(job, msg, is_relay)
+    return msg
+
+
+def _checked(t: _TargetDelivery, result: Any) -> Any:
+    """Pass a standalone ``result`` through, marking a success that carries no ``message_id`` or
+    ``raw_response`` for ``last_delivery_unverified``, as on the live lane (#77763)."""
+    field = _delivery._result_field
+    if not field(result, "error") and field(result, "message_id") is None and not field(result, "raw_response"):
+        logger.warning(
+            "Job '%s': standalone send to %s reported success with no delivery evidence "
+            "(no message_id, no raw_response) — treating as delivered but UNVERIFIED",
+            t.job["id"], t.where)
+        t.job.setdefault("_standalone_unverified", []).append(t.where)
+    return result
+
+
 @mask_session_context()
 def _standalone_send(
     t: _TargetDelivery, content: str, media_files: list) -> tuple[Any, Optional[str]]:
@@ -86,7 +106,7 @@ def _standalone_send(
         return _warned(f"standalone send skipped (empty text and no media) for {t.where}")
     coro = _send()
     try:
-        return asyncio.run(coro), None
+        return _checked(t, asyncio.run(coro)), None
     except TimeoutError:
         return _in_flight(send_timeout)
     except RuntimeError as run_err:
@@ -100,8 +120,8 @@ def _standalone_send(
             try:
                 # A fresh thread does NOT inherit the profile ContextVars (home override + secret
                 # scope); run in the active context or the sender reads the default bot token.
-                return pool.submit(contextvars.copy_context().run, asyncio.run, _send()).result(
-                    timeout=30 + send_timeout - base_timeout), None
+                return _checked(t, pool.submit(contextvars.copy_context().run, asyncio.run, _send()).result(
+                    timeout=30 + send_timeout - base_timeout)), None
             finally:
                 pool.shutdown(wait=False)
         except Exception as e:
