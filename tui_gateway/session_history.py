@@ -16,6 +16,14 @@ _DISCORD_TRIGGERING_NOTE_RE = re.compile(
     r"(^|\n)\[Triggering message id: `[^`\n]*` — use as `message_id` for reply/react/pin via the discord tools\.\]\n*"
 )
 
+# Model-switch / cleared-personality markers the alternation repair welded onto the next real prompt: both
+# end in fixed text, so the prompt behind them can be shown instead of being hidden with them.
+_WELDED_MARKERS_RE = re.compile(
+    r"\A(?:\[System: (?:The active model for this chat has changed to [^\n]*?what model/provider is active"
+    r"|The user has cleared the personality overlay\. From this point forward, respond in your normal default style)"
+    r"\.\]\n\n)+"
+)
+
 
 def _bridged_tool_labels(name: str, args: dict) -> list[dict]:
     from agent.display import tool_labels_for_call
@@ -382,6 +390,8 @@ def _history_to_messages(history: list[dict], *, profile_home=None, image_urls: 
             content_text = _user_image_display_text(m.get("content"))
         if content_text is None:
             content_text = _coerce_message_text(m.get("content"), image_urls=image_urls)
+        if role == "user":
+            content_text = _WELDED_MARKERS_RE.sub("", content_text)
         if _is_display_hidden_marker(role, content_text):
             continue
         if role == "user":
