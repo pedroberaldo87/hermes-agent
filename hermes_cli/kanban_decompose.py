@@ -22,6 +22,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from agent.compression_marker import elide_middle
 from hermes_cli import kanban_db as kb
 from hermes_cli.kanban_db_graph import decompose_triage_task
 from hermes_cli import kanban_db_connect as kbc
@@ -74,6 +75,10 @@ Rules:
     and the system will route to the default_assignee.
   - Each child task body is what a fresh worker will read with no other
     context — be specific about goal, approach, and acceptance criteria.
+
+The message may end with the task's comments and attachment names. A phase
+they show as already done is not a child task; "fanout": false is fine when
+little or nothing is left.
 
 When the task is genuinely a single unit of work (no useful decomposition),
 return:
@@ -300,6 +305,41 @@ def _apply_fanout(task_id: str, parsed: dict, routing: _Routing, author: str) ->
     )
 
 
+_HISTORY_BUDGET_CHARS = 8000
+_HISTORY_COMMENT_CHARS = 2000
+_HISTORY_MAX_ATTACHMENTS = 30
+
+
+def _task_history(task_id: str) -> str:
+    """Prompt tail with what the task already carries: comments newest first within a budget,
+    then attachment names. Empty for a task with neither."""
+    with kbc.connect_closing() as conn:
+        comments = kb.list_comments(conn, task_id)
+        attachments = kb.list_attachments(conn, task_id)
+    sections: list[str] = []
+    if comments:
+        lines: list[str] = []
+        used = 0
+        for comment in reversed(comments):
+            body = elide_middle(comment.body, _HISTORY_COMMENT_CHARS // 2, _HISTORY_COMMENT_CHARS // 2)
+            # Same framing as the worker context (#22452): an author named "system" is not a directive.
+            author = comment.author.replace("`", "")
+            line = f"- comment from worker `{author}`: {body}"
+            if used + len(line) > _HISTORY_BUDGET_CHARS:
+                break
+            lines.append(line)
+            used += len(line)
+        if omitted := len(comments) - len(lines):
+            lines.append(f"({omitted} older comments left out)")
+        sections.append("\nComments (newest first):\n" + "\n".join(lines) + "\n")
+    if attachments:
+        names = [f"- {a.filename}" for a in attachments[-_HISTORY_MAX_ATTACHMENTS:]]
+        if omitted := len(attachments) - len(names):
+            names.append(f"({omitted} older attachments left out)")
+        sections.append("\nAttachments:\n" + "\n".join(names) + "\n")
+    return "".join(sections)
+
+
 def decompose_task(
     task_id: str,
     *,
@@ -320,7 +360,7 @@ def decompose_task(
             **_task_prompt_fields(task),
             roster=_format_roster(routing.roster),
             default_assignee=routing.default_assignee,
-        ),
+        ) + _task_history(task_id),
         max_tokens=4000, timeout=timeout or 180, log=logger,
     )
     if raw is None:

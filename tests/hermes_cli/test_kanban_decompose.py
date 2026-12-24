@@ -70,6 +70,28 @@ def _patch_list_profiles(names: list[str]):
     ]
 
 
+def test_decompose_prompt_carries_what_the_task_already_finished(kanban_home):
+    """#147234: comments and attachment names reach the decomposer."""
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="ship a feature", triage=True)
+        kb.add_comment(conn, tid, "worker", "PR merged and deployed")
+        kb.add_attachment(conn, tid, filename="deploy-report.txt", stored_path="/unused/deploy-report.txt")
+
+    patches = _patch_list_profiles(["orchestrator"])
+    for p in patches:
+        p.start()
+    try:
+        with patch.object(decomp, "_call_aux", return_value=(None, "stop")) as call:
+            decomp.decompose_task(tid, author="me")
+    finally:
+        for p in patches:
+            p.stop()
+
+    user = call.call_args.kwargs["user"]
+    assert "PR merged and deployed" in user
+    assert "deploy-report.txt" in user
+
+
 def test_decompose_with_fanout_creates_children(kanban_home):
     with kbc.connect() as conn:
         tid = kb.create_task(conn, title="ship a feature", triage=True)
