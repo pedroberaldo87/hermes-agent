@@ -4,7 +4,7 @@ import {
   entryFromIndexHtml,
   reloadForChunkLoadError,
   startChunkLoadRecovery,
-} from "./chunk-load-recovery";
+} from "@hermes/shared/chunk-load-recovery";
 
 function memoryStorage() {
   const data = new Map<string, string>();

@@ -12,6 +12,7 @@
     "./billing": "./src/billing-types.ts",
     "./billing-policy": "./src/billing-policy.ts",
     "./charge-settlement": "./src/charge-settlement.ts",
+    "./chunk-load-recovery": "./src/chunk-load-recovery.ts",
     "./circular-buffer": "./src/circular-buffer.ts",
     "./color": "./src/color.ts",
     "./format": "./src/format.ts",

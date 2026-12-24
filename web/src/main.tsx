@@ -10,7 +10,7 @@ import { ThemeProvider } from "./themes";
 import { HERMES_BASE_PATH } from "./lib/api";
 import { adoptLaunchSession } from "./lib/launch-session";
 import { LaunchLinkRequired } from "./components/LaunchLinkRequired";
-import { startChunkLoadRecovery } from "./lib/chunk-load-recovery";
+import { startChunkLoadRecovery } from "@hermes/shared/chunk-load-recovery";
 
 // Before the first render, so the first lazy route is covered too. The dev
 // server has no hashed build to go stale.
