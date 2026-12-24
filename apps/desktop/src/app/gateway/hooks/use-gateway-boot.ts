@@ -1740,8 +1740,8 @@ export function useGatewayBoot({
         // ticket is single-use with a short TTL, so the ticket baked into
         // conn.wsUrl is stale; resolveGatewayWsUrl() re-mints it rather than
         // connecting with a dead ticket. Auth rejection asks for sign-in. This
-        // await is bounded like the reconnect path (#93454) so a wedged mint
-        // reaches the recovery affordance instead of hanging "Starting Hermes…".
+        // await is bounded (#93454; mintBootGatewayWsUrl picks the budget) so a
+        // wedged mint reaches the recovery affordance, not a hung boot screen.
         const wsUrl = await mintBootGatewayWsUrl(desktop, conn, bootAbort.signal)
 
         if (!attemptLive()) {
