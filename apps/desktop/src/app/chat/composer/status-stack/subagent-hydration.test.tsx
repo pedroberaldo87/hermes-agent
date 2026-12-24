@@ -97,6 +97,34 @@ it('keeps updating the transcript after the session owner changes', async () => 
   await screen.findByText('from second-owner', {}, { timeout: 4_000 })
 })
 
+it('ignores a late transcript failure from the former session owner', async () => {
+  let failFormerOwner: ((error: Error) => void) | undefined
+
+  vi.spyOn(gateway, 'requestGatewayForAgent').mockImplementation(async (_c, _p, method) => {
+    if (method === 'subagent.list') {
+      return { subagents: [{ subagent_id: 'worker', goal: 'Moving work', status: 'running' }], delegations: [] } as never
+    }
+
+    return method === 'subagent.tail'
+      ? (new Promise((_resolve, reject) => (failFormerOwner = reject)) as never)
+      : ({} as never)
+  })
+  setSessionOwnerHint('parent', { connectionId: 'first-owner', profile: 'research' })
+  render(
+    <MemoryRouter initialEntries={['/settings']}>
+      <ComposerStatusStack queue={null} sessionId="parent" />
+    </MemoryRouter>
+  )
+  fireEvent.click(await screen.findByRole('button', { name: /1 Subagent/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /Moving work/ }))
+  await waitFor(() => expect(failFormerOwner).toBeDefined())
+
+  act(() => setSessionOwnerHint('parent', { connectionId: 'second-owner', profile: 'research' }))
+  await act(async () => failFormerOwner?.(new Error('former owner gone')))
+
+  expect(screen.queryByText('Live transcript unavailable')).toBeNull()
+})
+
 it('records only terminal subagent.list outcomes, under the session that was asked', async () => {
   vi.spyOn(gateway, 'requestGatewayForAgent').mockImplementation(async (_c, _p, method) =>
     method === 'subagent.list'

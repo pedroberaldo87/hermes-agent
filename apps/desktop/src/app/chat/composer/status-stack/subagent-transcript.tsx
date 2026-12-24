@@ -48,7 +48,7 @@ export function SubagentTranscript({ sessionId, subagentId }: { sessionId: strin
           })
         }
       } catch {
-        if (!cancelled) {
+        if (!cancelled && owner === JSON.stringify(knownOwnerForSession(sessionId))) {
           setTail({ available: false, text: '', truncated: false })
         }
       } finally {
