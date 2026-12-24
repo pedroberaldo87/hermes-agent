@@ -65,3 +65,13 @@ class TestColonFormOffAggregators:
     def test_non_provider_left_side_keeps_colon(self):
         with patch("hermes_cli.model_switch.resolve_provider_full", return_value=None):
             assert _run_switch("qwen3.5:4b", current_provider="alibaba") == "qwen3.5:4b"
+
+
+def test_anthropic_dash_id_resolves_to_dotted_openrouter_slug():
+    """``claude-opus-4-8`` is the OpenRouter ``anthropic/claude-opus-4.8``; word hyphens stay (#65152)."""
+    from hermes_cli.models import _find_openrouter_slug
+
+    catalog = ["anthropic/claude-opus-4.8", "deepseek/deepseek-chat"]
+    with patch("hermes_cli.models.model_ids", return_value=catalog):
+        assert _find_openrouter_slug("claude-opus-4-8") == "anthropic/claude-opus-4.8"
+        assert _find_openrouter_slug("deepseek.chat") is None

@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 from agent.proxy_bypass import is_loopback_host
 from agent.bedrock_service_tiers import BEDROCK_ULTRAFAST_ROUTES, bedrock_fast_mode_overrides
+from hermes_cli.model_normalize import match_catalog_id
 from hermes_cli.models_process_fingerprint import drop_outdated_catalog_memo, plugin_settings_identity, process_catalog_identity
 from hermes_cli.route_identity import normalize_route_base_url
 from hermes_cli.urllib_security import open_credentialed_url
@@ -1169,15 +1170,9 @@ def _detection_candidates(name: str, current_provider: str):
 
 
 def _find_openrouter_slug(model_name: str) -> Optional[str]:
-    """Full OpenRouter slug for a bare or partial model name (exact slug first, then bare part)."""
+    """Full OpenRouter slug for a bare or partial model name (:func:`match_catalog_id`)."""
     name_lower = model_name.strip().lower()
-    if not name_lower:
-        return None
-    ids = model_ids()
-    return (
-        next((mid for mid in ids if name_lower == mid.lower()), None)
-        or next((mid for mid in ids if "/" in mid and name_lower == mid.split("/", 1)[1].lower()), None)
-    )
+    return match_catalog_id(name_lower, model_ids()) if name_lower else None
 
 
 def normalize_provider(provider: Optional[str]) -> str:

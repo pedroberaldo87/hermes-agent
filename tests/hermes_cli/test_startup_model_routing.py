@@ -52,6 +52,18 @@ def test_startup_route_aggregator_native_slug_stays_on_aggregator(monkeypatch):
     assert route is None
 
 
+def test_startup_route_dash_id_still_reaches_the_configured_vendor(monkeypatch):
+    """Only the dotted spelling is in the aggregator catalog, and startup does not respell the id."""
+    monkeypatch.setattr(model_switch, "DIRECT_ALIASES", {})
+    monkeypatch.setattr("hermes_cli.models.model_ids", lambda: ["anthropic/claude-opus-4.8"])
+    route = model_switch.resolve_startup_model_route(
+        "anthropic/claude-opus-4-8",
+        current_provider="openrouter",
+        user_providers={"anthropic": {"apiKey": "sk-test"}},
+    )
+    assert route == model_switch.StartupModelRoute("claude-opus-4-8", "anthropic", "")
+
+
 def test_startup_route_non_aggregator_current_provider_still_routes(monkeypatch):
     monkeypatch.setattr(model_switch, "DIRECT_ALIASES", {})
     route = model_switch.resolve_startup_model_route(

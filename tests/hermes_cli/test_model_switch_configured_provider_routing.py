@@ -50,6 +50,7 @@ def _run_switch(
     validation=_ACCEPTED,
     current_model="old-model",
     current_base_url="",
+    catalog=(),
 ):
     """Drive ``switch_model`` with the resolution chain mocked out.
 
@@ -60,7 +61,7 @@ def _run_switch(
     configured-provider detection step.
     """
     with patch("hermes_cli.model_switch.resolve_alias", return_value=None), \
-         patch("hermes_cli.model_switch.list_provider_models", return_value=[]), \
+         patch("hermes_cli.model_switch.list_provider_models", return_value=list(catalog)), \
          patch("hermes_cli.model_switch.normalize_model_for_provider", side_effect=lambda model, provider: model), \
          patch("hermes_cli.models_validate.validate_requested_model", return_value=validation), \
          patch("hermes_cli.models.detect_provider_for_model", return_value=None), \
@@ -115,6 +116,23 @@ def test_compat_projection_of_same_provider_is_not_ambiguous():
     result = _run_switch(
         raw_input="claude-opus-4-7", current_provider="openrouter", user_providers=user_providers,
         custom_providers=get_compatible_custom_providers({"providers": user_providers}))
+    assert result.success is True, result.error_message
+    assert result.target_provider == "relay"
+
+
+def test_switch_takes_the_dotted_catalog_spelling_of_a_dash_id():
+    """``/model claude-opus-4-8`` on OpenRouter picks ``anthropic/claude-opus-4.8`` (#65152)."""
+    result = _run_switch(
+        raw_input="claude-opus-4-8", current_provider="openrouter", catalog=["anthropic/claude-opus-4.8"])
+    assert result.success is True, result.error_message
+    assert (result.target_provider, result.new_model) == ("openrouter", "anthropic/claude-opus-4.8")
+
+
+def test_declared_dash_id_beats_dotted_catalog_respelling():
+    """The aggregator's ``4.7`` spelling of a typed ``4-7`` must not take it from the declaring provider."""
+    result = _run_switch(
+        raw_input="claude-opus-4-7", current_provider="openrouter", user_providers={"relay": _RELAY},
+        catalog=["anthropic/claude-opus-4.7"])
     assert result.success is True, result.error_message
     assert result.target_provider == "relay"
 

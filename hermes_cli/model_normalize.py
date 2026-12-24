@@ -104,6 +104,20 @@ def _dots_to_hyphens(model_name: str) -> str:
     return model_name.replace(".", "-")
 
 
+def match_catalog_id(model_name: str, catalog: list) -> Optional[str]:
+    """The catalog id naming *model_name*, ignoring case: the full id, then the part after ``vendor/``,
+    then either one ignoring ``4-8`` vs ``4.8`` (Anthropic-native ids against aggregator slugs).
+    Word-separating hyphens are never rewritten."""
+    def _dashed(value: str) -> str:
+        return re.sub(r"(?<=\d)\.(?=\d)", "-", value)
+
+    wanted = model_name.strip().lower()
+    return (next((mid for mid in catalog if mid.lower() == wanted), None)
+            or next((mid for mid in catalog if "/" in mid and mid.split("/", 1)[1].lower() == wanted), None)
+            or next((mid for mid in catalog if _dashed(wanted) in (
+                _dashed(mid.lower()), _dashed(mid.lower().split("/", 1)[-1]))), None))
+
+
 def _normalize_provider_alias(provider_name: str) -> str:
     """Resolve provider aliases to Hermes' canonical ids."""
     raw = (provider_name or "").strip().lower()

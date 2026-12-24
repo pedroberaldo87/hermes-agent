@@ -16,7 +16,7 @@ from typing import Any, NamedTuple, Optional
 from hermes_cli.providers import (
     LLAMACPP_ALIASES, ProviderDef, custom_provider_aliases, determine_api_mode, get_label,
     host_mandated_api_mode, is_aggregator, normalize_provider, overlay_profile_id, resolve_provider_full)
-from hermes_cli.model_normalize import normalize_model_for_provider
+from hermes_cli.model_normalize import match_catalog_id, normalize_model_for_provider
 from agent.models_dev import (
     ModelCapabilities, ModelInfo, get_model_capabilities, get_model_info, list_provider_models)
 from utils import base_url_host_matches, base_url_hostname, base_url_origin
@@ -406,7 +406,8 @@ def resolve_startup_model_route(
             from hermes_cli.providers import is_routing_aggregator, normalize_provider as _norm_prov
             if is_routing_aggregator(_norm_prov(current_provider)):
                 from hermes_cli.models import _find_openrouter_slug
-                if _find_openrouter_slug(raw):
+                # Exact spelling only: startup sends ``raw`` as typed, so a respelled hit cannot keep it here.
+                if (_find_openrouter_slug(raw) or "").lower().endswith(raw.lower()):
                     return None
         except Exception:
             pass
@@ -1112,13 +1113,6 @@ def _aggregator_alias_error(
         f"has no credentials configured.{hint}")
 
 
-def _aggregator_catalog_match(new_model: str, catalog: list) -> str | None:
-    """Exact (case-insensitive) match on full id, then on the bare part after ``vendor/``."""
-    wanted = new_model.lower()
-    return next((mid for mid in catalog if mid.lower() == wanted), None) or next(
-        (mid for mid in catalog if "/" in mid and mid.split("/", 1)[1].lower() == wanted), None)
-
-
 def _config_declares_model(
     new_model: str, target_provider: str, base_url: str, user_providers, custom_providers) -> bool:
     """A model declared in the user's ``providers:``/``custom_providers:`` config is accepted even
@@ -1414,8 +1408,10 @@ def _route_from_model_input(st: _Switch) -> Optional[ModelSwitchResult]:
     if is_aggregator(st.target_provider) and not st.resolved_alias:
         catalog = list_provider_models(st.target_provider)
         if catalog:
-            matched = _aggregator_catalog_match(st.new_model, catalog)
-            if matched is not None:
+            matched = match_catalog_id(st.new_model, catalog)
+            # A respelled (4-8 -> 4.8) hit must not beat the user's own provider declaring the typed id (d.5).
+            if matched is not None and (matched.lower().endswith(st.new_model.lower()) or not _configured_provider_matches(
+                    st.new_model, st.user_providers, st.custom_providers)):
                 st.new_model, resolved_in_current_catalog = matched, True
 
     # Steps d.5 / e only apply while the request is still unrouted on the current provider.
