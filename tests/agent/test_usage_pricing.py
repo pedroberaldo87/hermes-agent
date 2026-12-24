@@ -41,6 +41,7 @@ def test_astra_whole_request_price_tier_includes_cache_writes():
 _MODELS_DEV_REGISTRY = {
     "openai": {"models": {"gpt-5-nano": {"cost": {"input": 0.05, "output": 0.4, "cache_read": 0.005}}}},
     "xai": {"models": {"grok-4.3": {"cost": {"input": 1.25, "output": 2.5, "cache_read": 0.2}}}},
+    "alibaba": {"models": {"qwen3.6-flash": {"cost": {"input": 0.25, "output": 1.5, "cache_read": 0.05}}}},
 }
 _USAGE = CanonicalUsage(input_tokens=1_000_000, output_tokens=1_000_000, cache_read_tokens=1_000_000)
 
@@ -65,6 +66,8 @@ def models_dev_registry(monkeypatch):
     ("xai", "http://api.x.ai/v1", "grok-4.3", ("unknown", None)),
     ("xai-oauth", "https://api.x.ai/v1", "grok-4.3", ("unknown", None)),
     ("custom", "https://api.x.ai/v1", "grok-4.3", ("unknown", None)),
+    ("alibaba", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "qwen3.6-flash", ("estimated", Decimal("1.80"))),
+    ("alibaba", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3.6-flash", ("unknown", None)),
 ])
 def test_direct_first_party_route_prices_models_missing_from_snapshot(models_dev_registry, provider, base_url, model, expected):
     cost = estimate_usage_cost(model, _USAGE, provider=provider, base_url=base_url)
