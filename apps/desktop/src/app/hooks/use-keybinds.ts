@@ -103,7 +103,13 @@ import {
   setModelPickerOpen
 } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
-import { reopenLastClosedTile } from '@/store/session-states'
+import {
+  $focusedRuntimeId,
+  $sessionStates,
+  $sessionTiles,
+  reopenLastClosedTile,
+  sessionTileDelegate
+} from '@/store/session-states'
 import {
   $switcherOpen,
   closeSwitcher,
@@ -340,25 +346,60 @@ export function useKeybinds(deps: KeybindRuntimeDeps): void {
     togglePaneReveal(OVERVIEW_PANE_ID, 'open')
   }
 
-  // Reasoning level up/down (#71627): step the ACTIVE session one notch
-  // through off → minimal → … → xhigh (clamped; max/ultra stay behind the
-  // menu). Optimistic store write with rollback, and a monotonic sequence so
-  // a slow earlier response can't revert a newer press.
-  const reasoningRequestSeqRef = useRef(0)
+  // Reasoning level up/down (#71627): step the FOCUSED chat (a tile, else the
+  // primary) one notch through off → minimal → … → xhigh (clamped; max/ultra
+  // stay behind the menu). Optimistic write with rollback, and a per-session
+  // monotonic sequence so a slow earlier response can't revert a newer press.
+  const reasoningRequestSeqRef = useRef(new Map<string, number>())
 
   const stepSessionReasoning = (direction: 1 | -1) => {
-    const sessionId = $activeSessionId.get()
+    const focused = $focusedStoredSessionId.get()
+    const isTile = Boolean(focused && focused !== $selectedStoredSessionId.get())
+    const sessionId = isTile ? $focusedRuntimeId.get() : $activeSessionId.get()
+    const tileState = isTile && sessionId ? $sessionStates.get()[sessionId] : undefined
+
+    // A tile that is still binding has no session to step, and must not fall
+    // through to the primary chat or its draft.
+    if (isTile && !tileState) {
+      return
+    }
+
+    // A tile reads and writes its own session slice; the primary's composer
+    // atoms belong to the primary chat alone.
+    const write = (effort: string, wire: string) => {
+      if (!isTile) {
+        // Those atoms follow whichever chat is primary now: a late reply for one
+        // the user has since left must not paint the newly opened chat.
+        if ($activeSessionId.get() === sessionId) {
+          setCurrentReasoningEffort(effort)
+        }
+
+        return
+      }
+
+      sessionTileDelegate()?.updateSession(sessionId!, state => ({
+        ...state,
+        reasoningEffort: effort,
+        reasoningEffortWire: wire
+      }))
+    }
 
     // No live session: the draft's pick still steps (it ships on the next
     // session.create); no `config.set` — without a session the RPC falls
     // back to the persistent profile config and would rewrite the default.
-    const rollback = $currentReasoningEffort.get()
+    const rollback = tileState ? tileState.reasoningEffort : $currentReasoningEffort.get()
+    const rollbackWire = tileState?.reasoningEffortWire ?? ''
     const fallback = $defaultReasoningEffort.get() || undefined
+    const route = isTile ? $sessionTiles.get().find(tile => tile.runtimeId === sessionId)?.ownerRoute : undefined
     // The same owner key the composer's reasoning menu reads (surfaces.tsx), never another profile's catalog.
     const levels = cachedDeclaredEffortLevels(
-      { ownerConnectionId: $activeConnectionId.get(), profile: $activeGatewayProfile.get(), sessionId },
-      $currentProvider.get(),
-      $currentModel.get()
+      {
+        ownerConnectionId: isTile ? route?.connectionId : $activeConnectionId.get(),
+        profile: route?.targetProfile || route?.profile || $activeGatewayProfile.get(),
+        sessionId
+      },
+      tileState ? tileState.provider : $currentProvider.get(),
+      tileState ? tileState.model : $currentModel.get()
     )
     const next = stepReasoningEffort(rollback, direction, fallback, levels)
 
@@ -366,26 +407,29 @@ export function useKeybinds(deps: KeybindRuntimeDeps): void {
       return
     }
 
-    markComposerSelectionManual()
-    setCurrentReasoningEffort(next)
+    if (!isTile) {
+      markComposerSelectionManual()
+    }
+
+    write(next, '')
 
     if (!sessionId) {
       return
     }
 
-    const requestSeq = reasoningRequestSeqRef.current + 1
+    const requestSeq = (reasoningRequestSeqRef.current.get(sessionId) ?? 0) + 1
 
-    reasoningRequestSeqRef.current = requestSeq
+    reasoningRequestSeqRef.current.set(sessionId, requestSeq)
 
     void writeSessionReasoningEffort(deps.requestGateway, sessionId, next)
       .then(value => {
-        if (reasoningRequestSeqRef.current === requestSeq) {
-          setCurrentReasoningEffort(value)
+        if (reasoningRequestSeqRef.current.get(sessionId) === requestSeq) {
+          write(value, '')
         }
       })
       .catch(error => {
-        if (reasoningRequestSeqRef.current === requestSeq) {
-          setCurrentReasoningEffort(rollback)
+        if (reasoningRequestSeqRef.current.get(sessionId) === requestSeq) {
+          write(rollback, rollbackWire)
           notifyError(error, translateNow('shell.modelOptions.updateFailed'))
         }
       })
