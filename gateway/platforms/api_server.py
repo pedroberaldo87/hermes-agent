@@ -117,6 +117,8 @@ from gateway.platforms import api_server_drain as _api_drain, docker_media_paths
 from gateway.platforms.api_server_openai_routes import OpenAICompatRoutesMixin
 from gateway.platforms.api_server_memory_sessions import ApiServerMemorySessions
 from gateway.platforms.api_server_bot_chat import reset_local_title_owner
+# Loaded with the adapter: a first import on the event loop, per request, can deadlock against warm-up.
+from gateway.platforms.api_server_profile_prefix import rejection_response, resolve_request_profile
 from gateway.platforms.base import (
     MEDIA_TAG_CLEANUP_RE, BasePlatformAdapter, SendResult, _terminal_sentinel_start, is_network_accessible,
     validate_media_delivery_path)
@@ -1449,7 +1451,6 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
     # -- Multi-profile multiplexing (/p/<profile>/...) --------------------------------
 
     def _resolve_request_profile(self, request: web.Request):
-        from gateway.platforms.api_server_profile_prefix import resolve_request_profile
         return resolve_request_profile(self, request)
 
     @staticmethod
@@ -1488,7 +1489,6 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         async def profile_prefix_middleware(request: web.Request, handler):
             profile = self._resolve_request_profile(request)
             if profile is _PROFILE_REJECTED:
-                from gateway.platforms.api_server_profile_prefix import rejection_response
                 return rejection_response(request)
             token = _api_request_profile.set(profile)
             try:

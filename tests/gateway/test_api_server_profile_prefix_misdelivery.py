@@ -17,6 +17,7 @@ knowing the host's topology); any other name fails closed with the existing
 
 from __future__ import annotations
 
+import builtins
 from types import SimpleNamespace
 
 import pytest
@@ -40,6 +41,17 @@ def _request(profile: str | None):
 
 class TestResolverWithMultiplexOff:
     def test_no_prefix_is_untouched(self, adapter):
+        assert adapter._resolve_request_profile(_request(None)) is None
+
+    def test_resolving_a_request_imports_nothing_from_the_prefix_module(self, adapter, monkeypatch):
+        """A first import on the loop thread can deadlock against the warm-up thread (#157239)."""
+        real_import = builtins.__import__
+
+        def guarded(name, *args, **kwargs):
+            assert name != "gateway.platforms.api_server_profile_prefix", "imported per request"
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", guarded)
         assert adapter._resolve_request_profile(_request(None)) is None
 
     def test_prefix_naming_own_profile_is_honored(self, adapter, monkeypatch):
