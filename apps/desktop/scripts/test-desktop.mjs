@@ -43,8 +43,9 @@ const APP = (() => {
         : path.join(RELEASE_ROOT, 'win-unpacked', 'resources', 'app.asar.unpacked', 'dist', 'index.html')
     }
   }
-  // linux unpacked layout matches windows but with different binary name
-  const unpacked = path.join(RELEASE_ROOT, 'linux-unpacked')
+  // linux unpacked layout matches windows but with different binary name, and
+  // electron-builder names it per-arch too: linux-arm64-unpacked on arm64.
+  const unpacked = path.join(RELEASE_ROOT, ARCH === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked')
   return {
     appPath: unpacked,
     binary: path.join(unpacked, 'Hermes'),
