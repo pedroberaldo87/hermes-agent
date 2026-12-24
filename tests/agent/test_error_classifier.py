@@ -1899,3 +1899,12 @@ class TestStreamingRenderFormatError:
         e = MockAPIError("Error rendering prompt with jinja template: ...", status_code=500)
         result = classify_api_error(e, provider="lm-studio", model="x")
         assert result.reason != FailoverReason.format_error
+
+
+def test_content_policy_violation_code_is_a_policy_block_not_a_malformed_request():
+    """A structured safety refusal whose wording no message pattern knows."""
+    error = {"message": "This content was flagged for possible biological risk. Please rephrase the request.",
+             "type": "invalid_request_error", "code": "content_policy_violation"}
+    e = MockAPIError(error["message"], status_code=400, body={"error": error})
+    result = classify_api_error(e, provider="custom", model="mock-model")
+    assert result.reason == FailoverReason.content_policy_blocked
