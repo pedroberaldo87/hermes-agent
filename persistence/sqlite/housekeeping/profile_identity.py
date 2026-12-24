@@ -5,6 +5,7 @@ rekey also moves the API binding and local policy receipts in ``state_meta``."""
 from __future__ import annotations
 
 import json
+import os
 import time
 from typing import Mapping, Optional
 
@@ -81,6 +82,32 @@ def _rebind_config_reference(payload: dict, homes: tuple[str, str]) -> bool:
     return True
 
 
+def _under_moved_home(path: object, homes: tuple[str, str]) -> Optional[str]:
+    """*path* carried from ``homes[0]`` to ``homes[1]`` when it is that folder or lies inside it (a
+    sibling such as ``<old>2`` does not), else None."""
+    old, new = homes
+    if isinstance(path, str) and (path == old or path.startswith((old + "/", old + os.sep))):
+        return new + path[len(old):]
+    return None
+
+
+def _rehome_workspace(payload: dict, homes: tuple[str, str]) -> bool:
+    """Move a frozen launch policy's working directory out of the departed home ``homes[0]`` into
+    ``homes[1]``: its ``cwd``, the terminal ``TERMINAL_CWD`` and the creation request's ``cwd``. A turn
+    is refused ``workspace_unavailable`` while these name the old folder. True when one changed."""
+    policy = payload.get("policy")
+    if not isinstance(policy, dict):
+        return False
+    changed = False
+    if (moved := _under_moved_home(policy.get("cwd"), homes)) is not None:
+        policy["cwd"], changed = moved, True
+    for column, key in (("terminal_json", "TERMINAL_CWD"), ("request_json", "cwd")):
+        value = _receipt(policy.get(column))
+        if value is not None and (moved := _under_moved_home(value.get(key), homes)) is not None:
+            policy[column], changed = json.dumps(dict(value, **{key: moved})), True
+    return changed
+
+
 def _rekey_session_receipts(conn, prefix: str, old: str, new: str, homes: Optional[tuple[str, str]] = None) -> int:
     """Rewrite the session receipts under *prefix* a profile rename would strand; returns how many
     changed.
@@ -88,7 +115,8 @@ def _rekey_session_receipts(conn, prefix: str, old: str, new: str, homes: Option
     Every receipt stores the route it was minted on, as its top-level ``route`` and in its
     ``entry``. Only the ``agent:<old>:`` namespace and ``origin.profile`` move. ``profile_id``
     stays as stored: it is the home that minted the receipt, and a local session id hashes it. With
-    *homes* (the renamed profile's own store), a credential reference of the departed home moves too.
+    *homes* (the renamed profile's own store), a credential reference and a working directory under
+    the departed home move too.
     """
     rewritten = 0
     rows = conn.execute("SELECT key, value FROM state_meta WHERE key GLOB ?", (prefix + "*",)).fetchall()
@@ -103,6 +131,8 @@ def _rekey_session_receipts(conn, prefix: str, old: str, new: str, homes: Option
         if isinstance(entry, dict) and _rekey_entry(entry, old, new):
             changed = True
         if homes is not None and _rebind_config_reference(payload, homes):
+            changed = True
+        if homes is not None and _rehome_workspace(payload, homes):
             changed = True
         if changed:
             conn.execute("UPDATE state_meta SET value=? WHERE key=?",

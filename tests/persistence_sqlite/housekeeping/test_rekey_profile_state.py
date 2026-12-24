@@ -320,6 +320,25 @@ class TestRekeyProfileState:
         assert refs["local-b"]["home"] == refs["local-b"]["profile"] == "/elsewhere"
         assert _rekey(store, "oldname", new)["local_policy_receipts"] == 0
 
+    def test_moves_local_policy_workspace_out_of_the_departed_home(self, db, store):
+        """A chat whose frozen cwd was inside the renamed profile's folder follows the move, else its
+        turns are refused ``workspace_unavailable``; a sibling folder sharing the prefix stays."""
+        home, new = store.scope.profile_dir, store.scope.name
+        old_home = str(home.with_name("oldname"))
+        for sid, cwd in (("local-a", old_home), ("local-b", old_home + "2")):
+            receipt = _session_receipt("oldname", sid, "local")
+            receipt["policy"] = {"cwd": cwd, "terminal_json": json.dumps({"TERMINAL_CWD": cwd}),
+                                 "request_json": json.dumps({"cwd": cwd})}
+            db.set_meta(POLICY_PREFIX + sid, json.dumps(receipt))
+
+        _rekey(store, "oldname", new)
+
+        for sid, expected in (("local-a", str(home)), ("local-b", old_home + "2")):
+            policy = json.loads(db.get_meta(POLICY_PREFIX + sid))["policy"]
+            assert policy["cwd"] == expected
+            assert json.loads(policy["terminal_json"])["TERMINAL_CWD"] == expected
+            assert json.loads(policy["request_json"])["cwd"] == expected
+
     def test_live_migrate_refreshes_loaded_local_policies(self, tmp_path, monkeypatch):
         """Repairing an already-served profile updates LocalSessionAdapter.policies in memory."""
         from pathlib import Path
