@@ -292,3 +292,13 @@ def test_messaging_approval_buttons_cron_fail_closed_and_prompt_cache_invariance
         assert reconcile_and_register_server("argus") is False
         disabled_status = json.loads(manage_connections({"action": "status", "kind": "mcp", "connectors": ["argus"]}))
         assert disabled_status["mcp_servers"][0]["state"] == "disabled"
+
+
+def test_errored_literal_header_server_is_not_offered_authorize():
+    from tools.connectors.mcp_ops import _normalize_mcp_state
+
+    row = {"error": "Not Found", "transport": "http"}
+    literal = {"url": "https://example.invalid/mcp", "headers": {"Authorization": "Bearer literal"}}
+
+    assert _normalize_mcp_state(row, literal) == ("error", None)
+    assert _normalize_mcp_state(row, {"url": literal["url"]}) == ("error", "authorize")

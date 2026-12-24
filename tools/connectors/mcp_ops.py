@@ -324,14 +324,15 @@ def _normalize_mcp_state(row: Mapping[str, Any], raw_cfg: Optional[Mapping[str, 
         return "disabled", "enable"
     if row.get("needs_auth"):
         return "needs_auth", "authorize"
+    # A literal header has nothing in .env for authorize to replace: the fix is editing config.yaml.
+    literal_headers = bool(raw_cfg and raw_cfg.get("headers") and raw_cfg.get("auth") != "oauth"
+                           ) and not _rotatable_env_refs(raw_cfg or {})
     if row.get("credentials_rejected"):
-        # A literal header has nothing in .env for authorize to replace: the fix is editing config.yaml.
-        literal_headers = bool(raw_cfg and raw_cfg.get("headers")) and not _rotatable_env_refs(raw_cfg or {})
         return "needs_auth", None if literal_headers else "authorize"
     if row.get("connected") or row.get("status") == "lazy":
         return "connected", None
     if row.get("error"):
-        return "error", "authorize" if row.get("transport") == "http" else None
+        return "error", "authorize" if row.get("transport") == "http" and not literal_headers else None
     return "not_connected", None
 
 
