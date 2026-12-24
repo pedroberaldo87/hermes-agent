@@ -1028,6 +1028,17 @@ def _set_session_cwd(session: dict, cwd: str) -> str:
     # cwd — and PINNED, so the settle reconcile cannot drag it to another worktree the agent merely visited.
     session.update(cwd=resolved, explicit_cwd=True, cwd_pinned=True, cwd_from_settle=False)
     _register_session_cwd(session)
+    # A draft moved before its first turn: a model switch may already have cached a prompt for the old folder.
+    # Once a real turn exists (or one is running) the prompt stays frozen for the provider's prefix cache.
+    agent = session.get("agent")
+    history = session.get("history") or []
+    if (getattr(agent, "_cached_system_prompt", None) and not session.get("running")
+            and any(_is_model_switch_marker(m) for m in history)
+            and not any(m.get("role") == "user" and not _is_pivot_marker(m) for m in history)):
+        agent._cached_system_prompt = agent._cached_system_prompt_static = None
+        # A Desktop draft built with no chosen folder skips context files under the session cwd; it has one now.
+        agent._context_cwd_is_launch_artifact = False
+        _persist_live_session_system_prompt(session)
     # The synchronous DB write claims ordering authority; git probes may publish only for that exact generation.
     _persist_session_cwd_and_schedule_git_meta(session, resolved)
     with contextlib.suppress(Exception):
