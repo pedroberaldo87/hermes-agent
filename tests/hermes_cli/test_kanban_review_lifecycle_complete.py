@@ -70,6 +70,16 @@ def _claimed_review(
     return task_id, review
 
 
+def test_stale_review_verdict_names_who_closed_the_run(conn):
+    task_id, review = _claimed_review(conn, "closed under the reviewer")
+    ok, _ = kb.request_changes(conn, task_id, reason="Needs tests.", actor="orchestrator")
+    assert ok
+
+    assert _event(kb.list_events(conn, task_id), "changes_requested").payload["actor"] == "orchestrator"
+    detail = kb.describe_closed_run(conn, task_id, review.current_run_id)
+    assert "changes_requested from orchestrator" in detail
+
+
 def test_same_card_review_supports_changes_and_approval_without_block_loop(conn):
     task_id = kb.create_task(conn, title="Implement guarded export", assignee="builder")
     implementation = kb.claim_task(conn, task_id, claimer="builder:1")

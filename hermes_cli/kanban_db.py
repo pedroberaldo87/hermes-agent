@@ -2590,7 +2590,7 @@ def complete_task(
     conn: sqlite3.Connection, task_id: str, *, result: Optional[str] = None,
     summary: Optional[str] = None, metadata: Optional[dict] = None,
     created_cards: Optional[Iterable[str]] = None, expected_run_id: Optional[int] = None,
-    fire_lifecycle_hook: bool = True, force: bool = False,
+    fire_lifecycle_hook: bool = True, force: bool = False, actor: Optional[str] = None,
 ) -> bool:
     """``running|ready|blocked|review -> done``; records ``result``.
 
@@ -2677,11 +2677,10 @@ def complete_task(
         event_summary = handoff_summary
         if prior_status == "review" and not event_summary:
             event_summary = _REVIEW_APPROVED_NOTE
-        _append_event(
-            conn, task_id, "completed",
-            _completed_event_payload(result, event_summary, verified_cards, metadata),
-            run_id=run_id,
-        )
+        payload = _completed_event_payload(result, event_summary, verified_cards, metadata)
+        if actor:
+            payload["actor"] = actor
+        _append_event(conn, task_id, "completed", payload, run_id=run_id)
     _flag_phantom_prose_refs(conn, task_id, run_id, summary, result, verified_cards)
     # Success wipes the breaker counter (history stays on the event log).
     _clear_failure_counter(conn, task_id)
@@ -3354,8 +3353,29 @@ def _nonblank_str(value: Any) -> Optional[str]:
     return value if isinstance(value, str) and value.strip() else None
 
 
+def describe_closed_run(conn: sqlite3.Connection, task_id: str, run_id: Optional[int]) -> Optional[str]:
+    """Why a verdict for ``run_id`` is stale: when and how that run was closed, and by whom
+    where the closing event records it. ``None`` when the run is unknown or still open."""
+    if run_id is None:
+        return None
+    run = conn.execute(
+        "SELECT outcome, ended_at FROM task_runs WHERE id = ? AND task_id = ?",
+        (int(run_id), task_id),
+    ).fetchone()
+    if run is None or run["ended_at"] is None:
+        return None
+    outcome = run["outcome"] or "closed"
+    event = _latest_event(conn, task_id, outcome, int(run_id))
+    actor = _json_dict(_row_get(event, "payload")).get("actor")
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(run["ended_at"]))
+    by = f" from {actor}" if actor else ""
+    return (f"run {run_id} was already closed at {when} by {outcome}{by}; "
+            f"post your notes as a comment")
+
+
 def request_changes(
     conn: sqlite3.Connection, task_id: str, *, reason: str, expected_run_id: Optional[int] = None,
+    actor: Optional[str] = None,
 ) -> tuple[bool, Optional[str]]:
     """Close an active reviewer run (claimed from ``review``) and hand the task
     back to the implementer from the latest ``review_requested`` event, parent
@@ -3418,6 +3438,7 @@ def request_changes(
                 "implementer": implementer,
                 "reviewer": reviewer,
                 "status": new_status,
+                **({"actor": actor} if actor else {}),
             },
             run_id=run_id,
         )
