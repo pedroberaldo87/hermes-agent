@@ -76,6 +76,9 @@ async def test_edit_policy_is_a_durable_session_setting_every_viewer_reads(tmp_p
         # Only an ACP session has an editor edit policy; any other surface's edits never ask an editor.
         refused = await editor.dispatch(_mutation(db, gui, 'm3', {'policy': 'session'}))
         assert refused['error']['data']['reason'] == 'invalid_params', refused
+        # Re-applying the policy it already enforces writes nothing and succeeds (#173635).
+        kept = await editor.dispatch(_mutation(db, gui, 'm5', {'policy': 'ask'}))
+        assert kept['result']['edit_approval_policy'] == 'ask', kept
     finally:
         await editor.close()
         await other.close()

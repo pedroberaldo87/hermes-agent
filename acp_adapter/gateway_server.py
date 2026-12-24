@@ -848,7 +848,15 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
         """The owner's ``edit_policy`` mutation; every surface attached to the session reads the
         committed policy from ``session.info``."""
         from acp_adapter.modes import EDIT_APPROVAL_POLICY_TO_MODE
-        await self._idle_control(session_id, "edit_policy", {"policy": policy}, "Mode")
+        from hermes_cli.gateway_client import GatewayRPCError
+        try:
+            await self._idle_control(session_id, "edit_policy", {"policy": policy}, "Mode")
+        except GatewayRPCError as exc:
+            if str(exc) != "invalid_params" or exc.data.get("field") != "payload.policy":
+                raise
+            # A session another surface created keeps Default: name that, not an internal error.
+            raise acp.RequestError(-32602, "This session was not created by an editor; its mode stays Default.",
+                                   {"reason": "not_supported_for_session"}) from exc
         self._modes[session_id] = EDIT_APPROVAL_POLICY_TO_MODE[policy]
 
     async def _idle_control(self, session_id, operation, payload, label):

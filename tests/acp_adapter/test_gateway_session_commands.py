@@ -163,6 +163,22 @@ async def test_modes_and_the_config_option_set_the_owners_edit_policy():
 
 
 @pytest.mark.asyncio
+async def test_an_elevated_mode_on_a_non_acp_session_is_a_named_refusal_not_an_internal_error():
+    import acp
+    from hermes_cli.gateway_client import GatewayRPCError
+
+    async def rpc(method, **params):
+        if method == 'session.resume':
+            return {'revision': 3, 'execution_generation': 7}
+        raise GatewayRPCError('invalid_params', data={'reason': 'invalid_params', 'field': 'payload.policy'})
+
+    with pytest.raises(acp.RequestError) as refused:
+        await _agent(rpc).set_config_option('edit_approval_policy', 's', 'session')
+    assert refused.value.code == -32602
+    assert refused.value.data == {'reason': 'not_supported_for_session'}
+
+
+@pytest.mark.asyncio
 async def test_the_editors_own_pick_projected_before_the_mutation_answers_is_harmless():
     """The owner publishes ``session.info`` inside the commit, before ``session.mutate`` answers, so the
     pump may project the editor's own pick first: at most one ``current_mode_update`` of the picked

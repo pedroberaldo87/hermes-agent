@@ -93,14 +93,15 @@ async def apply_pending_workspace(authority, ref, live):
 
 async def prepare_edit_policy(authority, live, payload, prepared):
     """Main's ACP modes (Default / Accept Edits / Don't Ask) as the session's frozen edit approval
-    policy. Only an ACP session's edits ask an editor; selecting the current policy writes nothing."""
+    policy. Only an ACP session's edits ask an editor; selecting the current policy writes nothing,
+    on any session (an editor re-applies its stored mode to whatever it opens)."""
     from gateway.session_policy import restore_policy
     old = restore_policy(prepared['snapshot']['receipt']['policy'])
+    if old.edit_approval_policy == payload['policy']:
+        return {'status': 'noop', 'edit_approval_policy': old.edit_approval_policy}
     if old.source != 'acp':
         raise AuthorityRefusal('invalid_params', field='payload.policy',
                                detail='only an ACP session has an editor edit approval policy')
-    if old.edit_approval_policy == payload['policy']:
-        return {'status': 'noop', 'edit_approval_policy': old.edit_approval_policy}
     return _rebind(authority, prepared, old, replace(old, edit_approval_policy=payload['policy']))
 
 
