@@ -68,7 +68,8 @@ def project_root_str() -> str:
 
 
 def normalize_hermes_home_env() -> None:
-    """Expand ``~``/``$VAR`` in ``HERMES_HOME`` once, at process entry, and write it back.
+    """Expand ``~``/``$VAR`` (and a Git Bash drive path on Windows) in ``HERMES_HOME`` once, at process
+    entry, and write it back.
 
     fish does not expand ``~`` inside ``VAR=~/...`` and every shell passes a quoted value
     through verbatim, so a literal tilde reaches the process. ``Path("~/.hermes")`` is
@@ -81,7 +82,9 @@ def normalize_hermes_home_env() -> None:
     raw = os.environ.get("HERMES_HOME", "")
     if not raw.strip():
         return
-    expanded = os.path.expanduser(os.path.expandvars(raw.strip()))
+    from hermes_constants import native_home_spelling
+
+    expanded = native_home_spelling(os.path.expanduser(os.path.expandvars(raw.strip())))
     if expanded != raw:
         os.environ["HERMES_HOME"] = expanded
 

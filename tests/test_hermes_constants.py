@@ -849,3 +849,24 @@ class TestNamedProfileHomeThroughDotdot:
         monkeypatch.setattr(hermes_dir_acl, "make_user_dir", unmounted)
         with pytest.raises(FileNotFoundError):
             hermes_constants.mkdir_under_hermes_home(tmp_path / "plain" / "m" / ".." / "n")
+
+
+@pytest.mark.platforms("windows")
+@pytest.mark.parametrize("spelling", ["/c/Users/x/.hermes", "/cygdrive/c/Users/x/.hermes"])
+def test_git_bash_hermes_home_names_the_drive_on_windows(monkeypatch, spelling):
+    """A POSIX-spelled HERMES_HOME must not resolve to a second, empty home."""
+    monkeypatch.setenv("HERMES_HOME", spelling)
+
+    assert hermes_constants.get_process_hermes_home().as_posix() == "C:/Users/x/.hermes"
+
+
+@pytest.mark.platforms("windows")
+def test_cli_entry_rewrites_git_bash_hermes_home_on_windows(monkeypatch):
+    """Raw ``os.environ["HERMES_HOME"]`` readers must get the same home as the helper."""
+    from hermes_cli import _startup_fast
+
+    monkeypatch.setenv("HERMES_HOME", "/c/Users/x/.hermes")
+
+    _startup_fast.normalize_hermes_home_env()
+
+    assert os.environ["HERMES_HOME"] == "C:/Users/x/.hermes"

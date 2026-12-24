@@ -66,9 +66,19 @@ def get_hermes_home_override() -> str | None:
     return (current_state().home or None) if current_state is not None else None
 
 
+def native_home_spelling(path: str) -> str:
+    """On Windows, read a Git Bash spelling (``/c/..``, ``/cygdrive/c/..``, ``/mnt/c/..``) as the drive:
+    taken literally it is drive-relative and opens another, empty home. Unchanged elsewhere."""
+    if sys.platform == "win32":
+        drive = re.match(r"^/(?:(?:cygdrive|mnt)/)?([a-zA-Z])(/.*)?$", path)
+        if drive:
+            return f"{drive.group(1).upper()}:{drive.group(2) or '/'}"
+    return path
+
+
 def _expand_hermes_home(path: str) -> Path:
     """Expand environment and user-home syntax in a Hermes home path."""
-    return Path(os.path.expanduser(os.path.expandvars(path)))
+    return Path(native_home_spelling(os.path.expanduser(os.path.expandvars(path))))
 
 
 def _platform_default_hermes_home(environ: Mapping[str, str], user_home: Callable[[], Path]) -> Path:
