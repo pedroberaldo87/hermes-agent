@@ -1015,8 +1015,21 @@ async def start_gateway(config: Optional[GatewayConfig] = None, replace: bool = 
         from gateway.restart import GATEWAY_FATAL_CONFIG_EXIT_CODE
         logger.error("Incomplete pool claim; retire this slot")
         raise SystemExit(GATEWAY_FATAL_CONFIG_EXIT_CODE)
-    with suppress_interactive_install_prompts():
-        return await _start_gateway_runtime(config, replace, verbosity, force, idle_exit, sessions_only)
+    heartbeat = asyncio.create_task(_keep_loop_waking()) if sys.platform == "win32" else None
+    try:
+        with suppress_interactive_install_prompts():
+            return await _start_gateway_runtime(config, replace, verbosity, force, idle_exit, sessions_only)
+    finally:
+        if heartbeat is not None:
+            heartbeat.cancel()
+
+
+async def _keep_loop_waking(interval: float = 1.0) -> None:
+    """A pending timer for the whole run. When Windows aborts the Proactor loop's self-pipe read
+    (WinError 1236/995), asyncio stops listening to it, and a worker-thread result then waits until
+    something else wakes the loop: with no timer, ``await asyncio.to_thread(...)`` never returns."""
+    while True:
+        await asyncio.sleep(interval)
 
 
 async def _boot_platform_baseline(config: Optional[GatewayConfig]):
