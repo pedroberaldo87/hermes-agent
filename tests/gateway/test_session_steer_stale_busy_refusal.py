@@ -72,3 +72,28 @@ async def test_a_live_agents_refusal_is_not_marked_undelivered(tmp_path, monkeyp
         assert reply['status'] == 'rejected' and 'delivered' not in reply, reply
         release.set()
         await asyncio.wait_for(authority.sessions['s'].task, 5)
+
+
+@pytest.mark.asyncio
+async def test_an_accepted_redirect_releases_the_clarify_that_owns_the_turn(tmp_path, monkeypatch):
+    """A turn parked in ``clarify`` cannot take a correction until the question is withdrawn."""
+    from approval import clarify_gateway
+
+    db, authority = _authority(tmp_path, monkeypatch)
+    connection = SimpleNamespace(authority=authority, actor=ACTOR)
+    with db:
+        release = await _claim_without_agent(authority, monkeypatch)
+        generation = authority._handle(REF).execution_generation
+        _wire_turn_agent(authority, generation, SimpleNamespace(interrupted=0, redirect=lambda text: True))
+        entry = clarify_gateway.register('clarify-145423', 'route', 'Proceed?', ['yes', 'no'])
+        authority.sessions['s'].controls.register_clarify('s', generation, entry)
+        try:
+            reply = await correct(connection, REF, {'session_id': 's', 'text': 'stop here',
+                                                   'execution_generation': generation}, verb='redirect')
+
+            assert reply['status'] == 'redirected', reply
+            assert entry.event.is_set() and entry.response == clarify_gateway.CANCELLED
+        finally:
+            clarify_gateway.clear_session('route')
+        release.set()
+        await asyncio.wait_for(authority.sessions['s'].task, 5)

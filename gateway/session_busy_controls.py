@@ -40,6 +40,16 @@ def dismiss_job_suggestions(authority, ref) -> int:
     return sent + sum(dismiss_optional_cards(route, ids) for route, ids in shown.items())
 
 
+def release_pending_clarifies(authority, ref, generation) -> None:
+    """Withdraw the questions blocking this running turn. A correction lands between tool calls, so a
+    turn parked in ``clarify`` cannot take it until the question times out. Cancelled, not answered."""
+    from approval.clarify_gateway import CANCELLED, resolve_gateway_clarify
+    controls = getattr(authority.sessions.get(ref.session_id), 'controls', None)
+    for prompt_id, (_, prompt) in list(getattr(controls, 'pending', {}).items()):
+        if prompt.get('kind') == 'clarify' and prompt.get('execution_generation') == generation:
+            resolve_gateway_clarify(prompt_id, CANCELLED)
+
+
 def is_suggestion_prompt(prompt) -> bool:
     """A viewer prompt that is a job suggestion: a schedule card offering a session grant. A job that acts
     outward is asked once only and an edit has its own kind, so neither ever is one."""
@@ -405,6 +415,8 @@ async def correct(connection, ref, params, *, verb):
             delivered_text, **spoken, **named)
         if accepted:
             notify_person_joined(authority, ref, connection)
+            # Released only once the correction is in the agent: the woken turn must find it (#145161).
+            release_pending_clarifies(authority, ref, generation)
         return {'status': ({'steer': 'queued', 'redirect': 'redirected'}[verb] if accepted else 'rejected'),
                 'text': params['text'], 'execution_generation': generation,
                 'authority_epoch': authority.epoch,
