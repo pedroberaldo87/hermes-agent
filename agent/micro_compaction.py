@@ -47,6 +47,8 @@ def _is_micro_marker(entry: Any) -> bool:
 class MicroCompactionMixin:
     """Rolling micro-compaction; host must be a ``ContextCompressor``."""
 
+    _micro_compact_defrag_threshold_tokens: int  # set by the host
+
     def _resolve_compact_cursor(self, messages: list[dict[str, Any]], head_end: int, tail_start: int) -> int:
         """Index of the first message not yet absorbed into the rolling summary: the in-memory
         cursor when valid, else just past the last summary marker."""
@@ -181,8 +183,10 @@ class MicroCompactionMixin:
         return content
 
     def _needs_defrag(self) -> bool:
-        """Return True when the rolling summary is large enough to defrag."""
-        return estimate_tokens_rough(self._micro_compact_rolling_summary) >= self._micro_compact_defrag_threshold_tokens
+        """True when the rolling summary is large enough to defrag. A rewrite that left it over the threshold
+        raises the bar by that size, so an incompressible summary is not rewritten on every pass."""
+        return (estimate_tokens_rough(self._micro_compact_rolling_summary)
+                >= self._micro_compact_defrag_floor + self._micro_compact_defrag_threshold_tokens)
 
     def _micro_language_reference(self, messages: list[dict[str, Any]]) -> str:
         """The newest real user message (protected tail included: a language switch counts) as the user
@@ -218,6 +222,8 @@ class MicroCompactionMixin:
         self._micro_language_ref = self._micro_language_reference(messages)
         fresh_summary = self._micro_summarize_one(old_summary)
         self._micro_compact_rolling_summary = fresh_summary or old_summary
+        size = estimate_tokens_rough(self._micro_compact_rolling_summary)
+        self._micro_compact_defrag_floor = size if size >= self._micro_compact_defrag_threshold_tokens else 0
         if not fresh_summary:
             return False
         # Rewrite only the newest MICRO marker (resume rehydrates from it); a batch marker holds
@@ -240,6 +246,14 @@ class MicroCompactionMixin:
             len(old_summary), len(fresh_summary),
         )
         return True
+
+    def _reset_micro_compact_cursor_state(self) -> None:
+        """Forget the rolling micro summary and its cursor/failure bookkeeping."""
+        self._micro_compact_cursor = 0
+        self._micro_compact_rolling_summary = ""
+        self._micro_compact_defrag_floor = 0
+        self._micro_compact_consecutive_failures = 0
+        self._micro_compact_last_failure_cursor = -1
 
     def _reset_micro_failure_tracking(self) -> None:
         self._micro_compact_consecutive_failures = 0
@@ -291,6 +305,7 @@ class MicroCompactionMixin:
             return messages
         # Pre-pass state, restored when the commit finds a compaction landed during the summary call.
         _pre_cursor, _pre_summary = self._micro_compact_cursor, self._micro_compact_rolling_summary
+        _pre_floor = self._micro_compact_defrag_floor
 
         # Defrag rewrites summary text/marker in place (no splice, no cursor move) instead of
         # absorbing this turn.
@@ -302,7 +317,7 @@ class MicroCompactionMixin:
                 messages, held=_held, start_watermark=_start_watermark,
             ):
                 # Stale generation: undo the in-place rewrite so the finalizer never persists it.
-                self._micro_compact_rolling_summary = _pre_summary
+                self._micro_compact_rolling_summary, self._micro_compact_defrag_floor = _pre_summary, _pre_floor
                 if _marker is not None:
                     _marker.clear()
                     _marker.update(_pre_marker)

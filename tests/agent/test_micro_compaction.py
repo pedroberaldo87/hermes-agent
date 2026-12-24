@@ -452,6 +452,28 @@ class TestMicroCompaction:
         assert [m.get("role") for m in result] == shape_before
         assert cc._micro_compact_cursor == cursor_before
 
+    def test_a_defrag_that_saves_nothing_is_not_repeated(self):
+        """An incompressible summary must not be rewritten again on the next pass (#143747)."""
+        cc = _compressor(summary="y" * 40_000)
+        cc._micro_compact_rolling_summary = "x" * 40_000
+        assert cc._needs_defrag() is True
+
+        cc._micro_compact(_conversation(exchanges=8))
+
+        assert cc._micro_compact_rolling_summary == "y" * 40_000
+        assert cc._needs_defrag() is False
+
+    def test_a_discarded_defrag_does_not_delay_the_next_one(self):
+        """A rewrite dropped as a stale generation was never kept, so it must not raise the bar."""
+        cc = _compressor(summary="y" * 40_000)
+        cc._micro_compact_rolling_summary = "x" * 40_000
+        cc._sync_micro_compact_to_db = lambda *_args, **_kwargs: False  # another compaction won
+
+        cc._micro_compact(_conversation(exchanges=8))
+
+        assert cc._micro_compact_rolling_summary == "x" * 40_000
+        assert cc._needs_defrag() is True
+
     def test_defrag_never_absorbs_user_messages(self):
         """Defrag must not touch user turns — the feature's core invariant.
 

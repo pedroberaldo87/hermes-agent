@@ -1922,13 +1922,6 @@ class ContextCompressor(
         self._reset_micro_compact_cursor_state()
         self._micro_compact_passes = self._micro_compact_tokens_saved_total = self._micro_compact_turns_since_pass = 0
 
-    def _reset_micro_compact_cursor_state(self) -> None:
-        """Forget the rolling micro summary and its cursor/failure bookkeeping."""
-        self._micro_compact_cursor = 0
-        self._micro_compact_rolling_summary = ""
-        self._micro_compact_consecutive_failures = 0
-        self._micro_compact_last_failure_cursor = -1
-
     def _emit_init_summary_once(self) -> None:
         """Emit the init log line once, on first context-length resolution (keeps __init__ non-blocking)."""
         if not getattr(self, "_log_init_summary", False):
