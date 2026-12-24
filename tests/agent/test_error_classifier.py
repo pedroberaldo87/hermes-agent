@@ -1899,3 +1899,13 @@ class TestStreamingRenderFormatError:
         e = MockAPIError("Error rendering prompt with jinja template: ...", status_code=500)
         result = classify_api_error(e, provider="lm-studio", model="x")
         assert result.reason != FailoverReason.format_error
+
+
+def test_keyless_client_during_pool_cooldown_is_a_rate_limit_not_auth(monkeypatch):
+    error = TypeError('"Could not resolve authentication method. Expected one of api_key, auth_token, '
+                      'or credentials to be set."')
+    monkeypatch.setattr("agent.auxiliary_unavailable.pool_cooldown_message",
+                        lambda provider, **kw: "cooling down")
+    assert classify_api_error(error, provider="anthropic").reason == FailoverReason.rate_limit
+    monkeypatch.setattr("agent.auxiliary_unavailable.pool_cooldown_message", lambda provider, **kw: None)
+    assert classify_api_error(error, provider="anthropic").reason != FailoverReason.rate_limit

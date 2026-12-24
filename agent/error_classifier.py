@@ -1207,6 +1207,15 @@ _STAGES: Sequence[Callable[[_Ctx], Optional[Verdict]]] = (
 )
 
 
+def _is_cooldown_without_credential(error: Exception, provider: str) -> bool:
+    """The Anthropic SDK's client-side "no credential" TypeError when the client was built keyless only
+    because every pool entry is benched by a 429: a quota wall to wait out, not a bad credential."""
+    if not isinstance(error, TypeError) or "could not resolve authentication method" not in str(error).lower():
+        return False
+    from agent.auxiliary_unavailable import pool_cooldown_message
+    return pool_cooldown_message(provider, rate_limited_only=True) is not None
+
+
 def classify_api_error(
     error: Exception, *, provider: str = "", model: str = "",
     approx_tokens: int = 0, context_length: int = 200000, num_messages: int = 0,
@@ -1234,6 +1243,8 @@ def classify_api_error(
         anonymous=is_anonymous_request(provider, api_key), rate_limit_error=rate_limit_error,
     )
     stage, verdict = next(((s, v) for s in _STAGES if (v := s(c)) is not None), (None, _V_UNKNOWN))
+    if _is_cooldown_without_credential(error, provider):
+        stage, verdict = None, _V_RATE_LIMIT
     extra = _shape_context(c, verdict, hooked=stage in (_plugin_verdict, _profile_verdict))
     if extra:
         verdict = {**verdict, "error_context": {**(verdict.get("error_context") or {}), **extra}}
