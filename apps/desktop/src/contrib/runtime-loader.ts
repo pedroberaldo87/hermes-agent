@@ -1208,9 +1208,22 @@ export function watchRuntimePlugins(): void {
   }
 
   let lastPollAt = Date.now()
+
+  // `hermes plugins remove` in a terminal deletes the package, not the app's copy of its desktop half,
+  // so no watched folder ticks. A scan runs the reconcile that prunes it.
+  const rescanOnReturn = () =>
+    window.addEventListener('focus', () => {
+      if (Date.now() - lastPollAt >= 5_000) {
+        lastPollAt = Date.now()
+        void scanDiskPlugins()
+      }
+    })
+
   void scanDiskPlugins().then(() => $diskPluginsScanPending.set(false))
   void startDirWatches().then(watched => {
     if (watched) {
+      rescanOnReturn()
+
       return
     }
 
@@ -1242,6 +1255,7 @@ export function watchRuntimePlugins(): void {
       void startDirWatches().then(upgraded => {
         if (upgraded) {
           retireFallbackPoll()
+          rescanOnReturn()
         }
       })
     }

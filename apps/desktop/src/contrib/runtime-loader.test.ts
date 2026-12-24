@@ -231,6 +231,31 @@ describe('watchRuntimePlugins dir watch (#66899)', () => {
   })
 })
 
+describe('watched disk roots on window return', () => {
+  it('rescans on focus, so a package removed outside the app loses its pane', async () => {
+    vi.resetModules()
+    const loader = await import('./runtime-loader')
+    desktopPluginsRoot.mockResolvedValue('/local/.hermes/desktop-plugins')
+    readDir.mockResolvedValue({ entries: [] })
+    watchDirectory.mockResolvedValue({ id: 'watch-1' })
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+
+    try {
+      loader.watchRuntimePlugins()
+      await vi.waitFor(() => expect(watchDirectory).toHaveBeenCalled())
+      await vi.waitFor(() => expect(readDir).toHaveBeenCalled())
+      desktopPluginsRoot.mockClear()
+
+      now.mockReturnValue(10_000)
+      window.dispatchEvent(new Event('focus'))
+
+      await vi.waitFor(() => expect(desktopPluginsRoot).toHaveBeenCalled())
+    } finally {
+      now.mockRestore()
+    }
+  })
+})
+
 describe('plugin source reads (512 KiB preview-cap bug)', () => {
   const blobToDataUrl = () => {
     const createObjectURL = vi
