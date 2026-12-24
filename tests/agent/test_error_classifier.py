@@ -552,6 +552,17 @@ class TestClassifyApiError:
         assert result.retryable is True
         assert result.should_fallback is False
 
+    def test_404_structured_model_code_is_model_not_found(self):
+        e = MockAPIError(
+            "local-agent is not served now",
+            status_code=404,
+            body={"error": {"type": "not_found_error", "code": "model_not_available",
+                            "message": "local-agent is not served now"}},
+        )
+        result = classify_api_error(e, provider="custom", model="local-agent")
+        assert result.reason == FailoverReason.model_not_found
+        assert result.retryable is False
+
     def test_404_bare_model_id_missing_prefix_is_model_not_found(self):
         """A bare id the provider only serves as ``vendor/id`` is malformed.
 

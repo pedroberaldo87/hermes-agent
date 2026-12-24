@@ -1410,6 +1410,10 @@ def _status_404(c: _Ctx) -> Verdict:
     verdict = _first_match(c.msg, _404_RULES)
     if verdict is not None:
         return verdict
+    # A structured model code settles it too, whatever the prose says ("is not
+    # served now"): retrying the same model cannot succeed.
+    if _ERROR_CODE_VERDICTS.get(c.code) is _V_MODEL_NOT_FOUND:
+        return _V_MODEL_NOT_FOUND
     # Bare id the catalogue only knows prefixed → malformed id (NVIDIA NIM "404
     # page not found", #78796). A generic 404 (wrong path, proxy glitch) stays
     # unknown so the real error surfaces instead of a silent misreported fallback.
