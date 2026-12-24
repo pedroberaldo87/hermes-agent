@@ -55,6 +55,7 @@ UploadFn = Callable[[str, str], None]  # (host_path, remote_path) -> raises on f
 BulkUploadFn = Callable[[list[tuple[str, str]]], None]  # [(host_path, remote_path), ...] -> raises on failure
 BulkDownloadFn = Callable[[Path], None]  # (dest_tar_path) -> writes tar archive, raises on failure
 DeleteFn = Callable[[list[str]], None]  # (remote_paths) -> raises on failure
+RemoteHashesFn = Callable[[list[str]], dict[str, str]]  # remote_paths -> sha256 of those already there
 
 
 @dataclass(frozen=True)
@@ -251,12 +252,14 @@ class FileSyncManager:
         delete_fn: DeleteFn,
         sync_interval: float = _SYNC_INTERVAL_SECONDS,
         bulk_upload_fn: BulkUploadFn | None = None,
-        bulk_download_fn: BulkDownloadFn | None = None):
+        bulk_download_fn: BulkDownloadFn | None = None,
+        remote_hashes_fn: RemoteHashesFn | None = None):
         self._get_files_fn = get_files_fn
         self._upload_fn = upload_fn
         self._bulk_upload_fn = bulk_upload_fn
         self._bulk_download_fn = bulk_download_fn
         self._delete_fn = delete_fn
+        self._remote_hashes_fn = remote_hashes_fn
         # The owning profile's home, recorded now because sync_back usually runs from the
         # inactive-env reaper thread, which has no profile scope: unbound, get_hermes_home()
         # there is the launch (default) profile and its skills tree receives the sync-back.
@@ -314,6 +317,8 @@ class FileSyncManager:
             # Planning reads files too (content check against the pushed hash): a file removed
             # or unreadable after its stat fails the cycle here like a staging read, so the
             # caller's command still runs and the next cycle retries.
+            if not self._synced_files and not self._pushed_hashes:
+                self._seed_from_remote(current_files)
             to_upload, new_files, to_delete = self._plan_sync(current_files)
 
             if not to_upload and not to_delete:
@@ -345,6 +350,19 @@ class FileSyncManager:
             # Do NOT advance _last_sync_time: bumping the rate-limit clock on failure would
             # suppress the retry for up to _sync_interval, contradicting the retry contract.
             logger.warning("file_sync: sync failed, rolled back state: %s", exc)
+
+    def _seed_from_remote(self, current_files: list[SyncEntry]) -> None:
+        """A new manager over a persistent remote: record what is already there, so _plan_sync skips
+        files whose bytes match. Best effort: without an answer everything is uploaded."""
+        if self._remote_hashes_fn is None or not current_files:
+            return
+        paths = [entry.remote_path for entry in current_files]
+        try:
+            remote = self._remote_hashes_fn(paths)
+        except Exception as exc:
+            logger.debug("file_sync: remote hash listing failed, uploading everything: %s", exc)
+            return
+        self._pushed_hashes.update({p: remote[p] for p in paths if p in remote})
 
     def _plan_sync(
         self, current_files: list[SyncEntry]

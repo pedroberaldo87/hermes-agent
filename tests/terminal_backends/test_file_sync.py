@@ -443,3 +443,20 @@ class TestBulkUpload:
         mgr.sync(force=True)
         bulk_upload.assert_called_once()
         assert len(bulk_upload.call_args[0][0]) == 3
+
+
+def test_new_manager_skips_files_the_remote_already_holds(tmp_files):
+    import hashlib
+
+    held = "/root/.hermes/cred_a.json"
+    digest = hashlib.sha256(Path(tmp_files["cred_a.json"]).read_bytes()).hexdigest()
+    upload = MagicMock()
+    mgr = FileSyncManager(
+        get_files_fn=_make_get_files(tmp_files), upload_fn=upload, delete_fn=MagicMock(),
+        remote_hashes_fn=lambda paths: {held: digest, "/root/.hermes/cred_b.json": "0" * 64},
+    )
+
+    mgr.sync(force=True)
+
+    assert sorted(call.args[1] for call in upload.call_args_list) == [
+        "/root/.hermes/cred_b.json", "/root/.hermes/skill_main.py"]

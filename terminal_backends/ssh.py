@@ -176,7 +176,8 @@ class SSHEnvironment(BaseEnvironment):
             self._sync_manager = FileSyncManager(
                 get_files_fn=lambda: iter_sync_files(f"{self._remote_home}/.hermes"),
                 upload_fn=self._scp_upload, delete_fn=self._ssh_delete,
-                bulk_upload_fn=self._ssh_bulk_upload, bulk_download_fn=self._ssh_bulk_download)
+                bulk_upload_fn=self._ssh_bulk_upload, bulk_download_fn=self._ssh_bulk_download,
+                remote_hashes_fn=self._ssh_remote_hashes)
             self._sync_manager.sync(force=True)
         self.init_session()
 
@@ -277,6 +278,19 @@ class SSHEnvironment(BaseEnvironment):
         result = run_capture(scp_cmd, timeout=30)
         if result.returncode != 0:
             raise _sync_error(f"scp failed: {result.stderr.strip()}", f"File sync to {self._target}")
+
+    def _ssh_remote_hashes(self, remote_paths: list[str]) -> dict[str, str]:
+        """sha256 of each path that exists on the remote. Paths travel on stdin (no argv limit); a
+        missing file, or a remote without ``sha256sum``, just yields no entry."""
+        result = subprocess.run(  # noqa: subprocess-stdin — input= gives the child its own pipe
+            self._build_ssh_command() + ["xargs -0 sha256sum -- 2>/dev/null"], input="\0".join(remote_paths),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        hashes = {}
+        for line in result.stdout.splitlines():
+            digest, sep, path = line.partition("  ")
+            if sep and len(digest) == 64:
+                hashes[path] = digest
+        return hashes
 
     def _ssh_bulk_upload(self, files: list[tuple[str, str]]) -> None:
         """Upload many files in one tar-over-SSH stream: local ``tar c`` piped through one SSH
