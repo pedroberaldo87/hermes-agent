@@ -8,6 +8,7 @@ import hashlib
 import inspect
 import json
 import logging
+import math
 import os
 import html as _html
 import re
@@ -242,6 +243,8 @@ from utils import env_float, env_int
 # machinery (delivery ledger, streaming fallback) owns the wait instead of the coroutine pinning its worker
 # — a 97-minute penalty on the boot path froze inbound on every platform (#91969).
 _FLOOD_INLINE_WAIT_CAP_SECS = 5.0
+# The connect ladder runs off the message path, so it can sit out a longer server-named wait.
+_CONNECT_FLOOD_WAIT_CAP = 60.0
 
 # Shared per-chat outbound budget (#116312): Telegram counts an editMessageText against the
 # SAME per-chat allowance as a sendMessage, but streaming previews used to pace only edits at
@@ -2829,9 +2832,15 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             except Exception as init_err:
                 # OSError always retries; anything else only when it looks like a network error.
                 rebuild_app = True
-                if (not isinstance(init_err, OSError) and not self._looks_like_network_error(init_err)) or _attempt >= _max_connect - 1:
+                # A short RetryAfter is Telegram naming the wait: sleep it out here. Failing the whole
+                # connect only brings the same initialize() calls back on the next reconnect cycle.
+                flood = getattr(init_err, "retry_after", None)
+                flood = float(getattr(flood, "total_seconds", lambda: flood)()) if flood is not None else None
+                retryable = (flood <= _CONNECT_FLOOD_WAIT_CAP if flood is not None
+                             else isinstance(init_err, OSError) or self._looks_like_network_error(init_err))
+                if not retryable or _attempt >= _max_connect - 1:
                     raise
-                wait = min(2 ** _attempt, 15)
+                wait = math.ceil(flood) if flood is not None else min(2 ** _attempt, 15)
                 logger.warning(
                     "[%s] Connect attempt %d/%d failed: %s — retrying in %ds", self.name, _attempt + 1, _max_connect, init_err, wait)
                 await asyncio.sleep(wait)

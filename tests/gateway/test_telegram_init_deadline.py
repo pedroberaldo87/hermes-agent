@@ -109,3 +109,40 @@ async def test_blocked_loop_after_expiry_dumps_diagnostics(monkeypatch):
     hung.cancel()
 
 
+
+
+@pytest.mark.asyncio
+async def test_connect_ladder_sits_out_a_short_retry_after(monkeypatch):
+    class Flood(Exception):
+        retry_after = 32
+
+    slept, calls = [], []
+
+    class App:
+        bot = None
+
+        async def initialize(self):
+            calls.append(1)
+            if len(calls) == 1:
+                raise Flood("Flood control exceeded")
+
+    class Builder:
+        def build(self):
+            return App()
+
+    async def _sleep(seconds):
+        slept.append(seconds)
+
+    async def _noop(*a, **k):
+        pass
+
+    monkeypatch.setattr(tg_adapter.asyncio, "sleep", _sleep)
+    monkeypatch.setattr(tg_adapter, "_shutdown_abandoned_app", _noop)
+    adapter = TelegramAdapter(PlatformConfig(enabled=True, token="t"))
+    adapter._app = App()
+    adapter._wire_plugin_handlers = adapter._register_handlers = lambda app: None
+
+    await adapter._initialize_app_with_retries(Builder())
+
+    assert len(calls) == 2
+    assert 32 in slept
