@@ -195,6 +195,23 @@ def test_stranded_in_ready_fires_when_age_exceeds_threshold():
     assert stranded[0].data["assignee"] == "demo"
 
 
+def test_current_respawn_guard_verdict_replaces_stranded_in_ready():
+    """A card the dispatcher is holding on purpose is not reported as having no worker;
+    a verdict it stopped repeating no longer counts."""
+    now = 100_000
+    task = _task(status="ready", assignee="demo", claim_lock=None)
+    created = _event("created", ts=now - 6 * 3600)
+
+    current = [created, _event("respawn_guarded", ts=now - 60, reason="rate_limit_cooldown")]
+    diags = kd.compute_task_diagnostics(task, current, [], now=now)
+    assert [(d.kind, d.severity) for d in diags] == [("held_by_respawn_guard", "warning")]
+    assert diags[0].data["reason"] == "rate_limit_cooldown"
+
+    old = [created, _event("respawn_guarded", ts=now - 2 * 3600, reason="rate_limit_cooldown")]
+    diags = kd.compute_task_diagnostics(task, old, [], now=now)
+    assert [d.kind for d in diags] == ["stranded_in_ready"]
+
+
 
 
 # ---------------------------------------------------------------------------

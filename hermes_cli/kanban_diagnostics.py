@@ -13,8 +13,12 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Iterable, Optional
 import json
+import logging
 import time
 
+
+logger = logging.getLogger(__name__)
+_logged_rule_errors: set[str] = set()
 
 # Least → most urgent; sorted outputs put critical first.
 SEVERITY_ORDER = ("warning", "error", "critical")
@@ -709,6 +713,27 @@ def _rule_stranded_in_ready(task, events, runs, now, cfg) -> list[Diagnostic]:
         return []
 
     age_str = f"{age_seconds / 3600:.1f}h" if age_seconds >= 3600 else f"{int(age_seconds / 60)}m"
+
+    # The dispatcher re-records its respawn guard verdict on every tick it holds a card, so a
+    # recent one means the hold is current. An old one says nothing: report stranded again.
+    held = [ev for ev in events if _event_kind(ev) == "respawn_guarded"
+            and _event_ts(ev) >= last_ready_ts and now - _event_ts(ev) < threshold_seconds]
+    if held:
+        latest = max(reversed(held), key=_event_ts)
+        reason = str(_parse_payload(latest).get("reason") or "unknown")
+        cmd = f"hermes kanban tail {_task_field(task, 'id')}"
+        return [Diagnostic(
+            kind="held_by_respawn_guard", severity="warning",
+            title=f"Ready for {age_str}, held by respawn guard ({reason})",
+            detail=f"The dispatcher is deliberately not spawning this task: its latest respawn guard "
+                   f"verdict is {reason!r}. Reassigning is not needed for a cooldown; check the task's "
+                   f"events and last run to see what the guard is reacting to.",
+            actions=[_cli_hint(f"Follow task events: {cmd}", cmd, suggested=True)],
+            first_seen_at=last_ready_ts, last_seen_at=_event_ts(latest), count=1,
+            data={"ready_since": last_ready_ts, "age_seconds": int(age_seconds),
+                  "assignee": assignee, "reason": reason},
+        )]
+
     # Escalate with age: <2x threshold warning, 2x-6x error, >6x critical.
     if age_seconds >= threshold_seconds * 6:
         severity = "critical"
@@ -903,7 +928,12 @@ def compute_task_diagnostics(
         try:
             out.extend(rule(task, events, runs, now_ts, cfg))
         except Exception:
-            # A broken rule must never 500 a whole /board request.
+            # A broken rule must never 500 a whole /board request, but its lost coverage
+            # must be visible. Once per rule: a board scan calls this for every task.
+            name = getattr(rule, "__name__", repr(rule))
+            if name not in _logged_rule_errors:
+                _logged_rule_errors.add(name)
+                logger.warning("kanban diagnostics rule %s failed", name, exc_info=True)
             continue
     severity_idx = {s: i for i, s in enumerate(SEVERITY_ORDER)}
     out.sort(key=lambda d: (-severity_idx.get(d.severity, -1), -(d.last_seen_at or 0)))
