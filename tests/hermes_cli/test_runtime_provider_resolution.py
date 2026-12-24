@@ -2171,3 +2171,10 @@ def test_configured_key_env_resolving_empty_is_logged(monkeypatch, caplog):
         assert rp.resolve_runtime_provider(requested="custom:local")["api_key"] == "no-key-required"
     hits = [r for r in caplog.records if "UNSET_LLM_KEY" in r.getMessage()]
     assert len(hits) == 1 and "scw" in hits[0].getMessage()
+
+
+@pytest.mark.parametrize("spelling", ["lm-studio", "lm_studio"])
+def test_alias_spelling_keeps_the_saved_base_url(spelling):
+    model_cfg = {"provider": spelling, "base_url": "http://192.168.1.10:1234/v1"}
+    assert rp._config_base_url_for_provider(model_cfg, "lmstudio") == "http://192.168.1.10:1234/v1"
+    assert rp._config_base_url_for_provider(model_cfg, "openrouter") == ""

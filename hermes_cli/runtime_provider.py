@@ -28,7 +28,7 @@ from agent.secret_scope import get_secret_str
 from hermes_cli.runtime_readiness import runtime_has_credentials
 from hermes_cli.auth import (  # resolve_external_process_provider_credentials is read via origin by runtime_provider_backends
     ACTUAL_LOCAL_NOAUTH_PLACEHOLDER, AuthError, DEFAULT_CODEX_BASE_URL, MODEL_RATE_LIMITED_CODE, DEFAULT_QWEN_BASE_URL, DEFAULT_XAI_OAUTH_BASE_URL,
-    PROVIDER_REGISTRY, _agent_key_is_usable, _nous_inference_env_override, _qwen_base_url, format_auth_error, resolve_provider,
+    PROVIDER_REGISTRY, _agent_key_is_usable, _plugin_aliases, _nous_inference_env_override, _qwen_base_url, format_auth_error, resolve_provider,
     resolve_nous_runtime_credentials, resolve_codex_runtime_credentials, resolve_xai_oauth_runtime_credentials,
     resolve_qwen_runtime_credentials, resolve_api_key_provider_credentials,
     resolve_external_process_provider_credentials,
@@ -242,8 +242,10 @@ def _same_registered_provider(provider: str, configured_provider: str) -> bool:
     """Profile aliases share an auth registry ID; unrelated routes must stay distinct."""
     if provider == configured_provider:
         return True
-    pconfig = PROVIDER_REGISTRY.get(provider)
-    configured = PROVIDER_REGISTRY.get(configured_provider)
+    # The registry is keyed by canonical ids: ``lm-studio`` must find ``lmstudio``.
+    aliases = _plugin_aliases()
+    pconfig = PROVIDER_REGISTRY.get(aliases.get(provider, provider))
+    configured = PROVIDER_REGISTRY.get(aliases.get(configured_provider, configured_provider))
     return bool(pconfig and configured and pconfig.id == configured.id)
 
 
