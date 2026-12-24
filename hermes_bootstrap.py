@@ -444,6 +444,10 @@ def install_never_free_environ() -> None:
     lines: dict[bytes, ctypes.Array] = {}  # b"NAME=value" -> its C string (glibc's known_values)
     arrays: list[tuple[ctypes.Array, int]] = []  # every array we published + its address; only the last grows
     gen = [0]  # bumped by every publish, so a nested write inside an audited call forces a redo
+    # ``environ`` outlives the interpreter: native exit handlers still call getenv. Pin the buffers
+    # so finalization cannot free what it points at.
+    for keep in (lines, arrays):
+        ctypes.pythonapi.Py_IncRef(ctypes.py_object(keep))
 
     def _putenv(key, value) -> None:
         name, val = os.fsencode(key), os.fsencode(value)

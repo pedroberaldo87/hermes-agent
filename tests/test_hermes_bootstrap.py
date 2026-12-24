@@ -801,3 +801,25 @@ class TestCwdExecutableSearch:
         assert legacy[-1] == "True", legacy  # which() resolved the planted cwd copy
         hardened = run("hardened")
         assert hardened == ["ok", "ok", "False"], hardened
+
+
+@pytest.mark.platforms("linux")
+def test_published_environ_buffers_survive_losing_every_python_reference(tmp_path):
+    """Native exit handlers call getenv after finalization has dropped the closures that own them."""
+    script = textwrap.dedent("""
+        import gc, os, weakref, posix
+        import hermes_bootstrap as boot
+
+        boot._glibc_frees_environ = lambda: True
+        boot.install_never_free_environ()
+        os.environ["HERMES_PIN_PROBE"] = "1"
+        cells = dict(zip(os.putenv.__code__.co_freevars, os.putenv.__closure__))
+        buffer = weakref.ref(cells["lines"].cell_contents[b"HERMES_PIN_PROBE=1"])
+        os.putenv, os.unsetenv = posix.putenv, posix.unsetenv
+        del cells
+        gc.collect()
+        assert buffer() is not None
+    """)
+    done = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[1],
+                          env=hermes_child_env(lambda name: True, HERMES_HOME=str(tmp_path)), capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
