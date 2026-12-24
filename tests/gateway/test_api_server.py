@@ -1679,6 +1679,16 @@ class TestChatCompletionsAgentIncomplete:
 # ---------------------------------------------------------------------------
 
 
+class TestSessionContinuationKeyHint:
+
+    def test_refusal_names_the_config_key_and_the_env_var(self, adapter):
+        adapter._api_key = ""
+        response = adapter._chat_session_header_error("some-session")
+        assert response.status == 403
+        assert "platforms.api_server.key" in response.text
+        assert "API_SERVER_KEY" in response.text
+
+
 class TestCORS:
 
 
