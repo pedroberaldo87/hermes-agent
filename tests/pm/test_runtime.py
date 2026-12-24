@@ -193,3 +193,28 @@ def test_one_store_through_symlinked_homes_keeps_one_pm_runtime(tmp_path, monkey
     for tools in (home / "tools", task / "tools", real, home / "tools"):
         assert launch(tools) == current
     assert len(staged) == 1
+
+
+def _child_writing_undecodable_bytes(monkeypatch, *, returncode):
+    """Every probe runs a real child whose output is invalid in both UTF-8 and GBK, as a localized host's can be."""
+    real_run = subprocess.run
+    code = ("import sys; sys.stdout.write('0'); sys.stdout.flush(); "
+            f"sys.stderr.buffer.write(bytes([0xff, 0x94])); sys.exit({returncode})")
+    monkeypatch.setattr(subprocess, "run",
+                        lambda _command, **kwargs: real_run([sys.executable, "-I", "-c", code], **kwargs))
+
+
+def test_runtime_validation_reports_undecodable_child_output(tmp_path, monkeypatch):
+    from pm.runtime import _validate
+
+    _child_writing_undecodable_bytes(monkeypatch, returncode=1)
+    assert "\ufffd" in _validate(tmp_path / "python", dict(os.environ))
+
+
+def test_marker_probe_keeps_its_answer_past_undecodable_child_output(monkeypatch):
+    from pm import extras, runtime
+
+    monkeypatch.setattr(runtime, "runtime_command", lambda *_: ["probe"])
+    monkeypatch.setattr(runtime, "runtime_environment", lambda: dict(os.environ))
+    _child_writing_undecodable_bytes(monkeypatch, returncode=0)
+    assert extras._evaluate_in_runtime("os_name == 'nope'", {}) is False
