@@ -13,6 +13,17 @@ import time
 OWNER_RELEASE_WAIT_SECONDS = 60.0
 
 
+def _canon_existing(name: str) -> str:
+    """Canonical id of a profile that may already be on disk: the path-safety rule only. A reserved
+    name must stay removable and renamable (a ``profiles/hermes`` left on disk); creating or renaming
+    *to* one still goes through ``profiles._canon_valid``."""
+    from hermes_cli.profiles import _PROFILE_ID_RE, _invalid_profile_name_error, normalize_profile_name
+    canon = normalize_profile_name(name)
+    if canon != "default" and not _PROFILE_ID_RE.match(canon):
+        raise _invalid_profile_name_error(canon)
+    return canon
+
+
 def delete_incomplete_message(canon: str, profile_dir: Path | None) -> str | None:
     """The one refusal every surface gives for a profile whose delete did not finish
     (``named_profile_delete_incomplete``), else None."""

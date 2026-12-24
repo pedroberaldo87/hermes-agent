@@ -42,8 +42,9 @@ def migrate_profile_identity(old_name: str, new_name: str) -> bool:
     when all applicable identity was migrated, False when any durable migration failed or a live
     gateway would not accept the routing migration.
     """
-    from hermes_cli.profiles import _canon_valid, _live_default_multiplexer, _unknown_profile_error, get_profile_dir
-    old_canon = _canon_valid(old_name)
+    from hermes_cli.profiles import (_canon_existing, _canon_valid, _live_default_multiplexer,
+                                     _unknown_profile_error, get_profile_dir)
+    old_canon = _canon_existing(old_name)
     new_canon = _canon_valid(new_name)
     if "default" in (old_canon, new_canon):
         raise ValueError("Identity migration applies to named profiles only.")
@@ -74,8 +75,8 @@ def purge_profile_identity(profile: str) -> bool:
     Idempotent: purging an already-purged profile succeeds. Returns False only when the identity was
     not settled — by this process or by the live gateway.
     """
-    from hermes_cli.profiles import _canon_valid, _live_default_multiplexer, profile_exists
-    canon = _canon_valid(profile)
+    from hermes_cli.profiles import _canon_existing, _live_default_multiplexer, profile_exists
+    canon = _canon_existing(profile)
     if canon == "default":
         raise ValueError("Identity purge applies to named profiles only.")
     if profile_exists(canon):

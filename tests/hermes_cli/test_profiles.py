@@ -1898,3 +1898,23 @@ def test_count_skills_publishes_timestamp_after_the_walk(tmp_path, monkeypatch):
     # Entry is fresh: a second call within the TTL must not walk again.
     monkeypatch.setattr(mod, "_walk_skill_count", lambda _d: pytest.fail("re-walked a fresh entry"))
     assert mod._count_skills(tmp_path) == 3
+
+
+class TestReservedNameLeftover:
+    """A reserved-name directory already on disk can be cleaned up, never created."""
+
+    @pytest.mark.parametrize("verb", ["delete", "rename"])
+    def test_leftover_reserved_profile_is_removable(self, profile_env, verb):
+        leftover = profile_env / ".hermes" / "profiles" / "hermes"
+        leftover.mkdir(parents=True)
+        (leftover / "config.yaml").write_text("{}\n", encoding="utf-8")
+
+        with patch("hermes_cli.profiles._cleanup_gateway_service", return_value=False):
+            if verb == "delete":
+                delete_profile("hermes", yes=True)
+            else:
+                profiles.rename_profile("hermes", "rescued")
+
+        assert not leftover.exists()
+        with pytest.raises(ValueError, match="reserved"):
+            create_profile("hermes", no_alias=True)
