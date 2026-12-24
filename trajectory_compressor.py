@@ -25,7 +25,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 
-from utils import base_url_host_matches, base_url_hostname
+from utils import atomic_write_text, base_url_host_matches, base_url_hostname
 import fire
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn, TimeRemainingColumn
 from rich.console import Console
@@ -86,8 +86,25 @@ def _load_jsonl(path: Path, on_error: Optional[Callable[[int, json.JSONDecodeErr
 
 
 def _write_jsonl(path: Path, entries) -> None:
-    with open(path, 'w', encoding='utf-8') as f:
-        f.writelines(json.dumps(entry, ensure_ascii=False) + '\n' for entry in entries)
+    atomic_write_text(path, "".join(json.dumps(entry, ensure_ascii=False) + '\n' for entry in entries), preserve_mode=True)
+
+
+def _is_same_path(source: Path, target: Path) -> bool:
+    """True when both name one file or directory, through relative spellings and links too."""
+    if source.resolve() == target.resolve():
+        return True
+    try:
+        return source.samefile(target)
+    except OSError:
+        return False
+
+
+def _refuse_in_place(input_path: Path, output_path: Path) -> bool:
+    """Compression drops turns (and, when sampling, entries), so it never overwrites its own input."""
+    if not _is_same_path(input_path, output_path):
+        return False
+    print(f"❌ Output must differ from input, or the source data is overwritten: {output_path}")
+    return True
 
 
 # YAML section -> keys; "yaml_key:attr" when the config attribute name differs.
@@ -617,6 +634,8 @@ Write only the summary, starting with "[CONTEXT SUMMARY]:" prefix."""
         console = Console()
         self.aggregate_metrics.processing_start_time = datetime.now().isoformat()
         start_time = time.time()
+        if _is_same_path(input_dir, output_dir):
+            raise ValueError(f"Output directory must differ from input directory: {output_dir}")
         jsonl_files = sorted(input_dir.glob("*.jsonl"))
         if not jsonl_files:
             self.logger.warning("No JSONL files found in %s", input_dir)
@@ -769,6 +788,8 @@ def _run_file_mode(input_path: Path, output: Optional[str], compression_config: 
     """Single-file input: (sample,) compress via a temp directory, merge into one output file."""
     print("📄 Input mode: Single JSONL file")
     output_path = Path(output) if output else input_path.parent / (input_path.stem + compression_config.output_suffix + ".jsonl")
+    if _refuse_in_place(input_path, output_path):
+        return
     entries = [entry for _, entry in _load_jsonl(input_path, lambda n, e: print(f"⚠️  Skipping invalid JSON at line {n}: {e}"), start=1)]
     total_entries = len(entries)
     print(f"   Loaded {total_entries:,} trajectories from {input_path.name}")
@@ -786,10 +807,8 @@ def _run_file_mode(input_path: Path, output: Optional[str], compression_config: 
         _write_jsonl(temp_input_dir / "trajectories.jsonl", entries)
         TrajectoryCompressor(compression_config).process_directory(temp_input_dir, temp_output_dir)
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(output_path, 'w', encoding='utf-8') as out_f:
-            for jsonl_file in sorted(temp_output_dir.glob("*.jsonl")):
-                with open(jsonl_file, 'r', encoding='utf-8') as in_f:
-                    shutil.copyfileobj(in_f, out_f)
+        merged = "".join(f.read_text(encoding='utf-8') for f in sorted(temp_output_dir.glob("*.jsonl")))
+        atomic_write_text(output_path, merged, preserve_mode=True)
         metrics_file = temp_output_dir / compression_config.metrics_output_file
         if metrics_file.exists():
             metrics_output = output_path.parent / (output_path.stem + "_metrics.json")
@@ -803,6 +822,8 @@ def _run_dir_mode(input_path: Path, output: Optional[str], compression_config: C
     """Directory input: compress in place, or per-file sample into a temp dir first."""
     print("📁 Input mode: Directory of JSONL files")
     output_path = Path(output) if output else input_path.parent / (input_path.name + compression_config.output_suffix)
+    if _refuse_in_place(input_path, output_path):
+        return
     if sample_percent is None:
         if dry_run:
             _print_dry_run("📁", input_path, output_path)
