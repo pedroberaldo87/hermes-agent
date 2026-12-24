@@ -23,6 +23,18 @@ from hermes_cli.update_custody import run_git
 
 logger = logging.getLogger(__name__)
 
+
+def git_failure_detail(text: str) -> str:
+    """The one line of a failed git's output to show: its ``fatal:``/``error:`` line, else the last.
+
+    A lock failure spans several lines and only the first names the file; the last is generic advice."""
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    for prefix in ("fatal:", "error:"):
+        for line in lines:
+            if line.startswith(prefix):
+                return line
+    return lines[-1] if lines else ""
+
 # Folding ~100 small packs takes seconds, but the checkouts this exists for (thousands of packs,
 # tens of GiB) need a full repack. A killed fold restarts from scratch on every update and never
 # converges, so the bound is generous and a timeout is reported, not swallowed.
@@ -903,8 +915,8 @@ def convert_treeless_checkout_first(repo_root: Path) -> None:
             print("  ✓ Fetched this checkout's directory history once; updates stop re-downloading it",
                   flush=True)
     except (OSError, subprocess.SubprocessError) as exc:
-        detail = (getattr(exc, "stderr", None) or str(exc)).strip().splitlines()[-1:] or [type(exc).__name__]
-        print(f"  ⚠ Could not fetch this checkout's directory history ({detail[0]}); retrying next update",
+        detail = git_failure_detail(getattr(exc, "stderr", None) or str(exc)) or type(exc).__name__
+        print(f"  ⚠ Could not fetch this checkout's directory history ({detail}); retrying next update",
               flush=True)
 
 

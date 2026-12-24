@@ -1267,8 +1267,9 @@ def _run_post_update_maintenance(
         if fetch_full_commit_graph(Path(_m().PROJECT_ROOT), **_no_prompt_git_kwargs()):
             print("  ✓ Fetched release history (commits only) for version identity")
     except (OSError, subprocess.SubprocessError) as exc:
-        detail = (getattr(exc, "stderr", None) or str(exc)).strip().splitlines()[-1:] or [type(exc).__name__]
-        print(f"  ⚠ Could not refresh release history ({detail[0]}); the version label may be stale or unknown until the next update")
+        from hermes_cli.gitlock import git_failure_detail
+        detail = git_failure_detail(getattr(exc, "stderr", None) or str(exc)) or type(exc).__name__
+        print(f"  ⚠ Could not refresh release history ({detail}); the version label may be stale or unknown until the next update")
     # Keeps every later version lookup off a full history walk; detached, so it never delays this run.
     with _best_effort('Commit-graph refresh failed to start: %s'):
         from hermes_cli.git_commit_graph import spawn_commit_graph_refresh

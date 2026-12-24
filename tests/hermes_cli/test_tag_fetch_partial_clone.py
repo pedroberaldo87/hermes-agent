@@ -113,3 +113,13 @@ def test_a_tag_refresh_is_bounded_short_and_a_history_fill_keeps_the_long_budget
     assert seen[str(full)] == gitlock._TAG_REFRESH_TIMEOUT_SECONDS < seen[str(shallow)]
     assert seen[str(shallow)] == gitlock._HISTORY_FETCH_TIMEOUT_SECONDS
     assert "v0.21.6" in _git(full, "tag", "--list")
+
+
+def test_git_failure_detail_keeps_the_line_naming_the_lock_file():
+    from hermes_cli.gitlock import git_failure_detail
+
+    stderr = ("fatal: Unable to create '/repo/.git/shallow.lock': File exists.\n\n"
+              "Another git process seems to be running in this repository.\n"
+              "remove the file manually to continue.\n")
+    assert "/repo/.git/shallow.lock" in git_failure_detail(stderr)
+    assert git_failure_detail("Connection timed out\n") == "Connection timed out"

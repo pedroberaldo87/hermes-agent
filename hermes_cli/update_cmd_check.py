@@ -300,13 +300,14 @@ def fetch_release_tag(git_cmd: list[str], root: Path, request: dict) -> None:
             return
         fetched = _git(git_cmd, root, ["fetch", "--no-tags", "origin", f"refs/tags/{tag}:refs/tags/{tag}"],
                        timeout=NETWORK_GIT_TIMEOUT_SECONDS, **no_prompt_git_kwargs())
-        detail = (fetched.stderr or "").strip().splitlines()[-1:] if fetched.returncode else None
+        from hermes_cli.gitlock import git_failure_detail
+        detail = [git_failure_detail(fetched.stderr) or "git fetch failed"] if fetched.returncode else None
     except (OSError, subprocess.SubprocessError) as exc:  # custody refusals are OSErrors too
         detail = [str(exc)]
     if detail is not None:
         # Not fatal (a mirror may lack the tag), but say so: without it every version reader keeps
         # naming the previous release, the symptom this fetch exists to prevent.
-        reason = detail[0] if detail else "git fetch failed"
+        reason = detail[0]
         logger.warning("Could not fetch release tag %s: %s", tag, reason)
         print(f"⚠ Could not fetch the {tag} tag ({reason}); the version shown may name the previous "
               "release until the next update fetches it.")

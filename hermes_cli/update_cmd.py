@@ -299,14 +299,14 @@ def _git_run(git_cmd, args, cwd=None, *, check=False, network=False):
 def _heal_stale_shallow_checkout(repo_root: Path, branch: str) -> None:
     """Unshallow a shallow checkout before the bounded fetch (#123254). Non-fatal: on failure the
     update proceeds with the fetch it always ran."""
-    from hermes_cli.gitlock import heal_shallow_history
+    from hermes_cli.gitlock import git_failure_detail, heal_shallow_history
 
     try:
         if heal_shallow_history(repo_root, branch, **_no_prompt_git_kwargs()):
             print("  ✓ Fetched the commit history this shallow checkout was missing")
     except (OSError, subprocess.SubprocessError) as exc:
-        detail = (getattr(exc, "stderr", None) or str(exc)).strip().splitlines()[-1:] or [type(exc).__name__]
-        print(f"  ⚠ Could not fetch the missing commit history ({detail[0]}); a very stale install may time out")
+        detail = git_failure_detail(getattr(exc, "stderr", None) or str(exc)) or type(exc).__name__
+        print(f"  ⚠ Could not fetch the missing commit history ({detail}); a very stale install may time out")
 
 
 def _capture_head_sha(git_cmd, cwd) -> str | None:
