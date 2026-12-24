@@ -1,4 +1,5 @@
 """Lineage worker exclusion is one indexed probe, also on a state.db created before the index."""
+import itertools
 import sqlite3
 from contextlib import closing
 
@@ -30,3 +31,17 @@ def test_lineage_worker_probe_is_indexed_on_new_and_upgraded_stores(tmp_path):
             assert len(probes) == 1, f'one probe per lineage row: {probes}'
             plan = ' '.join(str(r[-1]) for r in conn.execute('EXPLAIN QUERY PLAN ' + probes[0]))
         assert 'idx_worker_executions_session_status' in plan, plan
+
+
+def test_lineage_deeper_than_the_chain_cap_is_still_probed(tmp_path):
+    """Regression for #145745: a long compression history is not an unavailable store."""
+    from persistence.sqlite.workers._runtime_workers import runtime_lineage
+    from tests.fixtures.storage_holder import chain_cap
+    ids = [f's{n}' for n in range(chain_cap() + 2)]
+    with closing(StoreHolder(tmp_path / 'state.db')) as holder:
+        create_session(holder, ids[0], 'cli')
+        for parent, child in itertools.pairwise(ids):
+            create_session(holder, child, 'cli', parent_session_id=parent)
+            end_session(holder, parent, 'compression')
+        with holder._read_ctx() as conn:
+            assert runtime_lineage(conn, ids[-1]) >= set(ids)
