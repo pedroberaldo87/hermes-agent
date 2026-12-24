@@ -15,7 +15,7 @@ import {
 } from '@hermes/shared'
 import { fuzzyRank, modelSearchText } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactElement, useMemo, useRef, useState } from 'react'
 
 import { ExpiredProviderLabel, splitExpiredProviders } from '@/components/expired-provider'
@@ -26,6 +26,7 @@ import {
   findCatalogProvider,
   modelOptionsQueryKey,
   modelSetupOwner,
+  profileCatalogPlaceholder,
   requestModelOptions
 } from '@/lib/model-options'
 import { currentPickerSelection } from '@/lib/model-status-label'
@@ -129,8 +130,12 @@ export function ModelPickerDialog({
   const [slugEntry, setSlugEntry] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
 
+  const client = useQueryClient()
+
   const modelOptions = useQuery({
     queryKey: modelOptionsQueryKey(profile, sessionId, ownerConnectionId),
+    placeholderData: () =>
+      profileCatalogPlaceholder(client, modelOptionsQueryKey(profile, sessionId, ownerConnectionId)),
     queryFn: catalog => requestModelOptions({ catalog, gateway: gw, profile, request, sessionId }),
     enabled: open
   })

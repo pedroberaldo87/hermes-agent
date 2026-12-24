@@ -1,6 +1,6 @@
 import { DEFAULT_REASONING_EFFORT, type ModelOptionsResult } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { atom } from 'nanostores'
 import { useCallback, useEffect, useRef } from 'react'
 
@@ -14,7 +14,7 @@ import {
 } from '@/app/session/hooks/model-pick-ledger'
 import type { HermesGateway } from '@/hermes'
 import { useI18n } from '@/i18n'
-import { modelOptionsQueryKey, requestModelOptions } from '@/lib/model-options'
+import { modelOptionsQueryKey, profileCatalogPlaceholder, requestModelOptions } from '@/lib/model-options'
 import { currentPickerSelection } from '@/lib/model-status-label'
 import { $daybreakByProfile, daybreakKey, setDaybreak, syncDaybreak } from '@/store/daybreak'
 import {
@@ -90,6 +90,8 @@ export function useModelMenuController({
   const defaultEffort = useStore($defaultReasoningEffort) || DEFAULT_REASONING_EFFORT
   const touchesPrimary = view.kind === 'primary'
 
+  const client = useQueryClient()
+
   // Subscribe to the SAME query the menu runs (identical key ⇒ React Query
   // dedupes, no second fetch). It must be a live subscription, not a cache
   // peek: with no model in the session store yet, currentPickerSelection falls
@@ -97,6 +99,8 @@ export function useModelMenuController({
   // never repaint that fallback once the catalog resolved.
   const modelOptions = useQuery({
     queryKey: modelOptionsQueryKey(profile, activeSessionId, ownerConnectionId),
+    placeholderData: () =>
+      profileCatalogPlaceholder(client, modelOptionsQueryKey(profile, activeSessionId, ownerConnectionId)),
     queryFn: (catalog): Promise<ModelOptionsResult> =>
       requestModelOptions({ catalog, gateway, profile, request: requestGateway, sessionId: activeSessionId })
   })

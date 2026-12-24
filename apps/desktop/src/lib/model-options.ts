@@ -1,5 +1,5 @@
 import type { ModelCapabilities, ModelOptionProvider, ModelOptionsResult } from '@hermes/shared'
-import type { QueryFunctionContext } from '@tanstack/react-query'
+import type { QueryClient, QueryFunctionContext } from '@tanstack/react-query'
 
 import { getGlobalModelOptions, type HermesGateway } from '@/hermes'
 import { contextPickBase } from '@/lib/context-variant'
@@ -252,6 +252,26 @@ export function modelOptionsQueryKey(
   const ownerKey = (ownerConnectionId ?? '').trim()
 
   return ['model-options', profileKey, sessionId || 'global', ...(ownerKey ? ['owner', ownerKey] : [])] as const
+}
+
+/** What a cold catalog query shows while its own read is in flight: the newest rows already loaded
+ *  for the same profile and connection. Never another session's selection or quotas. */
+export function profileCatalogPlaceholder(
+  client: QueryClient,
+  queryKey: ReturnType<typeof modelOptionsQueryKey>
+): ModelOptionsResult | undefined {
+  const [root, profileKey, , ...owner] = queryKey
+
+  const newest = client
+    .getQueryCache()
+    .findAll({ queryKey: [root, profileKey] })
+    .filter(query => JSON.stringify(query.queryKey.slice(3)) === JSON.stringify(owner))
+    .filter(query => hasPickerRows(query.state.data as ModelOptionsResult | undefined))
+    .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)[0]
+
+  const providers = (newest?.state.data as ModelOptionsResult | undefined)?.providers
+
+  return providers ? { providers: withoutRouteUsage(providers) } : undefined
 }
 
 function hasPickerRows(options: ModelOptionsResult | null | undefined): boolean {

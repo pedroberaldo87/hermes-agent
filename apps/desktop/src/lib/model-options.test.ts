@@ -10,6 +10,7 @@ import {
   moaPickRemoved,
   modelOptionsQueryKey,
   persistentReasoningOffered,
+  profileCatalogPlaceholder,
   requestModelOptions
 } from './model-options'
 
@@ -349,5 +350,18 @@ describe('persistentReasoningOffered (GPT-6.3 Astra Persistent)', () => {
         'gpt-6.3-astra-900k'
       )
     ).toBe(false)
+  })
+})
+
+describe('profileCatalogPlaceholder', () => {
+  afterEach(() => queryClient.clear())
+
+  it('offers the same profile and connection rows to a new session, without its selection', () => {
+    const providers = [{ models: ['hermes-4'], name: 'Nous', slug: 'nous' }]
+    queryClient.setQueryData(modelOptionsQueryKey('work', 'old'), { model: 'hermes-4', provider: 'nous', providers })
+
+    expect(profileCatalogPlaceholder(queryClient, modelOptionsQueryKey('work', 'new'))).toEqual({ providers })
+    expect(profileCatalogPlaceholder(queryClient, modelOptionsQueryKey('other', 'new'))).toBeUndefined()
+    expect(profileCatalogPlaceholder(queryClient, modelOptionsQueryKey('work', 'new', 'remote-1'))).toBeUndefined()
   })
 })

@@ -9,7 +9,7 @@ import {
   usageChip
 } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createContext,
   Fragment,
@@ -55,6 +55,7 @@ import {
   modelOptionsQueryKey,
   modelSetupOwner,
   persistentReasoningOffered,
+  profileCatalogPlaceholder,
   requestModelOptions
 } from '@/lib/model-options'
 import { displayModelName, modelDisplayParts } from '@/lib/model-status-label'
@@ -371,8 +372,12 @@ export function ModelCatalogMenu({
   const visibleModels = useStore($visibleModels)
   const customModels = useStore($customModels)
 
+  const client = useQueryClient()
+
   const modelOptions = useQuery({
     queryKey: modelOptionsQueryKey(profile, sessionId, ownerConnectionId),
+    placeholderData: () =>
+      profileCatalogPlaceholder(client, modelOptionsQueryKey(profile, sessionId, ownerConnectionId)),
     // Gateway-first even with no session: a connected (possibly remote)
     // gateway owns the model catalog, including virtual providers the local
     // REST fallback can't know about (#53817).
