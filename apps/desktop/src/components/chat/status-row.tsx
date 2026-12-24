@@ -53,6 +53,8 @@ export function StatusRow({
         'group/status-row status-row flex min-h-6 items-center gap-2 rounded-md px-1.5 py-1',
         // row-hover bundles cursor:pointer — only when the row actually activates.
         onActivate ? 'row-hover' : 'hover:bg-(--ui-row-hover-background)',
+        // The open row owns the detail panel rendered elsewhere, so it must stand out.
+        expanded && 'bg-(--ui-row-active-background)',
         className
       )}
       data-slot="status-row"

@@ -132,3 +132,21 @@ it('reveals a truncated subagent goal on hover without disturbing the row', () =
     vi.useRealTimers()
   }
 })
+
+it('visibly marks the subagent row whose detail panel is open', () => {
+  upsertSubagent('owner', { subagent_id: 'a', goal: 'First goal', status: 'running' })
+  upsertSubagent('owner', { subagent_id: 'b', goal: 'Second goal', status: 'running' })
+
+  render(
+    <MemoryRouter>
+      <SubagentSection defaultCollapsed={false} sessionId="owner" />
+    </MemoryRouter>
+  )
+
+  // The open child's goal is repeated in the detail panel; the list row comes first.
+  const row = (goal: string) => screen.getAllByText(goal)[0]!.closest('[data-slot="status-row"]')!
+  fireEvent.click(row('Second goal'))
+
+  expect(row('Second goal').className).toContain('bg-(--ui-row-active-background)')
+  expect(row('First goal').className).not.toContain('bg-(--ui-row-active-background)')
+})
