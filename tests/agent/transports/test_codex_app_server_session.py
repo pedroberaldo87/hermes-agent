@@ -299,6 +299,17 @@ class TestRunTurn:
 
 
 
+    def test_context_window_failure_retires_the_thread(self):
+        client = FakeClient()
+        client.queue_notification(
+            "turn/completed", threadId="t",
+            turn={"id": "turn-fake-001", "status": "failed",
+                  "error": {"codexErrorInfo": "contextWindowExceeded", "message": "input exceeds the context window"}},
+        )
+        r = make_session(client).run_turn("hi", turn_timeout=2.0)
+        assert r.should_retire is True
+        assert r.context_overflow is True
+
     def test_result_records_the_exact_submitted_input(self):
         client = FakeClient()
         client.queue_notification(

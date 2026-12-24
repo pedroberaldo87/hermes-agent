@@ -116,3 +116,21 @@ def test_the_binding_is_stored_and_read_through_the_writer_handle(tmp_path):
             assert _stored_codex_thread_id(agent) is None
     finally:
         db.close()
+
+
+def test_a_context_overflow_drops_the_stored_thread_binding(monkeypatch, tmp_path):
+    monkeypatch.setattr(session_mod, "CodexAppServerClient", _WireClient)
+    monkeypatch.setattr(CodexAppServerSession, "run_turn", _run_turn)
+    _WireClient.instances, _WireClient.dead, _WireClient.counter = [], set(), 0
+    db = open_persistence(profile_scope(home=Path(tmp_path)))
+    try:
+        assert _agent(db).run_conversation("Start task")["completed"]
+        assert db.sessions.get_model_config_value(SID, "codex_thread_id") == "thread-1"
+
+        monkeypatch.setattr(CodexAppServerSession, "run_turn", lambda self, user_input, **kwargs: TurnResult(
+            thread_id=self._thread_id, turn_id="turn-2", error="context window exceeded",
+            should_retire=True, context_overflow=True))
+        assert not _agent(db).run_conversation("Continue", conversation_history=[])["completed"]
+        assert db.sessions.get_model_config_value(SID, "codex_thread_id") is None
+    finally:
+        db.close()

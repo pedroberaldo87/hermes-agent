@@ -853,6 +853,9 @@ def run_codex_app_server_turn(agent, *, user_message: str, original_user_message
     if getattr(turn, "should_retire", False):
         logger.warning("codex app-server session retired (turn error: %s)", turn.error)
         _close_codex_session(agent)
+    # An overflowed thread stays overflowed: unbind it so no later agent resumes it.
+    if getattr(turn, "context_overflow", False):
+        _store_codex_thread_id(agent, None)
     reply = _transform_codex_reply(agent, turn, turn_id)
     # The binding is published only once the transcript it belongs to is durable, and never for a
     # retired thread (the next agent would only resume into the same wedge).

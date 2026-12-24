@@ -58,6 +58,8 @@ class TurnResult:
     compacted: bool = False
     # Codex likely wedged (turn timeout, dead subprocess, token refresh failure): caller respawns next turn.
     should_retire: bool = False
+    # The native thread no longer fits the model window: the stored binding must be dropped.
+    context_overflow: bool = False
 
 
 # Some codex versions stream ``<turn_aborted>`` as raw agentMessage text when an
@@ -559,6 +561,8 @@ class CodexAppServerSession:
             if turn_status and turn_status not in {"completed", "interrupted"} and turn_obj.get("error"):
                 err_msg = _format_responses_error(turn_obj["error"], str(turn_status))
                 self._set_classified_error(result, f"turn ended status={turn_status}", err_msg, err_msg)
+                if turn_obj["error"].get("codexErrorInfo") == "contextWindowExceeded":
+                    result.context_overflow = result.should_retire = True
             return True
 
         self._drive_turn(
