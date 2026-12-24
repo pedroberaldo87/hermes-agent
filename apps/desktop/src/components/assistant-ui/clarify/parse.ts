@@ -45,6 +45,7 @@ export function readClarifyArgs(args: unknown): ClarifyArgs {
 export interface ClarifyResponse {
   question?: string
   answer?: string | string[]
+  choices?: string[]
   unanswered: boolean
 }
 
@@ -61,9 +62,11 @@ export function readClarifyResult(result: unknown): { outcome?: string; response
   const responses = row.responses.map((entry): ClarifyResponse => {
     const item = parseMaybeObject(entry)
     const answer = item.user_response
+    const offered = normalizeChoices(item.choices_offered)
 
     return {
       answer: Array.isArray(answer) ? answer.map(String) : typeof answer === 'string' ? answer : undefined,
+      choices: offered.length > 0 ? offered : undefined,
       question: stringField(item, 'question'),
       unanswered: item.status === 'unanswered'
     }

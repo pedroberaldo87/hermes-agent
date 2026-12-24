@@ -23,5 +23,25 @@ describe('settled clarify card', () => {
 
     expect(screen.getByText('Ship today')).toBeTruthy()
     expect(screen.getByText('Wait a week')).toBeTruthy()
+    // That attribute marks the live card, which takes keys away from the composer.
+    expect(document.querySelector('[data-clarify-choices]')).toBeNull()
+  })
+
+  it('lists the choices the result row says were offered', () => {
+    const props = {
+      args: { questions: [{ choices: ['Ship today'], question: 'When?\n' }] },
+      result: {
+        outcome: 'timed_out',
+        responses: [{ choices_offered: ['Ship today', 'Wait a week'], question: 'When?', status: 'unanswered' }]
+      }
+    } as unknown as ToolCallMessagePartProps
+
+    render(
+      <I18nProvider>
+        <ClarifyToolSettled {...props} />
+      </I18nProvider>
+    )
+
+    expect(screen.getByText('Wait a week')).toBeTruthy()
   })
 })

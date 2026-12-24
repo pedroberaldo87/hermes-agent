@@ -31,7 +31,10 @@ export function ClarifyToolSettled(props: ToolCallMessagePartProps) {
         const answer = Array.isArray(row.answer) ? row.answer.join(', ') : (row.answer ?? '')
         const blank = !answer.trim()
         // Unanswered: the offered options exist nowhere else in the transcript.
-        const choices = blank ? questions?.find(entry => entry.question === row.question)?.choices : null
+        // The backend row carries them; a card settled by the renderer only has the args.
+        const choices = blank
+          ? (row.choices ?? questions?.find(entry => entry.question.trim() === row.question?.trim())?.choices)
+          : null
 
         return (
           <div className="grid gap-1" key={`${index}-${row.question ?? ''}`}>
@@ -43,7 +46,8 @@ export function ClarifyToolSettled(props: ToolCallMessagePartProps) {
               </ClarifyLine>
             ) : null}
             {choices ? (
-              <ul className="grid gap-0.5 pl-5 text-(--ui-text-tertiary)" data-clarify-choices="">
+              // Not `data-clarify-choices`: that marks the live card, which owns composer keys.
+              <ul className="grid gap-0.5 pl-5 text-(--ui-text-tertiary)" data-clarify-offered="">
                 {choices.map((choice, choiceIndex) => (
                   <li className="whitespace-pre-wrap leading-(--conversation-line-height)" key={choiceIndex}>
                     {choice}
