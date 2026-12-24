@@ -237,9 +237,10 @@ function copyDomImage(imageUrl: string) {
 
 function domImageSection(
   target: ContextMenuDomTarget,
-  copy: Translations['contextMenu'],
+  t: Translations,
   openInApp: boolean
 ): ReactNode[] {
+  const copy = t.contextMenu
   const imageIsWeb = isWebUrl(target.imageUrl)
 
   return [
@@ -408,7 +409,7 @@ function domSections(
   }
 
   if (target.onImage) {
-    sections.push(domImageSection(target, copy, openInApp))
+    sections.push(domImageSection(target, t, openInApp))
   }
 
   if (target.editable) {

@@ -589,6 +589,20 @@ describe('AppContextMenu', () => {
     expect(screen.getByText('Save image as…')).toBeTruthy()
   })
 
+  it('reports a failed save of an app image as a toast', async () => {
+    const saveImageFromUrl = vi.fn().mockRejectedValue(new Error('download failed'))
+    installBridge({ saveImageFromUrl })
+    mountMenu()
+    const host = attach('<img src="https://example.com/pic.png" alt="pic">')
+    $notifications.set([])
+
+    fireEvent.contextMenu(host.querySelector('img')!)
+    fireEvent.click(await screen.findByText('Save image as…'))
+
+    expect(saveImageFromUrl).toHaveBeenCalledWith('https://example.com/pic.png')
+    await waitFor(() => expect($notifications.get().map(item => item.kind)).toContain('error'))
+  })
+
   it('copies images via native bridge in Electron and via browser clipboard in Webapp', async () => {
     const contextMenuCopyImage = vi.fn().mockResolvedValue(undefined)
     installBridge({ contextMenuCopyImage: contextMenuCopyImage as unknown as Window['hermesDesktop']['contextMenuCopyImage'] })
