@@ -263,8 +263,25 @@ class Python(_BionicDebArm, BinaryPackage, DebPackage):
     # folder in LD_LIBRARY_PATH, where every child process inherits it (#158261).
     _BIONIC_RUNPATH = f"$ORIGIN/../lib:/{DebPackage.prefix_rel}/lib"
 
+    def fetch_urls(self, version: str, target: str) -> list[str]:
+        runtime = [_VC_RUNTIME[target]] if target in _VC_RUNTIME else []
+        return [self.fetch_url(version, target), *runtime]
+
+    def unpack(self, archive: Path, staged: Path, target: str) -> None:
+        if archive.name.endswith(".vsix"):
+            # Beside the tree, not merged into it: python-build-standalone ships its own
+            # vcruntime140.dll, which merge_tree refuses to overwrite. stage() copies these over.
+            _unpack_vc_runtime(self.name, archive, staged.parent / "vc-runtime", target)
+            return
+        super().unpack(archive, staged, target)
+
     def stage(self, store: Store, staged: Path, version: str, target: str) -> None:
         super().stage(store, staged, version, target)
+        # Wheels load msvcp140.dll by plain name; without one beside python.exe the machine's
+        # System32 copy serves the process, and an old one crashes it (0xC0000005).
+        if target in _VC_RUNTIME:
+            for dll in (staged.parent / "vc-runtime").glob("*.dll"):
+                shutil.copy2(dll, staged / dll.name)
         binary = self.binary(staged, target)
         # Host and target both: signing needs codesign, and a bionic tree staged on a Mac is not ours to sign.
         if binary is not None and sys.platform == "darwin" and target.startswith("darwin"):

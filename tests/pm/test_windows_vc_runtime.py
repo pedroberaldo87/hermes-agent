@@ -9,7 +9,9 @@ discrete GPU from system RAM (#148249).
 from __future__ import annotations
 
 import errno
+import io
 import os
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -32,6 +34,15 @@ def _zip(path: Path, members: dict[str, bytes]) -> Path:
     with zipfile.ZipFile(path, "w") as archive:
         for name, content in members.items():
             archive.writestr(name, content)
+    return path
+
+
+def _tar(path: Path, members: dict[str, bytes]) -> Path:
+    with tarfile.open(path, "w:gz") as archive:
+        for name, content in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
     return path
 
 
@@ -68,7 +79,8 @@ def _stage(tmp_path: Path, name: str, target: str, members) -> Path:
     for index, artifact in enumerate(artifacts):
         local = tmp_path / str(index) / artifact["url"].rsplit("/", 1)[-1]
         local.parent.mkdir()
-        archives.append(_redist(local, arch) if local.name.endswith(".vsix") else _zip(local, members(local.name)))
+        pack = _tar if local.name.endswith(".tar.gz") else _zip
+        archives.append(_redist(local, arch) if local.name.endswith(".vsix") else pack(local, members(local.name)))
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     staged = _prepare_artifacts(package, _LocalArchives(archives), scratch, artifacts, lock.version(name), target)
@@ -154,3 +166,16 @@ def test_arm64_vc_runtime_unpack_waits_out_a_scanner_hold_on_the_dropped_x64_hel
 
     assert len(refusals) == 2
     assert sorted(p.name for p in staged.iterdir()) == ["msvcp140.dll", "vcruntime140.dll"]
+
+
+@pytest.mark.parametrize("target", ["win32-x64", "win32-arm64"])
+def test_windows_python_stages_the_pinned_vc_runtime_beside_the_interpreter(tmp_path, monkeypatch, target):
+    """Compiled wheels import MSVCP140.dll by plain name; python-build-standalone ships none."""
+    arch = target.split("-")[1]
+    monkeypatch.setattr("hermes_cli.macos_signing.sign_managed_python", lambda path: False)
+
+    python = _stage(tmp_path, "python", target, lambda filename: {
+        "python/python.exe": _pe(arch), "python/vcruntime140.dll": b"shipped"})
+
+    assert (python.parent / "msvcp140.dll").is_file()
+    assert (python.parent / "vcruntime140.dll").read_bytes() == _pe(arch)

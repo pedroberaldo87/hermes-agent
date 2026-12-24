@@ -115,7 +115,9 @@ def fake_store(tmp_path: Path) -> tuple[Path, Path]:
     )["packages"]
     target = current_target()
     python_pkg = lock["python"]
-    sha = python_pkg["artifacts"][target]["sha256"]
+    # A target pins one artifact or a list of them (Windows adds the VC runtime).
+    rows = python_pkg["artifacts"][target]
+    shas = [row["sha256"] for row in (rows if isinstance(rows, list) else [rows])]
 
     store = tmp_path / "store"
     entry = store / f"python-{python_pkg['version']}-{target}"
@@ -146,7 +148,7 @@ def fake_store(tmp_path: Path) -> tuple[Path, Path]:
                         "version": python_pkg["version"],
                         "env": {CANARY: "env-ok"},
                         "target": target,
-                        "artifacts": [sha],
+                        "artifacts": shas,
                     }
                 },
             }
