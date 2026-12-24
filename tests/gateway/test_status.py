@@ -299,6 +299,21 @@ class TestGatewayRuntimeStatus:
         assert platforms["telegram"] == {"state": "connected"}
         assert platforms["reviewer:slack"]["state"] == "connected"
 
+    def test_boot_write_drops_platforms_this_boot_does_not_run(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+        (tmp_path / "gateway_state.json").write_text(
+            json.dumps({"platforms": {
+                "telegram": {"state": "connected"},
+                "discord": {"state": "connected", "updated_at": "2026-01-01T00:00:00+00:00"},
+            }}),
+            encoding="utf-8",
+        )
+
+        status.write_runtime_status(
+            clear_profile_platforms=True, enabled_platforms=["telegram"], reload_existing=True)
+
+        assert set(status.read_runtime_status()["platforms"]) == {"telegram"}
+
     def test_platform_writes_are_stamped_with_writer_identity(
         self, tmp_path, monkeypatch
     ):

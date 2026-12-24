@@ -384,6 +384,31 @@ async def test_runner_degrades_gracefully_when_all_adapters_missing(monkeypatch,
     ), "Expected degraded-mode warning when all adapters are missing"
 
 
+@pytest.mark.asyncio
+async def test_runner_boot_drops_the_stale_record_of_a_disabled_platform(monkeypatch, tmp_path):
+    """A platform disabled since the last run must not stay ``connected`` in gateway_state.json."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    (tmp_path / "gateway_state.json").write_text(
+        '{"platforms": {"discord": {"state": "connected"}}}', encoding="utf-8"
+    )
+    config = GatewayConfig(
+        platforms={
+            Platform.TELEGRAM: PlatformConfig(enabled=True, token="***"),
+            Platform.DISCORD: PlatformConfig(enabled=False, token="***"),
+        },
+        sessions_dir=tmp_path / "sessions",
+    )
+    runner = GatewayRunner(config)
+    monkeypatch.setattr(runner, "_create_adapter", lambda platform, cfg: None)
+    monkeypatch.setattr("gateway.platform_registry.platform_registry.is_registered", lambda name: False)
+
+    assert await runner.start() is True
+
+    platforms = read_runtime_status()["platforms"]
+    assert "discord" not in platforms
+    assert "telegram" in platforms
+
+
 class _NonRetryableFailureAdapter(BasePlatformAdapter):
     """Simulates a fatal config error like token collision."""
     def __init__(self):

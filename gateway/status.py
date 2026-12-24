@@ -1073,6 +1073,7 @@ def _prepare_runtime_status_update(
     platform_metrics: Any = _UNSET,
     ingress_url: Any = _UNSET, listener_base: Any = _UNSET, clear_profile_platforms: bool = False,
     drop_profile_platforms: Optional[str] = None, keep_platforms: Iterable[str] = (),
+    enabled_platforms: Optional[Iterable[str]] = None,
     load_existing: bool = True, reload_existing: bool = False,
 ) -> tuple[Path, dict[str, Any], dict[str, Any]]:
     """Merge one update into the process-wide canonical status snapshot."""
@@ -1097,6 +1098,13 @@ def _prepare_runtime_status_update(
                 k: v for k, v in payload["platforms"].items()
                 if not isinstance(k, str) or ":" not in k
                 or (drop_prefix is not None and not k.startswith(drop_prefix)) or k in keep_platforms
+            }
+        if enabled_platforms is not None:
+            # A platform this boot does not run keeps no claim from an earlier process.
+            enabled = set(enabled_platforms)
+            payload["platforms"] = {
+                k: v for k, v in payload["platforms"].items()
+                if not isinstance(k, str) or ":" in k or k in enabled
             }
         payload.update({key: current_record[key] for key in ("kind", "pid", "argv", "start_time")})
         payload["updated_at"] = _utc_now_iso()
