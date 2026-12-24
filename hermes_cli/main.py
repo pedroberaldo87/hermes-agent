@@ -823,11 +823,9 @@ def _sync_bundled_skills_for_startup() -> bool:
     if _is_termux_startup_environment() and not _termux_bundled_skills_sync_needed():
         return False
 
-    from tools.skills_sync import sync_skills
+    from tools.skills_sync import sync_skills_at_startup
 
-    sync_skills(quiet=True)
-    _mark_termux_bundled_skills_synced()
-    return True
+    return sync_skills_at_startup(on_synced=_mark_termux_bundled_skills_synced)
 
 
 def _termux_should_prefetch_update_check() -> bool:

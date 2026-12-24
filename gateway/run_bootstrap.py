@@ -189,8 +189,9 @@ def _start_gateway_configure_logging(verbosity: Optional[int]) -> None:
     """Sync bundled skills, set up file logging + startup security audit, and the -v/-q stderr handler."""
     from gateway.run import (_best_effort, _gateway_stderr_formatter, _hermes_home, logging)
     def _sync_skills() -> None:
-        from tools.skills_sync import sync_skills
-        sync_skills(quiet=True)
+        from tools.skills_sync import startup_sync_belongs_to_update, sync_skills
+        if not startup_sync_belongs_to_update():
+            sync_skills(quiet=True)
 
     _best_effort(_sync_skills)
 

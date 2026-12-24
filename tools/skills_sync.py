@@ -17,7 +17,7 @@ import sys
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 # Force UTF-8 stdout/stderr: GBK-style Windows locales can't encode the glyphs
 # printed here (✓ ↑ →), and install.ps1 parses this script's stdout as UTF-8.
@@ -28,6 +28,7 @@ for _stream in (sys.stdout, sys.stderr):
             _reconfigure(encoding="utf-8", errors="replace")
 from hermes_constants import get_bundled_skills_dir, get_hermes_home, get_optional_skills_dir
 from agent.skill_utils import ESSENTIAL_SKILLS, is_excluded_skill_path
+from hermes_cli import update_lock
 from tools.skill_usage import read_skill_name
 from tools.skills_sync_optional import (
     _backfill_optional_provenance, _ignore_runtime_cache, _is_runtime_cache, _read_hub_install_paths,
@@ -73,6 +74,26 @@ def _manifest_file() -> Path:
 # Written by `hermes profile create --no-skills` / installer `--no-skills`: sync seeds only
 # essential skills. Mirrors hermes_cli.profiles.NO_BUNDLED_SKILLS_MARKER (no CLI import here).
 NO_BUNDLED_SKILLS_MARKER = ".no-bundled-skills"
+
+
+def startup_sync_belongs_to_update() -> bool:
+    """True when a startup sync must leave the work to the running ``hermes update``, which syncs
+    every profile and reports what changed; racing it would empty that report and write the same
+    tree twice. A home never seeded still syncs, so it does not start without skills."""
+    if not _manifest_file().exists():
+        return False
+    # The update marker, not update_in_progress(): the checkout lock alone is also held by builds,
+    # and other data roots see it although this update never syncs their homes.
+    return update_lock.read_live_update() is not None
+
+
+def sync_skills_at_startup(on_synced: Callable[[], None]) -> bool:
+    """CLI startup's sync. False when a running update owns it; else sync, call ``on_synced``, True."""
+    if startup_sync_belongs_to_update():
+        return False
+    sync_skills(quiet=True)
+    on_synced()
+    return True
 
 
 def _get_bundled_dir() -> Path:  # HERMES_BUNDLED_SKILLS env first, then repo-relative

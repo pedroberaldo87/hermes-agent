@@ -1035,3 +1035,30 @@ class TestCallTimeDirResolution:
                 ss._rmtree_writable(foreign)
         finally:
             reset_hermes_home_override(token)
+
+
+@pytest.mark.parametrize("seeded,updating,syncs", [
+    (True, True, False), (True, False, True), (False, True, True),
+])
+def test_startup_sync_leaves_a_seeded_home_to_a_running_update(tmp_path, monkeypatch, seeded, updating, syncs):
+    import hermes_cli.main as main_mod
+    from tools import skills_sync
+
+    manifest = tmp_path / ".bundled_manifest"
+    if seeded:
+        manifest.write_text("", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(skills_sync, "_manifest_file", lambda: manifest)
+    monkeypatch.setattr(skills_sync, "sync_skills", lambda quiet=False: calls.append(quiet))
+    monkeypatch.setattr("hermes_cli.update_lock.read_live_update", lambda *a, **kw: object() if updating else None)
+    # A build holds the checkout lock with no update marker: that alone must not skip the sync.
+    monkeypatch.setattr("hermes_cli.update_lock.checkout_lock_held", lambda *a, **kw: True)
+    monkeypatch.setattr(main_mod, "_is_termux_startup_environment", lambda: False)
+    monkeypatch.setattr(main_mod, "_mark_termux_bundled_skills_synced", lambda: None)
+
+    assert main_mod._sync_bundled_skills_for_startup() is syncs
+    assert bool(calls) is syncs
+
+    calls.clear()
+    main_mod._sync_bundled_skills_quietly()  # the dashboard / serve startup path
+    assert bool(calls) is syncs
