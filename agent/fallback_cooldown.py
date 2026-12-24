@@ -62,6 +62,31 @@ def switch_deferred_by_reset(agent, reason: FailoverReason | None, reset_at) -> 
     return True
 
 
+def _candidate_pool_exhausted(agent, fb_provider: str, fb_model: str) -> bool:
+    """True when every credential the candidate would use sits in an exhaustion cooldown longer
+    than the retry loop's longest wait (the 600s Retry-After cap): switching to it only fails the
+    turn the same way the primary just did (#89401). A short throttle still gets its chance."""
+    pool = getattr(agent, "_credential_pool", None)
+    if pool is None or (getattr(pool, "provider", "") or "").strip().lower() != fb_provider:
+        try:
+            from agent.credential_pool import load_pool
+            pool = load_pool(fb_provider)
+        except Exception:
+            return False
+    if pool is None or not pool.has_credentials() or pool.has_available(model=fb_model):
+        return False
+    until = pool.next_available_at(model=fb_model)
+    if until is not None and until - time.time() <= 600:
+        return False
+    # A long cooldown can be stale: a Codex quota may reopen before its recorded reset, and only
+    # this call runs the (throttled) probe that notices.
+    try:
+        return pool.lift_reopened_cooldowns(model=fb_model) is not True
+    except Exception:  # the probe is optional: a failed store write must not abort the fallback walk
+        logger.debug("Early quota-reopen check failed; keeping the cooldown", exc_info=True)
+        return True
+
+
 def _on_primary_route(agent) -> bool:
     """True when the agent's live route IS the ``_primary_runtime`` snapshot: provider, model and
     endpoint, the triple that keys a fallback entry (``_fallback_entry_key``). A provider name

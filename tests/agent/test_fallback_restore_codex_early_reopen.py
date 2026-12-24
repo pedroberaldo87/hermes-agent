@@ -7,8 +7,13 @@ only on ``select()``; the fallback restore gates on the two cooldowns and never 
 
 import json
 import time
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from agent.credential_pool import CredentialPool
+from agent.fallback_cooldown import _candidate_pool_exhausted
 from run_agent import AIAgent
 
 CODEX_URL = "https://chatgpt.com/backend-api/codex"
@@ -127,3 +132,22 @@ def test_a_wrong_restored_verdict_does_not_flip_back_every_turn(tmp_path, monkey
 
     assert _restore(agent, quota_restored=True) is False
     assert agent._fallback_activated is True
+
+
+@pytest.mark.parametrize("quota_restored, skipped", [(True, False), (False, True)])
+def test_a_codex_fallback_candidate_is_skipped_only_while_its_quota_is_spent(
+    tmp_path, monkeypatch, quota_restored, skipped
+):
+    """The fallback gate runs the same probe before passing over a candidate benched for days."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    _write_exhausted_codex_pool(tmp_path, reset_in_seconds=3 * 86400)
+    with patch("hermes_cli.auth._probe_codex_quota_restored", return_value=quota_restored):
+        assert _candidate_pool_exhausted(SimpleNamespace(), "openai-codex", "gpt-5.5") is skipped
+
+
+def test_a_failed_reopen_check_keeps_the_candidate_skipped(tmp_path, monkeypatch):
+    """The check can write the auth store; its failure must not abort the fallback walk."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    _write_exhausted_codex_pool(tmp_path, reset_in_seconds=3 * 86400)
+    with patch.object(CredentialPool, "lift_reopened_cooldowns", side_effect=TimeoutError("auth store busy")):
+        assert _candidate_pool_exhausted(SimpleNamespace(), "openai-codex", "gpt-5.5") is True
