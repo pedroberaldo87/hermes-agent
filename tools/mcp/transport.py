@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from typing import List, Tuple
+from hermes_cli._subprocess_compat import windows_hide_flags
 from hermes_cli.stderr_timestamp import stamp_line, timestamp
 from tools.mcp.models import _env_ref_name, _prepend_path
 import json
@@ -1280,7 +1281,8 @@ def _packaged_npx_entry(command: str, args: list) -> Optional[tuple]:
                    "--no-audit", "--no-fund", "--loglevel=error", spec]
         try:
             result = subprocess.run(install, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                    stdin=subprocess.DEVNULL, timeout=600, check=False)
+                                    stdin=subprocess.DEVNULL, timeout=600, check=False,
+                                    creationflags=windows_hide_flags())  # a windowless gateway gets a console otherwise
         except (subprocess.SubprocessError, OSError) as exc:
             result = subprocess.CompletedProcess(install, 1, "", str(exc))
         if result.returncode != 0 or not manifest.is_file():
