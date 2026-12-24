@@ -6,7 +6,7 @@ from typing import Any, Optional
 from session_rules.turns import _DB_PERSISTED_MARKER as _DB_PERSISTED_MARKER_KEY
 from persistence.sqlite.conversation._store.sql_common import _id_chunks, _placeholders
 from persistence.sqlite._holder import StoreHolder
-from persistence.sqlite.conversation._store.coverage import _matching_active_ids
+from persistence.sqlite.conversation._store.coverage import _matching_active_ids, _same_payload
 from persistence.sqlite.conversation._store.messages import _check_transcript_write_guards, _decode_content, _display_dedupe_key, _display_identity, _ensure_display_order, _execute_transcript_write, _message_column_names, _message_row_params, _row_identity
 from persistence.sqlite.conversation._store.messages_sql import _INSERT_MESSAGE_SQL, _parse_tool_calls
 from persistence.sqlite.conversation._store.rules import DB_ROW_SNAPSHOT
@@ -115,13 +115,7 @@ def held_row_mismatches(holder: StoreHolder, conn, session_id: str, held: list[d
             if transcript_row_snapshot(row) != snapshot:
                 mismatches.append(int(row["id"]))
             continue
-        held_identity = _row_identity(
-            message.get("role", "unknown"), message.get("content"), message.get("tool_call_id"),
-            _parse_tool_calls(message.get("tool_calls")))
-        stored_identity = _row_identity(
-            row["role"], _decode_content(row["content"]), row["tool_call_id"],
-            _parse_tool_calls(row["tool_calls"]))
-        if held_identity != stored_identity:
+        if not _same_payload(row, message):
             mismatches.append(int(row["id"]))
     return mismatches
 

@@ -97,6 +97,21 @@ class TestCarriedTailAboveWatermark:
             assert (row["active"], row["compacted"]) == (0, 1)
 
 
+def test_held_image_turn_above_watermark_is_carried_once(db: StoreHolder) -> None:
+    """The flush stores an image turn as its text projection while the compressor still holds the parts."""
+    watermark = get_active_message_watermark(db, SID)
+    stored = "what is this?\n[screenshot]"
+    append_message(db, SID, role="user", content=stored, message_uid="image-turn")
+    held = {"role": "user", "message_uid": "image-turn", "content": [
+        {"type": "text", "text": "what is this?"},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]}
+
+    count = archive_and_compact(db, SID, [_summary(), held], watermark=watermark, tail_count=1)
+
+    assert count == 2
+    assert sum(r["message_uid"] == "image-turn" and r["active"] for r in _rows(db)) == 1
+
+
 def test_a_colliding_stored_row_is_never_dropped(db: StoreHolder) -> None:
     """A carried copy or a restored dict may only stand for the stored row it really is: a different message
     that shares its text and timestamp, its uid with newer content, or bare text keeps a live row or stays

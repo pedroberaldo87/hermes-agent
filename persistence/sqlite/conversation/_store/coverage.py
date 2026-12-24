@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Collection
 from typing import Any, Optional
-from session_rules.turns import _DB_PERSISTED_MARKER, MESSAGE_UID, message_uid_or_none
+from session_rules.turns import _DB_PERSISTED_MARKER, MESSAGE_UID, _durable_content, message_uid_or_none
 from persistence.sqlite.conversation._store.sql_common import _id_chunks, _placeholders
 from persistence.sqlite._holder import StoreHolder
 from persistence.sqlite.conversation._store.messages import (
@@ -153,18 +153,17 @@ def _claim_stored_copy(
     holder: StoreHolder, row, compacted_messages, by_row, by_uid, claimed, active_named: Collection[int] = frozenset(),
 ) -> Optional[int]:
     """First pass: the unclaimed dict naming *row* (``_row_id``, else uid) that replays exactly as it does."""
-    identity = _row_identity(
-        row["role"], _decode_content(row["content"]), row["tool_call_id"], _parse_tool_calls(row["tool_calls"]))
     named = by_row.get(int(row["id"]))
-    candidates = [named[0]] if named and named[1] == identity and named[2] and named[2] == row[MESSAGE_UID] else []
+    candidates = [named[0]] if named and named[2] and named[2] == row[MESSAGE_UID] else []
     row_uid = row[MESSAGE_UID] or None
     if row_uid:
         candidates += [
-            index for index, held, held_row_id in by_uid.get(row_uid, ())
-            if held == identity and (held_row_id is None or held_row_id not in active_named)
+            index for index, _identity, held_row_id in by_uid.get(row_uid, ())
+            if held_row_id is None or held_row_id not in active_named
         ]
     return next((index for index in candidates
-                 if index not in claimed and _same_version(holder, row, compacted_messages[index])), None)
+                 if index not in claimed and _same_payload(row, compacted_messages[index])
+                 and _same_version(holder, row, compacted_messages[index])), None)
 
 
 def _rewritten_carry(
@@ -368,9 +367,13 @@ def _legacy_coverage_id(conn, session_id: str, held: dict[str, Any]) -> Optional
 
 
 def _same_payload(row, message):
-    return (_row_identity(row["role"], _decode_content(row["content"]), row["tool_call_id"],
-                          _parse_tool_calls(row["tool_calls"]))
-            == _row_identity(message.get("role", "unknown"), message.get("content"), message.get("tool_call_id"),
+    """Whether stored *row* holds *message*. A live part list (image turn) is flushed as its text
+    projection, so a row stored as text is compared with that projection of the list."""
+    stored, content = _decode_content(row["content"]), message.get("content")
+    if isinstance(stored, str) and isinstance(content, list):
+        content = _durable_content(content)
+    return (_row_identity(row["role"], stored, row["tool_call_id"], _parse_tool_calls(row["tool_calls"]))
+            == _row_identity(message.get("role", "unknown"), content, message.get("tool_call_id"),
                              _parse_tool_calls(message.get("tool_calls"))))
 
 
