@@ -201,6 +201,10 @@ def normalize_model_for_provider(model_input: str, target_provider: str) -> str:
         return name
     provider = _normalize_provider_alias(target_provider)
 
+    # Google's OpenAI-compat listing returns ``models/<id>``, but the native client adds ``/models/`` itself.
+    if provider == "gemini":
+        name = name.removeprefix("models/")
+
     if provider in _AGGREGATOR_PROVIDERS:
         return _prepend_vendor(name)
 

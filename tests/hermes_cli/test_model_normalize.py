@@ -193,3 +193,8 @@ class TestColonProviderPrefixIsStrippedLikeSlash:
     ])
     def test_non_matching_colon_untouched(self, model, provider):
         assert normalize_model_for_provider(model, provider) == model
+
+
+def test_gemini_listing_prefix_is_stripped_before_the_wire():
+    """The native client builds ``{base}/models/{id}``, so a listing id must reach it bare (#152786)."""
+    assert normalize_model_for_provider("models/gemini-4-carbon", "gemini") == "gemini-4-carbon"
