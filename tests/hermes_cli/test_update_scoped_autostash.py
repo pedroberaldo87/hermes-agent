@@ -42,6 +42,25 @@ def _behind_clone(tmp_path):
 _TARGETS = ("origin/main", "refs/heads/main")
 
 
+def test_release_update_names_the_branch_commits_it_leaves_behind(tmp_path, monkeypatch, capsys):
+    work = _behind_clone(tmp_path)
+    release = _git(work, "rev-parse", "origin/main").strip()
+    for key, value in (("user.email", "t@t"), ("user.name", "t")):
+        _git(work, "config", key, value)
+    (work / "a.txt").write_text("a\n")
+    (work / "pkg" / "new.py").unlink()
+    _git(work, "checkout", "-q", "-b", "carried")
+    _git(work, "commit", "-q", "--allow-empty", "-m", "local patch")
+    monkeypatch.setattr(cli_main, "PROJECT_ROOT", work)
+    monkeypatch.chdir(work)
+
+    update_cmd._prepare_checkout_for_update(
+        ["git"], "main", "carried", is_fork=False, assume_yes=True, gateway_mode=False,
+        gw_input_fn=None, switch_branch=False, target_ref=release, _windows_gateway_resume=None)
+
+    assert "1 local commit(s) on 'carried'" in capsys.readouterr().out
+
+
 def test_only_colliding_untracked_files_are_stashed(tmp_path):
     work = _behind_clone(tmp_path)
 
