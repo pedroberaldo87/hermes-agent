@@ -95,6 +95,21 @@ def test_collect_false_skips_gc_but_still_trims(monkeypatch):
     assert calls == [("trim", 0)]  # no "gc" entry
 
 
+def test_a_swapped_out_heap_is_not_faulted_back_in(monkeypatch):
+    """malloc_trim reads swapped pages back from disk and stalls the process (#157248)."""
+    trim = Mock(return_value=1)
+    monkeypatch.setattr(mem_trim, "_malloc_trim", trim)
+    monkeypatch.setattr(mem_trim, "_config_settings", lambda: (True, 0.0, 1, 0.0))
+    monkeypatch.setattr(mem_trim, "_read_proc_status", lambda: "VmRSS:\t 503296 kB\nVmSwap:\t 501000 kB\n")
+
+    assert mem_trim.trim_memory(reason="housekeeping", collect=False) is False
+    trim.assert_not_called()
+
+    # Cache-pressure eviction has to lower RSS, swapped out or not.
+    assert mem_trim.trim_memory(force=True, reason="agent_cache_pressure") is True
+    trim.assert_called_once_with(0)
+
+
 def test_cooldown_suppresses_repeated_collection(monkeypatch):
     collect = Mock()
     trim = Mock(return_value=1)

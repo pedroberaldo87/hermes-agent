@@ -85,6 +85,21 @@ def _read_proc_status() -> str | None:
         return None
 
 
+# malloc_trim walks the arenas and faults swapped-out heap pages back in, so on a swapping host
+# the release is bound by swap-in I/O and can stall the whole process for a minute (#157248).
+_MAX_SWAPPED_KIB_FOR_TRIM = 128 * 1024
+
+
+def _swapped_kib() -> int:
+    """``VmSwap`` of this process; 0 where it cannot be read."""
+    for line in (_read_proc_status() or "").splitlines():
+        key, _, raw_value = line.partition(":")
+        value = raw_value.split()
+        if key == "VmSwap" and value and value[0].isdigit():
+            return int(value[0])
+    return 0
+
+
 def collect_memory_snapshot(history_bytes: int | None = None) -> dict[str, int | None]:
     """Lightweight process-memory telemetry for trim logs and canaries.
 
@@ -183,7 +198,10 @@ def trim_memory(
             if collect:
                 gc.collect()
             # Cycle collection is allocator-independent; only the page release needs glibc.
-            trim_result = trim(0) if trim is not None else 0
+            # A forced collecting trim is agent-cache pressure eviction: without the release RSS stays
+            # over budget and the valve evicts more sessions, so swap does not gate it.
+            release = trim is not None and ((force and collect) or _swapped_kib() <= _MAX_SWAPPED_KIB_FOR_TRIM)
+            trim_result = trim(0) if release else 0
             released = bool(trim_result)
             after = collect_memory_snapshot()
             duration_ms = (time.perf_counter() - started) * 1000
