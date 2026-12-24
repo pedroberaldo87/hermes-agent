@@ -40,8 +40,10 @@ futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# HTTP — rustls so we don't need OpenSSL on the build box
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+# HTTP — rustls so we don't need OpenSSL on the build box. The OS trust store is
+# read as well as the bundled Mozilla roots: TLS-inspecting proxies and antivirus
+# re-sign traffic with a CA that only the OS knows about.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "stream"] }
 
 # Logging — emitted to a file under HERMES_HOME/logs/ and (optionally) the
 # webview console via Tauri's event channel.
