@@ -83,6 +83,7 @@ import type { CreateBackendSessionForSend } from '../use-session-actions/create-
 import type { BranchTarget } from '../use-session-actions/options'
 
 import { remoteBrowserManageRefusal } from './browser-manage-refusal'
+import { returnRefusedCompress } from './compress-refusal'
 import { adoptPreparedSubmission, preparedSubmissionKey } from './prepared-submissions'
 import { queueKickoffIfSessionBusy } from './queue-if-busy'
 import { resolveTargetSessionId } from './resolve-target-session'
@@ -1240,6 +1241,7 @@ export function useSlashCommand(deps: SlashCommandDeps) {
               return
             }
 
+            returnRefusedCompress(err, focusTopic, ctx.command, returnUnsent)
             renderSlashOutput(`error: ${err instanceof Error ? err.message : String(err)}`)
           } finally {
             compressInFlightRef.current.delete(sessionId)
