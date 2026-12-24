@@ -13,6 +13,7 @@ the shipped root lockfile must audit clean so the finding never appears at all.
 import json
 import os
 import subprocess
+from concurrent.futures import Future
 from unittest.mock import patch
 
 import pytest
@@ -33,9 +34,9 @@ def _audit_json(critical=0, high=0, moderate=0):
 def _run_audit_one(capsys, audit_extra, audit_stdout):
     issues: list[str] = []
     completed = subprocess.CompletedProcess([], 0, stdout=audit_stdout, stderr="")
-    with patch.object(doctor_tools.subprocess, "run", return_value=completed):
-        doctor_tools._audit_one("pnpm", "C:/fake/root", "Root npm package",
-                                audit_extra, issues)
+    pending: Future = Future()
+    pending.set_result(completed)
+    doctor_tools._audit_one(pending, "Root npm package", audit_extra, issues)
     return capsys.readouterr().out, issues
 
 
@@ -248,3 +249,30 @@ def test_doctor_npm_audit_audits_the_mirror_of_a_read_only_install(monkeypatch, 
         install_bridge.chmod(0o755)
 
     assert audited_cwds == [str(mirror)]
+
+
+def test_doctor_npm_audits_run_together(monkeypatch, tmp_path):
+    """An unreachable registry costs one timeout, not one per workspace (#68419)."""
+    import threading
+
+    import hermes_cli.doctor as doctor_mod
+
+    project = tmp_path / "project"
+    for sub in ("", "web", "ui-tui"):
+        (project / sub / "node_modules").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(doctor_mod, "PROJECT_ROOT", project)
+    monkeypatch.setattr(doctor_tools, "_pm_tool_path", lambda name: "/usr/bin/pnpm" if name == "pnpm" else None)
+
+    # Releases only once all three audits are in flight; a sequential loop breaks the barrier.
+    barrier = threading.Barrier(3, timeout=5)
+    released: list[int] = []
+
+    def _fake_run(*args, **kwargs):
+        released.append(barrier.wait())
+        return subprocess.CompletedProcess([], 0, stdout=_audit_json(), stderr="")
+
+    monkeypatch.setattr(doctor_tools.subprocess, "run", _fake_run)
+
+    doctor_tools._check_npm_audit(False)
+
+    assert len(released) == 3

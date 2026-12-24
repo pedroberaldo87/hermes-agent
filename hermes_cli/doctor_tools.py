@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from hermes_cli.doctor_platform import _system_package_install_cmd
 from hermes_cli.doctor_report import Finding, _fail_and_issue, check_bool, check_info, check_ok, check_warn, doctor_check
@@ -411,8 +412,21 @@ def _plural(n: int) -> str:
     return "vulnerability" if n == 1 else "vulnerabilities"
 
 
-def _audit_one(tool: str, cwd, label: str, audit_extra: list[str], manual_issues: list[str]) -> None:
-    """Run one `pnpm audit --json` / `npm audit --json` and report; any failure is silently skipped.
+def _start_audit(pool: ThreadPoolExecutor, tool: str, cwd, audit_extra: list[str]) -> Future:
+    """Start one audit on *pool*; its environment is built here, on the caller's thread and context."""
+    from hermes_constants import with_hermes_node_path
+    from pm.packages import pnpm_env
+    env = with_hermes_node_path()
+    if audit_extra:  # pnpm rows: its state and metadata cache stay Hermes-owned, not in the user's XDG dirs
+        env = pnpm_env(env)
+    # Resolved absolute path so Windows can execute npm.cmd (CreateProcessW can't run bare .cmd names).
+    return pool.submit(subprocess.run, [tool, "audit", "--json", *audit_extra], cwd=str(cwd),
+                       capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30,
+                       env=env, check=False)
+
+
+def _audit_one(pending: Future, label: str, audit_extra: list[str], manual_issues: list[str]) -> None:
+    """Wait for one `pnpm audit --json` / `npm audit --json` and report; any failure is silently skipped.
 
     Every row here audits a tree whose versions come from a COMMITTED lockfile
     (the frozen install every `hermes update` runs reifies exactly that state),
@@ -423,16 +437,8 @@ def _audit_one(tool: str, cwd, label: str, audit_extra: list[str], manual_issues
     never prescribes a local mutating fix command. See #116774.
     """
     import json
-    from hermes_constants import with_hermes_node_path
-    from pm.packages import pnpm_env
-    env = with_hermes_node_path()
-    if audit_extra:  # pnpm rows: its state and metadata cache stay Hermes-owned, not in the user's XDG dirs
-        env = pnpm_env(env)
     try:
-        # Resolved absolute path so Windows can execute npm.cmd (CreateProcessW can't run bare .cmd names).
-        audit_result = subprocess.run([tool, "audit", "--json", *audit_extra], cwd=str(cwd),
-                                      capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30,
-                                      env=env, check=False)
+        audit_result = pending.result()
         # A failed audit (no lockfile, registry without the audit endpoint) prints its error to stderr
         # or as JSON without counts: never report that as "no known vulnerabilities".
         counts = json.loads(audit_result.stdout)["metadata"]["vulnerabilities"]
@@ -479,17 +485,24 @@ def _check_npm_audit(should_fix: bool, f: Finding) -> None:
         whatsapp_bridge_dir = locate_whatsapp_bridge_dir(project_root=PROJECT_ROOT)
     except Exception:
         whatsapp_bridge_dir = PROJECT_ROOT / "scripts" / "whatsapp-bridge"
-    for tool, tree, label, audit_extra in (
+    targets = (
         # The root package.json itself (js-yaml, semver, eslint tooling). See #122223.
         (pnpm_bin, PROJECT_ROOT, "Root npm package", ["--filter", "."]),
         # `{./X}...`: the workspace and the sibling workspaces it depends on (apps/shared, hermes-ink).
         (pnpm_bin, PROJECT_ROOT / "web", "web workspace", ["--filter", "{./web}..."]),
         (pnpm_bin, PROJECT_ROOT / "ui-tui", "ui-tui workspace", ["--filter", "{./ui-tui}..."]),
         (npm_bin, whatsapp_bridge_dir, "WhatsApp bridge", []),
-    ):
-        # Only installed trees: pnpm links each installed workspace's own node_modules.
-        if tool and (tree / "node_modules").exists():
-            _audit_one(str(tool), PROJECT_ROOT if audit_extra else tree, label, audit_extra, f.manual_issues)
+    )
+    # Audits run together: with the registry unreachable each one waits out its full timeout (#68419).
+    with ThreadPoolExecutor(max_workers=len(targets), thread_name_prefix="doctor-audit") as pool:
+        started = [
+            (_start_audit(pool, str(tool), PROJECT_ROOT if audit_extra else tree, audit_extra), label, audit_extra)
+            for tool, tree, label, audit_extra in targets
+            # Only installed trees: pnpm links each installed workspace's own node_modules.
+            if tool and (tree / "node_modules").exists()
+        ]
+        for pending, label, audit_extra in started:
+            _audit_one(pending, label, audit_extra, f.manual_issues)
     if _is_termux():
         check_info("Termux compatibility fallbacks:")
         for note in _TERMUX_INSTALL_ALL_FALLBACK_NOTES:

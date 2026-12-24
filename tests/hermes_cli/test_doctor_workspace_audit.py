@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from hermes_cli import doctor_tools
@@ -21,7 +22,9 @@ def test_workspace_runtime_findings_are_not_dismissed_as_build_tooling(tmp_path,
     issues = []
 
     with patch.object(doctor_tools.subprocess, "run", return_value=result) as run:
-        doctor_tools._audit_one("pnpm", tmp_path, f"{workspace} workspace", audit_args[3:], issues)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = doctor_tools._start_audit(pool, "pnpm", tmp_path, audit_args[3:])
+            doctor_tools._audit_one(pending, f"{workspace} workspace", audit_args[3:], issues)
 
     assert run.call_args.args[0] == audit_args
     output = capsys.readouterr().out
