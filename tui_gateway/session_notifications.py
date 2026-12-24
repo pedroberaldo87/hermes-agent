@@ -349,14 +349,62 @@ def _loop_route_is_gateway_chat(state) -> bool:
     return bool(route.get("platform") and route.get("chat_id"))
 
 
+# A card older than this no longer pins a detached session, whatever its status.
+_KANBAN_KEEPALIVE_MAX_AGE_S = 3 * 86400.0
+# ``blocked`` waits on a human, so it pins nothing.
+_KANBAN_IN_FLIGHT_STATUSES = frozenset({"triage", "todo", "scheduled", "ready", "running", "review"})
+
+
+def _session_awaits_kanban_card(session: dict) -> bool:
+    """True while this session's kanban poller still owes it a wake-up: a subscribed card is in flight (and
+    recent), or has an event nobody claimed yet. Fail-open to False, like the schedule check."""
+    session_key = str(session.get("session_key") or "")
+    if not session_key or session.get("_turn_cancel_requested"):
+        return False
+    if session.get("_kanban_pending"):
+        return True
+    try:
+        from hermes_cli import kanban_db as _kb
+        from hermes_cli import kanban_db_connect as _kbc
+        from hermes_cli import kanban_db_notify as _kbn
+        boards = {}
+        for slug, resolved in (_kb_board_key(_kb, meta) for meta in _kb.list_boards(include_archived=False)):
+            boards.setdefault(resolved, slug)
+        for slug in boards.values():
+            try:
+                if _kbn.count_notify_subs(board=slug, platform="tui", chat_id=session_key) == 0:
+                    continue
+                with contextlib.closing(_kbc.connect(board=slug)) as conn:
+                    for sub in _kbn.list_notify_subs(conn):
+                        if (sub.get("platform") or "").lower() != "tui" or sub.get("chat_id") != session_key:
+                            continue
+                        task = _kb.get_task(conn, sub["task_id"])
+                        if (task is not None and task.status in _KANBAN_IN_FLIGHT_STATUSES
+                                and time.time() - float(task.created_at or 0) < _KANBAN_KEEPALIVE_MAX_AGE_S):
+                            return True
+                        _cursor, events = _kbn.unseen_events_for_sub(
+                            conn, task_id=sub["task_id"], platform=sub["platform"], chat_id=sub["chat_id"],
+                            thread_id=sub.get("thread_id") or "", kinds=_KANBAN_NOTIFY_KINDS)
+                        if events:
+                            return True
+            except Exception:  # one unreadable board must not hide a card on another
+                logger.debug("kanban keepalive check failed for board %s", slug, exc_info=True)
+    except Exception:
+        logger.debug("kanban keepalive check failed for %s", session_key, exc_info=True)
+    return False
+
+
 def _session_owns_live_wakeup_schedule(session: dict) -> bool:
     """True while THIS process's notification poller is the only driver of an active /loop or /heartbeat for
     ``session`` — the reapers must then keep the detached session (and with it the poller) alive, or the schedule
     freezes until a client reattaches. Gateway-routed schedules are fired by the gateway, so they never pin the
     session here. Bounded: a loop pauses at its tick budget and a stopped/paused schedule releases the session.
-    Fail-open to False: an unreadable store must not make a session unreapable."""
+    Fail-open to False: an unreadable store must not make a session unreapable.
+    A kanban card this session subscribed to counts the same way (:func:`_session_awaits_kanban_card`)."""
     if not (sid_key := session.get("session_key") or ""):
         return False
+    if _session_awaits_kanban_card(session):
+        return True
     try:
         from hermes_cli.heartbeat import HeartbeatManager
         from hermes_cli.loops import LoopManager
