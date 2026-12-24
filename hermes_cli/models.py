@@ -33,6 +33,7 @@ from hermes_cli.models_process_fingerprint import drop_outdated_catalog_memo, pl
 from hermes_cli.route_identity import normalize_route_base_url
 from hermes_cli.urllib_security import open_credentialed_url
 from hermes_cli.version_info import hermes_user_agent
+from utils import base_url_host_matches
 from hermes_cli.models_catalog_static import (
     CuratedFallbackModels,
     CANONICAL_PROVIDERS,
@@ -2091,6 +2092,25 @@ def _resolve_anthropic_pool_catalog_credentials() -> tuple[str, str]:
     return "", ""
 
 
+def _get_anthropic_oauth_page(url: str, *, timeout: float, headers: dict[str, str]) -> Any:
+    """``_get_json``, refreshing the OAuth login once when the official catalog answers 401: the pool
+    token is resolved read-only, so discovery can be handed an expired one. *headers* keeps the new bearer."""
+    try:
+        return _get_json(url, timeout=timeout, headers=headers)
+    except urllib.error.HTTPError as http_err:
+        bearer = headers.get("Authorization", "").removeprefix("Bearer ")
+        official = url.startswith("https://") and base_url_host_matches(url, "api.anthropic.com")
+        if not (http_err.code == 401 and bearer and official):
+            raise
+        from agent.anthropic_credentials import refresh_anthropic_token_for_failed_key
+
+        refreshed = refresh_anthropic_token_for_failed_key(bearer)
+        if not refreshed:
+            raise
+        headers["Authorization"] = f"Bearer {refreshed}"
+        return _get_json(url, timeout=timeout, headers=headers)
+
+
 def _fetch_anthropic_models(
     timeout: float = 5.0, *, base_url: Optional[str] = None, api_key: Optional[str] = None
 ) -> Optional[list[str]]:
@@ -2124,7 +2144,7 @@ def _fetch_anthropic_models(
         for key, value in get_custom_provider_extra_headers(resolved_base_url or "https://api.anthropic.com").items():
             headers["anthropic-beta" if key.lower() == "anthropic-beta" else key] = value
         try:
-            data = _get_json(url, timeout=timeout, headers=headers)
+            data = _get_anthropic_oauth_page(url, timeout=timeout, headers=headers)
         except urllib.error.HTTPError as http_err:
             # OAuth subscriptions that 400 the 1M context beta ("long context beta is not yet
             # available for this subscription"): retry once without it; re-raise anything else.
