@@ -1,3 +1,4 @@
+import type { MessageStartPayload } from '@hermes/shared/gateway-events'
 import type { SessionInfo } from '@hermes/shared/gateway-types'
 
 export type PendingRow = NonNullable<SessionInfo['pending_submissions']>[number]
@@ -9,6 +10,26 @@ const shown = new Set<string>()
 
 export const markBubbleShown = (inputId?: string) => { if (inputId) { shown.add(inputId) } }
 export const resetBubbleLedger = () => shown.clear()
+
+// Inputs this client submitted, whether or not it drew a bubble for them.
+const own = new Set<string>()
+
+export const markOwnInput = (inputId?: string) => { if (inputId) { own.add(inputId) } }
+
+// The prompt another client (Desktop, a phone) just started on this session, or null when
+// `message.start` is for an input of ours, one already painted, or a replay of history.
+export function takePeerPrompt(payload: MessageStartPayload | undefined, replayed?: boolean): null | string {
+  const id = payload?.user_submission_id
+  const text = payload?.user_text
+
+  if (replayed || !id || !text?.trim() || own.has(id) || shown.has(id)) {
+    return null
+  }
+
+  markBubbleShown(id)
+
+  return text
+}
 
 // Rows the authority just moved queued → started whose bubble nobody painted.
 // Only a transition observed by THIS client counts: a resume snapshot's started

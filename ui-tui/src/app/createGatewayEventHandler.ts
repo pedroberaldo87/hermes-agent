@@ -62,6 +62,7 @@ import { reportStartupLatency } from './startupLatency.js'
 import { markNextSubmitVoice } from './submissionCore.js'
 import { captureDestination, isCurrentDestination } from './submissionDestination.js'
 import { turnController } from './turnController.js'
+import { startTurn } from './turnStart.js'
 import { getTurnState } from './turnStore.js'
 import { getUiState, patchUiState } from './uiStore.js'
 import {
@@ -1438,7 +1439,7 @@ export function createGatewayEventHandler(ctx: GatewayEventHandlerContext): (ev:
       case 'message.start':
         resetAgentsNudgeTurnState()
         writeHeldOutcomes(sys) // the last turn ended without its message.complete
-        turnController.startMessage()
+        startTurn(ev, appendMessage)
 
         return
       case 'status.update':

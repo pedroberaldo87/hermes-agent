@@ -10,7 +10,7 @@ import { markSessionPersisted } from '../lib/programResume.js'
 import type { Msg } from '../types.js'
 
 import { takePastes } from './pasteStore.js'
-import { markBubbleShown } from './pendingBubbles.js'
+import { markBubbleShown, markOwnInput } from './pendingBubbles.js'
 import { retireCanonicalControls } from './slash/canonicalSessionControls.js'
 import { captureDestination, isCurrentDestination, type SubmissionDestination } from './submissionDestination.js'
 import { turnController } from './turnController.js'
@@ -127,6 +127,8 @@ function prepareQueueItem(
   if (opts.behindTurn) {
     item.queued = true
   }
+
+  markOwnInput(item.submissionId)
 
   if (ownsTurn() && show) {
     markBubbleShown(item.submissionId)
