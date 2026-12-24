@@ -44,6 +44,16 @@ def _parse_env_var(name: str, default: str, converter: Any = int, type_label: st
         )
 
 
+def _terminal_timeout() -> int:
+    """``TERMINAL_TIMEOUT`` in seconds. Zero or less is not "no limit": every command would expire
+    at once, so it falls back to the 180s default."""
+    seconds = _parse_env_var("TERMINAL_TIMEOUT", "180")
+    if seconds > 0:
+        return seconds
+    logger.warning("TERMINAL_TIMEOUT=%s is not a positive number of seconds; using 180", seconds)
+    return 180
+
+
 # (current home, Hermes root) -> profile name; only homes that exist are stored (see home_profile_name).
 _HOME_PROFILE_NAMES: dict[tuple[str, str], str] = {}
 

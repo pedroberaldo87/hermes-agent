@@ -51,6 +51,7 @@ from terminal_backends.lifecycle import (
 from terminal_backends.config import (
     _is_container_backend, _is_host_cwd, _is_mounted_host_cwd, _is_unusable_container_cwd,
     _is_windows_drive_path, _parse_env_var, _plugin_env_flag, _quiet, _safe_getcwd, _tenv, _tenv_bool,
+    _terminal_timeout,
     _in_sandbox_home, coerce_ssh_remote_cwd, home_profile_name, profile_container_key,
     translate_mounted_host_path,
 )
@@ -1018,7 +1019,7 @@ def _get_env_config() -> dict[str, Any]:
         "cwd": cwd,
         "host_cwd": host_cwd,
         "docker_mount_cwd_to_workspace": mount_docker_cwd,
-        "timeout": _parse_env_var("TERMINAL_TIMEOUT", "180"),
+        "timeout": _terminal_timeout(),
         "lifetime_seconds": _parse_env_var("TERMINAL_LIFETIME_SECONDS", "300"),
         # SSH-specific config
         "ssh_host": _tenv("TERMINAL_SSH_HOST", ""),
@@ -1981,7 +1982,7 @@ def _terminal_deadline_floor(args: dict) -> float | None:
     if requested > 0:
         return float(requested)
     try:
-        return float(_parse_env_var("TERMINAL_TIMEOUT", "180"))
+        return float(_terminal_timeout())
     except ValueError:
         return None
 

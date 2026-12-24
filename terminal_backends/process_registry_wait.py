@@ -22,7 +22,8 @@ logger = logging.getLogger("terminal_backends.process_registry")
 def max_wait_timeout() -> int:
     """``TERMINAL_TIMEOUT``: the default wait, and the cap on a requested one."""
     try:
-        return int(os.getenv("TERMINAL_TIMEOUT", "180"))
+        seconds = int(os.getenv("TERMINAL_TIMEOUT", "180"))
+        return seconds if seconds > 0 else 180
     except (ValueError, TypeError):
         return 180
 
