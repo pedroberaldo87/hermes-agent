@@ -59,6 +59,22 @@ def _sign_in(url: str, access_token: str) -> None:
         OAuthToken(access_token=access_token, token_type="Bearer", expires_in=3600)))
 
 
+def test_storage_keeps_the_profile_home_it_was_built_under(home) -> None:
+    """The MCP loop reads and writes the storage without the routed profile's override."""
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
+    profile = home / "profiles" / "otter"
+    token = set_hermes_home_override(profile)
+    try:
+        _cfg, storage = prepare_oauth_config("reports", URL_A, {})
+    finally:
+        reset_hermes_home_override(token)
+    asyncio.run(storage.set_tokens(OAuthToken(access_token="t", token_type="Bearer")))
+
+    assert (profile / "mcp-tokens" / "reports.json").is_file()
+    assert not (home / "mcp-tokens" / "reports.json").exists()
+
+
 def test_grant_made_at_one_url_is_not_sent_after_the_server_moves_to_another(home) -> None:
     _sign_in(URL_A + "/", "tok-A")
 
