@@ -100,9 +100,9 @@ def _read_configured_video_model() -> Optional[str]:
 def _discovered_registry():
     """Import the provider registry after (idempotent) plugin discovery so user-installed plugins are visible."""
     from agent import video_gen_registry
-    from hermes_cli.plugins import _ensure_plugins_discovered
+    from hermes_cli.plugins import _ensure_plugins_discovered, rediscover_for_missing_provider
     _ensure_plugins_discovered()
-    return video_gen_registry, _ensure_plugins_discovered
+    return video_gen_registry, rediscover_for_missing_provider
 
 
 def check_video_generation_requirements() -> bool:
@@ -114,10 +114,10 @@ def check_video_generation_requirements() -> bool:
 def _resolve_active_provider():
     """Active provider or None; a miss forces a discovery refresh (sessions older than the plugin install)."""
     try:
-        registry_mod, ensure_discovered = _discovered_registry()
+        registry_mod, rediscover = _discovered_registry()
         provider = registry_mod.get_active_provider()
         if provider is None:
-            ensure_discovered(force=True)
+            rediscover()
             provider = registry_mod.get_active_provider()
         return provider
     except Exception as exc:

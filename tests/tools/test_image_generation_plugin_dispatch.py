@@ -139,3 +139,26 @@ class TestPluginDispatch:
             image_generation_tool, "_read_configured_image_provider", lambda: None
         )
         assert image_generation_tool.check_image_generation_requirements() is False
+
+
+def test_unregistered_provider_forces_one_sweep_until_config_changes(monkeypatch, tmp_path):
+    """A provider name nothing registers must not reload every plugin on every call."""
+    from hermes_cli import plugins as plugins_module
+    from tools import image_generation_tool
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    config = tmp_path / "config.yaml"
+    config.write_text("image_gen:\n  provider: not-installed\n", encoding="utf-8")
+    forced = []
+    monkeypatch.setattr(plugins_module, "_ensure_plugins_discovered",
+                        lambda force=False: forced.append(1) if force else None)
+    monkeypatch.setattr(image_generation_tool, "_read_configured_image_provider", lambda: "not-installed")
+
+    for _ in range(3):
+        result = json.loads(image_generation_tool._dispatch_to_plugin_provider("a lighthouse", "square"))
+        assert result["error_type"] == "provider_not_registered"
+    assert len(forced) == 1
+
+    config.write_text("image_gen:\n  provider: not-installed\n  model: other\n", encoding="utf-8")
+    image_generation_tool._dispatch_to_plugin_provider("a lighthouse", "square")
+    assert len(forced) == 2

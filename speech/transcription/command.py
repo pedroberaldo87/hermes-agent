@@ -169,13 +169,13 @@ def _dispatch_to_plugin_provider(
         return None
     try:
         from agent.transcription_registry import get_provider
-        from hermes_cli.plugins import _ensure_plugins_discovered
+        from hermes_cli.plugins import _ensure_plugins_discovered, rediscover_for_missing_provider
         _ensure_plugins_discovered()
         plugin_provider = get_provider(key)
         if plugin_provider is None:
             # Long-lived sessions may have discovered plugins before a backend
             # was patched in or config changed — retry once with a forced refresh.
-            _ensure_plugins_discovered(force=True)
+            rediscover_for_missing_provider()
             plugin_provider = get_provider(key)
     except Exception as exc:
         logger.debug("STT plugin dispatch skipped (discovery failed): %s", exc)

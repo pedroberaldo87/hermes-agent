@@ -28,7 +28,8 @@ def _lookup_plugin_provider(key: str, *, discover: bool = True, retry: bool = Fa
         _ensure_plugins_discovered()
     plugin_provider = get_provider(key)
     if plugin_provider is None and retry:
-        _ensure_plugins_discovered(force=True)
+        from hermes_cli.plugins import rediscover_for_missing_provider
+        rediscover_for_missing_provider()
         plugin_provider = get_provider(key)
     return plugin_provider
 
