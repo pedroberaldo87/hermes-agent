@@ -48,6 +48,8 @@ _REASONING_STALE_TIMEOUT_FLOORS: dict[int, tuple[str, ...]] = {
         # MiniMax M2.x (m2.5/m2.7): reasoning_content before first content token; 240s
         # mid-think stalls observed (#62353).
         "minimax-m2",
+        # Kimi K3 (bare ``k3`` on the Kimi coding plan): long reasoning before the first content token.
+        "kimi-k3", "k3",
     ),
     # Anthropic Claude 4.x+ thinking variants (anchored so 3.x never matches).
     240: ("claude-opus-4", "claude-opus-5"),

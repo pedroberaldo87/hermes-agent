@@ -73,6 +73,16 @@ def test_minimax_m2_reasoning_models_get_floor_but_non_reasoning_minimax_does_no
         assert floor(slug) is None, slug
 
 
+def test_kimi_k3_slugs_get_floor_without_matching_lookalikes():
+    """Kimi K3 thinks past the default stale timeout (#73337)."""
+    from agent.reasoning_timeouts import get_reasoning_stale_timeout_floor as floor
+
+    for slug in ("kimi-k3", "k3", "moonshotai/kimi-k3", "accounts/fireworks/models/kimi-k3"):
+        assert floor(slug) == 300.0, slug
+    for slug in ("k3s", "kimi-k30", "llama-k3"):
+        assert floor(slug) is None, slug
+
+
 def test_mythos_models_get_their_fable_twins_floor():
     """Mythos models have the same specs as their Fable twins, so they need the same floor."""
     from agent.reasoning_timeouts import get_reasoning_stale_timeout_floor as floor
