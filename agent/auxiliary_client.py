@@ -2251,7 +2251,7 @@ def _try_openrouter(explicit_api_key: Optional[str | Callable[[], str]] = None, 
             base_url = override_url or _pool_runtime_base_url(entry, OPENROUTER_BASE_URL) or OPENROUTER_BASE_URL
             logger.debug("Auxiliary client: OpenRouter via pool")
             return _create_openai_client(
-                api_key=or_key, base_url=base_url, default_headers=build_or_headers()
+                api_key=or_key, base_url=base_url, default_headers=merge_headers_ci(build_or_headers(), _profile_default_headers("openrouter"))
             ), or_model
         # Exhausted pool: fall through to OPENROUTER_API_KEY rather than fail.
         logger.debug("Auxiliary client: OpenRouter pool exhausted, trying OPENROUTER_API_KEY")
@@ -2262,7 +2262,7 @@ def _try_openrouter(explicit_api_key: Optional[str | Callable[[], str]] = None, 
         return None, None
     logger.debug("Auxiliary client: OpenRouter")
     return _create_openai_client(
-        api_key=or_key, base_url=override_url or OPENROUTER_BASE_URL, default_headers=build_or_headers()
+        api_key=or_key, base_url=override_url or OPENROUTER_BASE_URL, default_headers=merge_headers_ci(build_or_headers(), _profile_default_headers("openrouter"))
     ), or_model
 
 

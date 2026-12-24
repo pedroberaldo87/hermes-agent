@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from hermes_cli.version_info import get_version_info
+from providers import get_provider_profile
 from run_agent import AIAgent
 
 
@@ -28,6 +29,27 @@ def test_ai_gateway_base_url_applies_attribution_headers(mock_openai):
     assert headers["HTTP-Referer"] == "https://hermes-agent.nousresearch.com"
     assert headers["X-Title"] == "Hermes Agent"
     assert headers["User-Agent"] == f"HermesAgent/{get_version_info().base_version}"
+
+
+@patch("agent.process_bootstrap.OpenAI")
+def test_openrouter_merges_profile_default_headers(mock_openai):
+    mock_openai.return_value = MagicMock()
+    with patch.object(get_provider_profile("openrouter"), "default_headers", {"X-Title": "my-tenant"}):
+        agent = AIAgent(
+            api_key="test-key",
+            base_url="https://openrouter.ai/api/v1",
+            model="test/model",
+            provider="openrouter",
+            quiet_mode=True,
+            skip_context_files=True,
+            skip_memory=True,
+        )
+        init_headers = dict(agent._client_kwargs["default_headers"])
+        agent._apply_client_headers_for_base_url("https://openrouter.ai/api/v1")
+
+    for headers in (init_headers, agent._client_kwargs["default_headers"]):
+        assert headers["X-Title"] == "my-tenant"
+        assert headers["HTTP-Referer"] == "https://hermes-agent.nousresearch.com"
 
 
 @patch("agent.process_bootstrap.OpenAI")

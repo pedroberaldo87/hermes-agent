@@ -47,7 +47,8 @@ def xai_default_headers() -> dict:
 # Route-specific default headers; first host match wins (order preserved from the original chain).
 # Builders resolve their module lazily so run_agent keeps its import-time cost and avoids cycles.
 _ROUTE_DEFAULT_HEADERS = (
-    ("openrouter.ai", lambda self, url: _lazy_attr("agent.auxiliary_client", "build_or_headers")()),
+    ("openrouter.ai", lambda self, url: _lazy_attr("agent.provider_route_hooks", "with_openrouter_profile_headers")(
+        _lazy_attr("agent.auxiliary_client", "build_or_headers")(), self.provider, url)),
     ("ai-gateway.vercel.sh", lambda self, url: _lazy_attr("agent.auxiliary_client", "_ai_gateway_headers")()),
     ("integrate.api.nvidia.com", lambda self, url: _lazy_attr("agent.auxiliary_client", "build_nvidia_nim_headers")(url)),
     ("api.routermint.com", lambda self, url: _routermint_headers()),

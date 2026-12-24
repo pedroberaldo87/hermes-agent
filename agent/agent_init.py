@@ -733,10 +733,10 @@ def _explicit_client_kwargs(agent, api_key, base_url, _provider_timeout) -> dict
     if _is_external_process_provider(agent.provider):
         client_kwargs["command"] = agent.acp_command
         client_kwargs["args"] = agent.acp_args
-    from agent.provider_route_hooks import route_answer
+    from agent.provider_route_hooks import route_answer, with_openrouter_profile_headers
     _headers_for = _host_default_headers_factory(base_url)
     if _headers_for is not None:
-        client_kwargs["default_headers"] = _headers_for(api_key, base_url)
+        client_kwargs["default_headers"] = with_openrouter_profile_headers(_headers_for(api_key, base_url), agent.provider, base_url)
     elif _route_headers := route_answer("client_headers", provider=str(agent.provider or ""), base_url=base_url, scope=agent,
                                         api_key=api_key if isinstance(api_key, str) else ""):
         client_kwargs["default_headers"] = _route_headers

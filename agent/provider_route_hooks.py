@@ -16,7 +16,9 @@ import copy
 import logging
 from typing import Any
 
+from agent.header_merge import merge_headers_ci
 from providers.base import ProviderProfile
+from utils import base_url_host_matches
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +167,16 @@ def route_answer(hook: str, *, provider: str = "", scope: Any = None, **kwargs: 
         if answer:
             return answer
     return None
+
+
+def with_openrouter_profile_headers(headers: dict[str, str], provider: str, base_url: str) -> dict[str, str]:
+    """On openrouter.ai, *headers* with *provider*'s profile ``default_headers`` on top (profile wins);
+    on any other host, *headers* unchanged."""
+    if not base_url_host_matches(base_url, "openrouter.ai"):
+        return headers
+    from agent.auxiliary_client import _profile_default_headers
+
+    return merge_headers_ci(headers, _profile_default_headers(provider))
 
 
 def model_forces_max_completion_tokens(model: str) -> bool:
