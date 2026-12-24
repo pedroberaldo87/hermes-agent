@@ -595,6 +595,21 @@ export function usePromptActions({
 
       setComposerAttachmentUploadState(attachment.id, 'uploading')
 
+      // A runtime id left over from a restart 404s here before any submit can recover it.
+      const storedSessionId = selectedStoredSessionIdRef.current
+
+      const onRecovered = (recoveredId: string) => {
+        if (storedSessionId) {
+          runtimeIdByStoredSessionIdRef.current.set(storedSessionId, recoveredId)
+          updateSessionState(recoveredId, state => state, storedSessionId)
+        }
+
+        if (activeSessionIdRef.current === sessionId) {
+          activeSessionIdRef.current = recoveredId
+          setActiveSessionId(recoveredId)
+        }
+      }
+
       try {
         // Update-only: if the user removed the chip while this was uploading,
         // don't resurrect it — just drop the staged result on the floor.
@@ -604,6 +619,8 @@ export function usePromptActions({
             remote,
             requestGateway,
             sessionId,
+            storedSessionId,
+            onRecovered,
             terminalBackend: $terminalBackend.get()
           })
         )
@@ -615,7 +632,14 @@ export function usePromptActions({
         notifyError(err, copy.dropFiles)
       }
     },
-    [copy.dropFiles, requestGateway]
+    [
+      activeSessionIdRef,
+      copy.dropFiles,
+      requestGateway,
+      runtimeIdByStoredSessionIdRef,
+      selectedStoredSessionIdRef,
+      updateSessionState
+    ]
   )
 
   const composerAttachments = useStore($composerAttachments)

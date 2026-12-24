@@ -86,7 +86,7 @@ import type { ComposerAttachment } from '@/store/composer'
 import { notify, notifyError, readableError } from '@/store/notifications'
 import { $terminalBackend } from '@/store/session'
 import { ambientRequestFor } from '@/store/session-gone-latch'
-import { isSessionRemote, requestForOwnedSession } from '@/store/session-states'
+import { isSessionRemote, requestForOwnedSession, storedSessionIdForRuntimeId } from '@/store/session-states'
 import { useForcedTextDirection } from '@/store/text-direction'
 import { notifyThreadEditClose } from '@/store/thread-scroll'
 import { isSecondaryWindow } from '@/store/windows'
@@ -512,7 +512,14 @@ export const UserEditComposer: FC<UserEditComposerProps> = ({ cwd, gateway, sess
 
           const uploaded = await uploadComposerAttachment(
             { detail: path, id: attachmentId(kind, path), kind, label: pathLabel(path), path },
-            { backendCwd: cwd, remote, requestGateway, sessionId, terminalBackend: $terminalBackend.get() }
+            {
+              backendCwd: cwd,
+              remote,
+              requestGateway,
+              sessionId,
+              storedSessionId: storedSessionIdForRuntimeId(sessionId),
+              terminalBackend: $terminalBackend.get()
+            }
           )
 
           const ref = attachmentDisplayText(uploaded)
