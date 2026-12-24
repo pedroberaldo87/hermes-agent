@@ -1584,8 +1584,8 @@ class CheckpointManager:
             if working_dir not in self._warned_oversize_dirs:
                 self._warned_oversize_dirs.add(working_dir)
                 logger.warning(
-                    "Checkpoints disabled for %s: more than %d files, so /rollback has "
-                    "no snapshot of it", working_dir, _MAX_FILES,
+                    "Checkpoints disabled for %s: more than %d files, so /rollback gets "
+                    "no new snapshot of it", working_dir, _MAX_FILES,
                 )
             return False
         _record_skip_reason(store, working_dir, None)
