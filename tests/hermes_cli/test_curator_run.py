@@ -30,3 +30,18 @@ def test_run_defaults_to_synchronous(monkeypatch, capsys):
     assert calls[0]["synchronous"] is True
     assert calls[0]["dry_run"] is False
     assert "background" not in capsys.readouterr().out
+
+
+def test_dry_run_hint_does_not_promise_to_apply_the_report(monkeypatch, capsys):
+    import agent.curator as curator
+    import hermes_cli.curator as curator_cli
+
+    monkeypatch.setattr(curator, "is_enabled", lambda: True)
+    monkeypatch.setattr(curator, "get_consolidate", lambda: False)
+    monkeypatch.setattr(curator, "run_curator_review", lambda **_: {})
+
+    assert curator_cli._cmd_run(SimpleNamespace(dry_run=True, consolidate=True)) == 0
+
+    out = capsys.readouterr().out
+    assert "`hermes curator run --consolidate` starts a fresh pass" in out
+    assert "to apply" not in out

@@ -180,12 +180,14 @@ def _cmd_run(args) -> int:
     if not synchronous:
         print("llm pass running in background — check `hermes curator status` later")
     if dry:
+        read = (
+            "Read the report with" if synchronous else "When the report lands, read it with")
+        live = "hermes curator run"
+        if consolidate or curator.get_consolidate():
+            live += " --consolidate"
         print(
-            "dry-run: no changes applied. Read the report with "
-            "`hermes curator status` and run `hermes curator run` (no flag) to apply."
-            if synchronous else
-            "dry-run: no changes applied. When the report lands, read it with "
-            "`hermes curator status` and run `hermes curator run` (no flag) to apply.")
+            f"dry-run: no changes applied. {read} `hermes curator status`. `{live}` starts a "
+            "fresh pass: it does not replay this report and may decide differently.")
     return 0
 
 
