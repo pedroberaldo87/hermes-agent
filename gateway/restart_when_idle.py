@@ -21,6 +21,7 @@ import logging
 import os
 import time
 
+from gateway.launchd_respawn import spawn_launchd_respawn_nudge
 from gateway.run_watchers_idle import any_buffered_input
 from hermes_constants import get_hermes_home
 
@@ -346,6 +347,9 @@ def request_restart(runner, *, detached: bool, via_service: bool) -> bool:
                     await _resume_settled(runner, settled)
                 raise RuntimeError("detached restart helper could not be started")
         await asyncio.sleep(0.05)
+        # launchd can sit on the KeepAlive respawn for hours; demand it explicitly. Before stop():
+        # a teardown that hangs ends in the watchdog's os._exit, which runs nothing after it.
+        spawn_launchd_respawn_nudge(os.getpid(), via_service=via_service)
         in_stop.append(True)
         await runner.stop(restart=True, detached_restart=detached, service_restart=via_service)
 
