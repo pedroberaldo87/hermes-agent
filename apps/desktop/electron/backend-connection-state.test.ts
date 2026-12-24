@@ -244,3 +244,18 @@ test('distinguishes a pending connection attempt from a cached settled descripto
   assert.equal(state.getPromise(), connection.promise)
   assert.equal(state.getPendingPromise(), null)
 })
+
+test('a superseded attempt can join the attempt that replaced it, and only then', async () => {
+  const state = createBackendConnectionState<FakeProcess, string>()
+  const first = state.startAttempt()
+  state.setPromise(first, new Promise<string>(() => {}))
+  assert.equal(state.successorOf(first), null)
+
+  state.invalidate()
+  assert.equal(state.successorOf(first), null)
+
+  const next = state.startAttempt()
+  state.setPromise(next, Promise.resolve('https://new.example'))
+  assert.equal(await state.successorOf(first), 'https://new.example')
+  assert.equal(state.successorOf(next), null)
+})

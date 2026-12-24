@@ -20,6 +20,7 @@ export interface BackendConnectionState<TProcess, TConnection> {
   setPromise(attempt: BackendConnectionAttempt<TConnection>, promise: Promise<TConnection>): boolean
   isCurrentAttempt(attempt: BackendConnectionAttempt<TConnection>): boolean
   assertCurrentAttempt(attempt: BackendConnectionAttempt<TConnection>): void
+  successorOf(attempt: BackendConnectionAttempt<TConnection>): Promise<TConnection> | null
   attachProcess(attempt: BackendConnectionAttempt<TConnection>, process: TProcess): BackendProcessOwner<TProcess> | null
   claimProcess(
     attempt: BackendConnectionAttempt<TConnection>,
@@ -98,6 +99,11 @@ export function createBackendConnectionState<TProcess, TConnection>(): BackendCo
       if (attempt.generation !== generation) {
         throw new Error('Hermes backend start was superseded by a newer connection attempt.')
       }
+    },
+
+    /** The newer attempt that took over from a superseded one, or null when there is none to join. */
+    successorOf(attempt: BackendConnectionAttempt<TConnection>): Promise<TConnection> | null {
+      return attempt.generation !== generation ? promise : null
     },
 
     attachProcess(
