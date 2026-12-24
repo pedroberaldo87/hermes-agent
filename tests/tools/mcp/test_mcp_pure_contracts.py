@@ -297,3 +297,26 @@ def test_http_rejection_recorder_masks_secret_straddling_body_cut() -> None:
     assert sink["status"] == 429
     assert len(sink["body"]) <= 300
     assert token[40:80] not in sink["body"]
+
+
+def test_status_asks_for_sign_in_when_a_server_sent_no_credentials_answers_401(monkeypatch):
+    from types import SimpleNamespace
+
+    from tools.mcp import manager, models
+
+    def parked(sends_credentials):
+        return SimpleNamespace(
+            session=None, _park_reason="permanent", _auth_park=None, _header_auth_park="key",
+            _sends_header_credentials=sends_credentials,
+        )
+
+    for name, sends in (("bare-demo", False), ("keyed-demo", True)):
+        key = models._server_key(name, current=False)
+        monkeypatch.setitem(manager._store.servers, key, parked(sends))
+    monkeypatch.setattr(models, "_mcp_registry_scope", lambda: None)
+
+    rows = {row["name"]: row for row in manager.get_mcp_status(
+        {name: {"url": "https://mcp.example/mcp"} for name in ("bare-demo", "keyed-demo")})}
+
+    assert rows["bare-demo"]["needs_auth"] is True
+    assert rows["keyed-demo"]["needs_auth"] is False

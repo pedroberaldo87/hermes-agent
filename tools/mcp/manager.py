@@ -880,7 +880,11 @@ def get_mcp_status(configured: Optional[dict[str, dict]] = None, *, include_runt
             entry["error"] = connect_errors[name]
         elif status == "lazy":
             entry["tools"] = lazy_tools[name]
-        entry["needs_auth"] = bool(server is not None and not live and server._auth_park is not None)
+        # A 401 to a server sent no credentials is a sign-in waiting to happen (a portable or hand-written
+        # HTTP entry with no ``auth`` yet), not a plain failure.
+        entry["needs_auth"] = bool(server is not None and not live and (
+            server._auth_park is not None
+            or (server._header_auth_park is not None and not server._sends_header_credentials)))
         if server is not None and not live and server._header_auth_park is not None:
             entry["credentials_rejected"] = True
         result.append(entry)
