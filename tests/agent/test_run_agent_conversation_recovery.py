@@ -344,6 +344,10 @@ class TestRunConversationRecovery:
         unpunctuated = SimpleNamespace(content="Based on the results the best next step is to update the config", tool_calls=None)
         assert agent._should_treat_stop_as_truncated("stop", unpunctuated, [{"role": "tool", "content": "r"}]) is False
 
+    @pytest.mark.parametrize("ending", ["\u2705", "\u2714", "\u2764\ufe0f"])
+    def test_dingbat_emoji_is_a_natural_ending(self, agent, ending):
+        assert agent._has_natural_response_ending(f"I updated the config for you {ending}")
+
     def test_length_thinking_exhausted_skips_continuation(self, agent):
         """When finish_reason='length' but content is only thinking, skip retries."""
         self._setup_agent(agent)

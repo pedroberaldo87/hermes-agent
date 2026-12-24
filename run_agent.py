@@ -741,12 +741,16 @@ class AIAgent(
     @staticmethod
     def _has_natural_response_ending(content: str) -> bool:
         """Heuristic: does visible assistant text look intentionally finished?"""
-        stripped = (content or "").rstrip()
+        # U+FE0F only selects emoji presentation ("❤️"): judge the character before it.
+        stripped = (content or "").rstrip().rstrip("\ufe0f")
         if not stripped:
             return False
         last = stripped[-1]
         # Closing punctuation/brackets, a fenced-code close, or an emoji (Misc Symbols, Dingbats, Emoticons, ...).
-        return stripped.endswith("```") or last in '.!?:)"\']}。！？：）】」』》^' or ord(last) >= 0x1F300
+        return (
+            stripped.endswith("```") or last in '.!?:)"\']}。！？：）】」』》^'
+            or 0x2600 <= ord(last) <= 0x27BF or ord(last) >= 0x1F300
+        )
 
     def _is_ollama_glm_backend(self) -> bool:
         """Ollama-hosted GLM models misreport finish_reason='stop'. Matches only explicit Ollama signatures
