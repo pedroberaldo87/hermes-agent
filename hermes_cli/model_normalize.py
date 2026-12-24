@@ -75,6 +75,10 @@ _MATCHING_PREFIX_STRIP_PROVIDERS: frozenset[str] = frozenset({
 _CATALOGUE_PREFIX_REPAIR_PROVIDERS: frozenset[str] = frozenset({
     "nvidia"})
 
+# Regional / auth variants of a vendor whose ``vendor/`` prefix is just as redundant on them.
+_VARIANT_BASE_VENDOR: dict[str, str] = {
+    "minimax-cn": "minimax", "minimax-oauth": "minimax"}
+
 # Providers whose APIs require lowercase model IDs (Xiaomi rejects ``MiMo-V2.5-Pro`` copied from
 # marketing docs; only ``mimo-v2.5-pro`` works). Applied after matching-prefix stripping.
 _LOWERCASE_MODEL_PROVIDERS: frozenset[str] = frozenset({
@@ -135,7 +139,8 @@ def _strip_matching_provider_prefix(model_name: str, target_provider: str) -> st
     if normalized_target == "custom":
         return remainder.strip() if prefix.strip().lower() == "custom" else model_name
     normalized_prefix = _normalize_provider_alias(prefix)
-    return remainder.strip() if normalized_prefix and normalized_prefix == normalized_target else model_name
+    own_vendors = {normalized_target, _VARIANT_BASE_VENDOR.get(normalized_target)}
+    return remainder.strip() if normalized_prefix and normalized_prefix in own_vendors else model_name
 
 
 def detect_vendor(model_name: str) -> Optional[str]:

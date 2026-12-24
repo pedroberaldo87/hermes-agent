@@ -193,3 +193,8 @@ class TestColonProviderPrefixIsStrippedLikeSlash:
     ])
     def test_non_matching_colon_untouched(self, model, provider):
         assert normalize_model_for_provider(model, provider) == model
+
+
+@pytest.mark.parametrize("provider", ["minimax-cn", "minimax-oauth"])
+def test_minimax_variants_strip_base_vendor_prefix(provider):
+    assert normalize_model_for_provider("minimax/MiniMax-M2.7", provider) == "MiniMax-M2.7"
