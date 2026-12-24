@@ -1014,7 +1014,7 @@ function LegacyGroupChatWorkspace({ group, members, onBack, visible = true }: Gr
       return
     }
 
-    const viewport = sentinel.closest('[data-slot="scroll-area-viewport"]')
+    const viewport = sentinel.closest('[data-room-transcript]')
 
     if (viewport) {
       const onScroll = () => {
@@ -1029,12 +1029,16 @@ function LegacyGroupChatWorkspace({ group, members, onBack, visible = true }: Gr
     }
   }, [])
   useEffect(() => {
+    // The pane reuses this component across rooms; a read position belongs to one room.
+    stickToBottomRef.current = true
+  }, [group])
+  useEffect(() => {
     if (stickToBottomRef.current) {
       bottomSentinelRef.current?.scrollIntoView({
         block: 'end'
       })
     }
-  }, [room.log.length, room.running])
+  }, [group, room.log.length, room.running])
 
   // Retained-pane reopen (#89835 follow-up): a hot-mounted room pane stays
   // mounted while another workspace tab is active, so returning to it never
@@ -1306,6 +1310,9 @@ function LegacyGroupChatWorkspace({ group, members, onBack, visible = true }: Gr
       if (restored) {
         setComposerDraft(restored)
       }
+    } else {
+      // Your own message lands at the bottom: follow it even from further up.
+      stickToBottomRef.current = true
     }
   }
 
@@ -1341,6 +1348,8 @@ function LegacyGroupChatWorkspace({ group, members, onBack, visible = true }: Gr
       if (restored) {
         setComposerDraft(restored)
       }
+    } else {
+      stickToBottomRef.current = true
     }
   }
 

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import type * as GroupRounds from './group-rounds'
 import { translateBots } from './i18n-test-helper'
 
 // Room bodies go through the shell's message renderer (the 1:1 chat's code
@@ -44,6 +45,11 @@ vi.mock('@hermes/plugin-sdk', async () => {
     usePluginI18n: () => translateBots
   }
 })
+const sendToGroupChat = vi.hoisted(() => vi.fn())
+vi.mock('./group-rounds', async importOriginal => ({
+  ...(await importOriginal<typeof GroupRounds>()),
+  sendToGroupChat
+}))
 vi.mock('./avatar', () => ({ avatarColor: () => '#888', botAppearance: () => ({}), BotBadge: () => null }))
 vi.mock('./group-chat-parts', () => ({
   GroupClarifyCard: () => null,
@@ -85,6 +91,96 @@ it('renders member replies through the shell message renderer, resolving media o
     ['MEDIA:/tmp/local.png', 'true'],
     ['MEDIA:/tmp/remote.png', 'false']
   ])
+})
+
+it('leaves a reader who scrolled up in place when another reply arrives', async () => {
+  const scrollIntoView = vi.fn()
+  Element.prototype.scrollIntoView = scrollIntoView
+  const { $groupChats } = await import('./group-chat')
+  const { GroupChatWorkspace } = await import('./group-chat-view')
+  const first = { id: 'm1', thread: 'a', from: { kind: 'member' as const, name: 'builder' }, text: 'first', at: 1 }
+  const room = { log: [first], watermarks: {}, sessions: {}, engine: 'desktop' as const }
+
+  $groupChats.set({ Reading: room })
+  const { container, rerender } = render(<GroupChatWorkspace group="Reading" members={[{ name: 'builder' }]} />)
+
+  const transcript = container.querySelector('[data-room-transcript]')!
+  Object.defineProperties(transcript, {
+    clientHeight: { value: 200 },
+    scrollHeight: { value: 1000 },
+    scrollTop: { value: 100 }
+  })
+  fireEvent.scroll(transcript)
+  scrollIntoView.mockClear()
+
+  $groupChats.set({ Reading: { ...room, log: [first, { ...first, id: 'm2', text: 'second', at: 2 }] } })
+  // The SDK mock's useValue does not subscribe, so repaint by hand.
+  rerender(<GroupChatWorkspace group="Reading" members={[{ name: 'builder' }]} />)
+
+  expect(screen.getByText('second')).toBeTruthy()
+  expect(scrollIntoView).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['follows your own thread reply', 'Replying', 'a', 1],
+  ['stays put when your reply is refused', 'Refused', null, 0]
+])('%s after you scrolled up', async (_, group, accepted, scrolls) => {
+  const scrollIntoView = vi.fn()
+  Element.prototype.scrollIntoView = scrollIntoView
+  const { $groupChats } = await import('./group-chat')
+  const { groupComposerDraftKey, updateGroupComposerDraft } = await import('./group-panes')
+  const { GroupChatWorkspace } = await import('./group-chat-view')
+  const first = { id: 'm1', thread: 'a', from: { kind: 'member' as const, name: 'builder' }, text: 'first', at: 1 }
+  const room = { log: [first], watermarks: {}, sessions: {}, engine: 'desktop' as const }
+  sendToGroupChat.mockReturnValue(accepted)
+
+  $groupChats.set({ [group]: room })
+  updateGroupComposerDraft(groupComposerDraftKey(group, room), draft => ({
+    ...draft,
+    activeReplyThread: 'a',
+    replies: { a: 'mine' }
+  }))
+  const { container, rerender } = render(<GroupChatWorkspace group={group} members={[{ name: 'builder' }]} />)
+  const transcript = container.querySelector('[data-room-transcript]')!
+  Object.defineProperties(transcript, {
+    clientHeight: { value: 200 },
+    scrollHeight: { value: 1000 },
+    scrollTop: { value: 100 }
+  })
+  fireEvent.scroll(transcript)
+  scrollIntoView.mockClear()
+
+  fireEvent.submit(transcript.querySelector('form')!)
+  // The next line in the room, whether it is your reply or somebody else's.
+  $groupChats.set({ [group]: { ...room, log: [first, { ...first, id: 'm2', text: 'next', at: 2 }] } })
+  rerender(<GroupChatWorkspace group={group} members={[{ name: 'builder' }]} />)
+
+  expect(sendToGroupChat).toHaveBeenLastCalledWith(group, expect.anything(), 'mine', 'a', [])
+  expect(scrollIntoView).toHaveBeenCalledTimes(scrolls)
+})
+
+it('anchors the next room even after the reader scrolled up in the previous one', async () => {
+  const scrollIntoView = vi.fn()
+  Element.prototype.scrollIntoView = scrollIntoView
+  const { $groupChats } = await import('./group-chat')
+  const { GroupChatWorkspace } = await import('./group-chat-view')
+  const entry = { id: 'm1', thread: 'a', from: { kind: 'member' as const, name: 'builder' }, text: 'first', at: 1 }
+  const room = { log: [entry], watermarks: {}, sessions: {}, engine: 'desktop' as const }
+
+  $groupChats.set({ Before: room, After: room })
+  const { container, rerender } = render(<GroupChatWorkspace group="Before" members={[{ name: 'builder' }]} />)
+  const transcript = container.querySelector('[data-room-transcript]')!
+  Object.defineProperties(transcript, {
+    clientHeight: { value: 200 },
+    scrollHeight: { value: 1000 },
+    scrollTop: { value: 100 }
+  })
+  fireEvent.scroll(transcript)
+  scrollIntoView.mockClear()
+
+  rerender(<GroupChatWorkspace group="After" members={[{ name: 'builder' }]} />)
+
+  expect(scrollIntoView).toHaveBeenCalled()
 })
 
 it('removes Stop controls from historical working rows after the room settles', async () => {
