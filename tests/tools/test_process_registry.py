@@ -3003,3 +3003,14 @@ def test_model_not_found_notice_absent_when_fallback_chain_configured(monkeypatc
     text = _format_async(evt)
     assert text.count("SUBAGENT MODEL REJECTED") == 1
     assert "No fallback chain is configured" not in text
+
+
+def test_a_kill_logs_who_asked_for_it(registry, monkeypatch, caplog):
+    session = _make_session(sid="proc_logged", task_id="session-a")
+    registry._running[session.id] = session
+    monkeypatch.setattr(registry, "_signal_kill", lambda *a, **k: {"status": "killed"})
+
+    with caplog.at_level("INFO", logger="terminal_backends.process_registry"):
+        registry.kill_process(session.id, source="slash.stop")
+
+    assert "proc_logged (source=slash.stop, task=session-a" in caplog.text

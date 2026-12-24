@@ -1664,6 +1664,9 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
             if consume_output and not finalizing:
                 self._completion_consumed.add(session.id)
             return result
+        # A SIGTERM exit names no sender; record who asked, so it can be told from an outside signal.
+        logger.info("Killing background process %s (source=%s, task=%s, session=%s)",
+                    session.id, source, session.owner_task_id or "-", session.session_key or "-")
         try:
             early = self._signal_kill(session, consume_output)
             if early is not None:
