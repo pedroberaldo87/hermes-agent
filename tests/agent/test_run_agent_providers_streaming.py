@@ -1459,3 +1459,22 @@ class TestFallbackSetsOAuthFlag:
 
         assert result is True
         assert agent._is_anthropic_oauth is False
+
+
+def test_only_chunks_with_content_count_as_stream_progress():
+    from agent.chat_completion_helpers import _is_empty_keepalive_chunk
+
+    assert _is_empty_keepalive_chunk(_make_chunk())
+    assert not _is_empty_keepalive_chunk(_make_chunk(content="hi"))
+    assert not _is_empty_keepalive_chunk(_make_chunk(finish_reason="stop"))
+
+
+def test_statusless_stream_cut_is_the_only_transient_provider_error():
+    from agent.chat_completion_helpers import (
+        ProviderStreamError, _is_statusless_stream_cut, _provider_stream_error_from_text,
+    )
+
+    cut = _provider_stream_error_from_text("The file has four", "error")
+    assert isinstance(cut, ProviderStreamError)
+    assert _is_statusless_stream_cut(cut)
+    assert not _is_statusless_stream_cut(_provider_stream_error_from_text(_provider_sse_429_text(), "error_finish"))
