@@ -114,6 +114,24 @@ describe('Classic moveSessionToProject ordering and membership sync', () => {
     expect($sessions.get()[0]).toMatchObject({ cwd: '/work/old', project_id: 'p_old' })
   })
 
+  it('explains a chat that cannot be moved instead of showing the raw refusal code', async () => {
+    $projectTree.set([{ id: 'p_app', isAuto: false, label: 'App', path: '/work/app', repos: [], sessionCount: 0 }])
+    gwRequest.mockRejectedValueOnce(
+      Object.assign(new Error('runtime_coordination_required'), { data: { reason: 'runtime_coordination_required' } })
+    )
+
+    await expect(moveSessionToProject('s-1', 'p_app')).rejects.toThrow("can't be moved")
+
+    // The same code naming a writer that holds the chat is not permanent: it keeps the gateway's error.
+    gwRequest.mockRejectedValueOnce(
+      Object.assign(new Error('writer held'), {
+        data: { field: 'session_writer', reason: 'runtime_coordination_required' }
+      })
+    )
+
+    await expect(moveSessionToProject('s-1', 'p_app')).rejects.toThrow('writer held')
+  })
+
   it('keeps committed cwd and reports partial completion if the second membership write fails', async () => {
     recordPortalBackendProjectSupport(owner, true)
     $projectTree.set([{ id: 'p_app', isAuto: false, label: 'App', path: '/work/app', repos: [], sessionCount: 0 }])

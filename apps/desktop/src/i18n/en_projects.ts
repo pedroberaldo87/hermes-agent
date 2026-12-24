@@ -36,6 +36,7 @@ export const enProjects: Translations['sidebar']['projects'] = {
   moveFailed: 'Could not move session',
   moveNoFolder: 'That project has no folder to move into',
   moveBusy: 'Stop the running turn, then move the chat',
+  moveNotCoordinated: "This chat can't be moved (API chats can't). Start a new chat in the project instead",
   moveNoProjects: 'No other projects',
   reveal: 'Reveal in folder',
   copyPath: 'Copy path',

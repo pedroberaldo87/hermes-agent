@@ -36,6 +36,7 @@ export const zhProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   moveFailed: '无法移动会话',
   moveNoFolder: '该项目没有可移入的文件夹',
   moveBusy: '请先停止正在运行的回合，再移动该聊天',
+  moveNotCoordinated: '无法移动此聊天（API 聊天不支持移动）。请在该项目中新建聊天',
   moveNoProjects: '没有其他项目',
   reveal: '在文件夹中显示',
   copyPath: '复制路径',

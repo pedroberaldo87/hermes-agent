@@ -873,9 +873,15 @@ export async function moveSessionToProject(
     session_key: sessionId,
     ...(profile ? { profile } : {})
   }).catch((err: unknown) => {
-    throw (err as { data?: { reason?: string } })?.data?.reason === 'session_busy'
-      ? new Error(translateNow('sidebar.projects.moveBusy'))
-      : err
+    const { field, reason } = (err as { data?: { field?: string; reason?: string } })?.data ?? {}
+
+    // No frozen-policy receipt to rewrite, e.g. a chat served by the API server. The same code with a
+    // `field` names something else (another writer holds the chat) that a later move gets past.
+    if (reason === 'runtime_coordination_required' && !field) {
+      throw new Error(translateNow('sidebar.projects.moveNotCoordinated'))
+    }
+
+    throw reason === 'session_busy' ? new Error(translateNow('sidebar.projects.moveBusy')) : err
   })
 
   const moved = res.cwd || cwd

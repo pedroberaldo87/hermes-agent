@@ -36,6 +36,7 @@ export const frProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   moveFailed: 'Impossible de déplacer la session',
   moveNoFolder: "Ce projet n'a aucun dossier vers lequel effectuer le déplacement",
   moveBusy: 'Arrêtez le tour en cours, puis déplacez la discussion',
+  moveNotCoordinated: "Impossible de déplacer cette discussion (les discussions API ne le peuvent pas). Commencez-en une nouvelle dans le projet",
   moveNoProjects: 'Aucun autre projet',
   reveal: 'Afficher dans le dossier',
   copyPath: 'Copier le chemin',

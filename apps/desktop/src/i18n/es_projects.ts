@@ -36,6 +36,7 @@ export const esProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   moveFailed: 'No se pudo mover la sesión',
   moveNoFolder: 'Ese proyecto no tiene carpeta a la que mover',
   moveBusy: 'Detén el turno en curso y luego mueve el chat',
+  moveNotCoordinated: 'Este chat no se puede mover (los chats de API no se pueden). Inicia un chat nuevo en el proyecto',
   moveNoProjects: 'No hay otros proyectos',
   reveal: 'Revelar en carpeta',
   copyPath: 'Copiar ruta',

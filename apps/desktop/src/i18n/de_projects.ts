@@ -36,6 +36,7 @@ export const deProjects: NonNullable<TranslationOverrides['sidebar']>['projects'
   moveFailed: 'Session konnte nicht verschoben werden',
   moveNoFolder: 'Dieses Projekt hat keinen Ordner, in den verschoben werden kann',
   moveBusy: 'Beende zuerst den laufenden Durchgang und verschiebe dann den Chat',
+  moveNotCoordinated: 'Dieser Chat kann nicht verschoben werden (API-Chats nicht). Starte stattdessen einen neuen Chat im Projekt',
   moveNoProjects: 'Keine anderen Projekte',
   reveal: 'Im Ordner anzeigen',
   copyPath: 'Pfad kopieren',

@@ -36,6 +36,7 @@ export interface SidebarProjectsTranslations {
   moveFailed: string
   moveNoFolder: string
   moveBusy: string
+  moveNotCoordinated: string
   moveNoProjects: string
   reveal: string
   copyPath: string
