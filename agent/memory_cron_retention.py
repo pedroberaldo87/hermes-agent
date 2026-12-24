@@ -3,7 +3,7 @@
 A cron agent runs with memory on (``agent_context="cron"``), so a provider that keeps cron turns
 was handed every fire, and a quiet ``[SILENT]`` fire stored the job's own instructions again.
 :class:`CronRunRetention` records the run's outcome once, from its final reply. The manager asks it
-before each hand-off (``sync_turn``, ``on_session_end``); ``queue_prefetch`` is off for every cron run.
+before each hand-off (``sync_turn``, ``queue_prefetch``, ``on_session_end``).
 """
 from __future__ import annotations
 
@@ -45,9 +45,8 @@ class CronRunRetention:
         return self.outcome == "delivered"
 
     def admits_followups(self) -> bool:
-        """``queue_prefetch`` after the turn: never for cron. It warms the next turn's recall, and a cron
-        run has no next turn, so the query would only compete with interactive recalls."""
-        return not self.active
+        """``queue_prefetch`` after the turn: blocked once the run is known to have delivered nothing."""
+        return self.outcome != "undelivered"
 
     def admits_session_end(self, messages: Optional[list[dict[str, Any]]]) -> bool:
         """``on_session_end``: decided by the synced reply, else (no turn synced, e.g. an empty reply)

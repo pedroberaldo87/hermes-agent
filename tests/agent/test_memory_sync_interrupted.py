@@ -52,6 +52,18 @@ class TestSyncExternalMemoryForTurn:
         agent._memory_manager.sync_all.assert_not_called()
         agent._memory_manager.queue_prefetch_all.assert_not_called()
 
+    def test_cron_turn_syncs_without_queueing_a_recall(self):
+        """A cron run has one turn, so a recall queued after it is never read (#152517)."""
+        agent = _bare_agent()
+        agent.platform = "cron"
+
+        agent._sync_external_memory_for_turn(
+            original_user_message="Check the inbox.", final_response="Two new messages.", interrupted=False,
+        )
+
+        agent._memory_manager.sync_all.assert_called_once()
+        agent._memory_manager.queue_prefetch_all.assert_not_called()
+
     # --- Per-turn author (stashed by build_turn_context) -----------------
 
     def test_stashed_bot_author_reaches_sync_all(self):
