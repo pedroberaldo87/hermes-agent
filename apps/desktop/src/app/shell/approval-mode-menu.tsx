@@ -30,6 +30,7 @@ import {
   type ApprovalOwner,
   setApprovalModeForOwner
 } from '@/store/approval-mode'
+import { notifyError } from '@/store/notifications'
 import { $lastApprovalContentPane, isApprovalContentPane } from '@/store/session-focus'
 
 import { useApprovalOwnerRequester, useApprovalOwnerSync } from './approval-owner'
@@ -137,7 +138,9 @@ export function useApprovalModeStatusbarItem(
       <DropdownMenuSeparator />
       <DropdownMenuRadioGroup
         onValueChange={value => {
-          void setApprovalModeForOwner(requestGateway, owner, value as ApprovalMode).catch(() => undefined)
+          void setApprovalModeForOwner(requestGateway, owner, value as ApprovalMode).catch(error =>
+            notifyError(error, copy.title)
+          )
         }}
         value={read ? mode : ''}
       >

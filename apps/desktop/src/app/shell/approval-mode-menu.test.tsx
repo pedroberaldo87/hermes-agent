@@ -12,6 +12,7 @@ import { $activeTreeGroup, $hiddenTreePanes, $layoutTree } from '@/components/pa
 import { registry } from '@/contrib/registry'
 import { $approvalModes } from '@/store/approval-mode'
 import type * as Gateway from '@/store/gateway'
+import { $notifications, clearNotifications } from '@/store/notifications'
 import { $focusedTreePaneId } from '@/store/session-focus'
 import { providePortalPresentation } from '@/store/shell-presentation'
 import { stubMenuDomApis, stubResizeObserver } from '@/test/jsdom'
@@ -169,6 +170,27 @@ describe('approval mode statusbar item', () => {
       })
       expect(screen.getByRole('button', { name: /manual/i })).toBeTruthy()
     })
+  })
+
+  it('says why when the gateway refuses the write and keeps the confirmed mode', async () => {
+    clearNotifications()
+
+    const requestGateway = vi.fn(async (method: string) => {
+      if (method === 'config.set') {
+        throw new Error('approvals.mode is managed by your administrator')
+      }
+
+      return { value: 'smart' }
+    })
+
+    render(<Harness requestGateway={requestGateway} />)
+
+    fireEvent.pointerDown(await screen.findByRole('button', { name: /^smart$/i }), { button: 0 })
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /manual/i }))
+
+    await waitFor(() => expect($notifications.get().some(item => item.kind === 'error')).toBe(true))
+    expect(screen.getByRole('button', { name: /^smart$/i })).toBeTruthy()
+    clearNotifications()
   })
 
   it('syncs once the gateway opens instead of sitting on the pre-sync default', async () => {

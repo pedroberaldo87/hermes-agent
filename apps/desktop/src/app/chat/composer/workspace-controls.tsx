@@ -33,6 +33,7 @@ import {
 } from '@/store/approval-mode'
 import { copyFilePath } from '@/store/file-actions'
 import { revealFileInTree } from '@/store/layout'
+import { notifyError } from '@/store/notifications'
 import { $activeGatewayProfile } from '@/store/profile'
 import {
   $projectTree,
@@ -376,7 +377,9 @@ export function ComposerApprovalPill({
         <DropdownMenuSeparator />
         <DropdownMenuRadioGroup
           onValueChange={value => {
-            void setApprovalModeForOwner(requestGateway, owner, value as ApprovalMode).catch(() => undefined)
+            void setApprovalModeForOwner(requestGateway, owner, value as ApprovalMode).catch(error =>
+              notifyError(error, copy.title)
+            )
           }}
           value={mode ?? ''}
         >
