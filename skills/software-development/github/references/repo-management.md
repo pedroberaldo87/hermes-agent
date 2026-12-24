@@ -107,9 +107,9 @@ curl -s -X POST \
 git clone https://github.com/$GH_USER/my-new-project.git
 cd my-new-project
 
-# -- OR -- push an existing local directory. Create the repo WITHOUT "auto_init"
-# and "license_template" for this: either one adds a commit on the remote, and
-# the push below is then rejected.
+# -- OR -- push an existing local directory. Run this create call INSTEAD of the
+# one above, not after it. It leaves out "auto_init" and "license_template":
+# either one adds a commit on the remote, and the push below is then rejected.
 curl -s -X POST \
   -H "Authorization: token $GITHUB_TOKEN" \
   https://api.github.com/user/repos \
