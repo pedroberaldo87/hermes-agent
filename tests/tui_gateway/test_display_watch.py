@@ -197,3 +197,23 @@ def test_screen_start_and_stop_reach_the_models_turn_notes(tmp_path, monkeypatch
         if launcher.poll() is None:
             launcher.kill()
             launcher.wait(5)
+
+
+def test_idle_check_runs_under_each_profiles_terminal_policy(tmp_path, monkeypatch):
+    from bots.desktop import runtime
+    from terminal_backends.terminal_scope import get_terminal_scope
+    from tui_gateway import server
+
+    other = tmp_path / "profiles" / "other"
+    other.mkdir(parents=True)
+    (other / "config.yaml").write_text(
+        "terminal:\n  backend: docker\n  docker_volumes: ['/srv/other:/data']\n", encoding="utf-8")
+    seen: list = []
+    monkeypatch.setattr(runtime, "stop_if_idle", lambda: seen.append(get_terminal_scope()))
+    monkeypatch.setattr(server, "_hermes_home", str(tmp_path / "launch"))
+    monkeypatch.setattr(server, "_served_profile_homes", {other})
+    monkeypatch.setattr(server, "_last_idle_check", -1e9, raising=False)
+
+    server._poll_idle_screens()
+
+    assert any("/srv/other:/data" in (scope or {}).get("TERMINAL_DOCKER_VOLUMES", "") for scope in seen)

@@ -96,7 +96,10 @@ def _poll_runtime_files() -> None:
             _runtime_marks[key] = mark
             if first:  # seeding: display.status carries the current state
                 continue
-            payload = _display_snapshot()
+            # A sandbox-hosted screen is read through the terminal backend: resolve it from THIS profile.
+            with _session_profile_runtime_scope({"profile_home": None if home == Path(_hermes_home) else str(home)},
+                                                hydrate_secrets=False):
+                payload = _display_snapshot()
         finally:
             reset_hermes_home_override(token)
         _broadcast_global_event("display.status", payload)
@@ -119,7 +122,11 @@ def _poll_idle_screens() -> None:
     for home in _watched_lease_homes():
         token = set_hermes_home_override(home)
         try:
-            _bd_runtime.stop_if_idle()
+            # Without the profile's terminal policy a sandbox lookup falls back to the process env, which
+            # holds the launch profile's volumes (#161409).
+            with _session_profile_runtime_scope({"profile_home": None if home == Path(_hermes_home) else str(home)},
+                                                hydrate_secrets=False):
+                _bd_runtime.stop_if_idle()
         finally:
             reset_hermes_home_override(token)
 
