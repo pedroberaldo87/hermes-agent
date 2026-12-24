@@ -143,6 +143,14 @@ def test_normalize_parses_string_entries():
     assert entries == [call]
 
 
+def test_ui_lifecycle_treats_a_string_connector_entry_as_a_connector_call():
+    """The connector UI redaction path must see through a JSON-string entry."""
+    from tui_gateway.tool_progress import _connector_tool_lifecycle
+
+    call = {"name": "connectors__gmail__SEND_EMAIL", "arguments": {"to": "x"}}
+    assert _connector_tool_lifecycle("tool_call", {"calls": [json.dumps(call)]})
+
+
 @pytest.mark.parametrize("parse_site", ["calls_envelope", "entry_arguments"])
 def test_normalize_accepts_literal_newlines_inside_string_values(parse_site):
     """#119640: models leave raw newlines inside long values of a stringified envelope or

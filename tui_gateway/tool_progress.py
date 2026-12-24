@@ -248,7 +248,11 @@ def _connector_tool_lifecycle(name: str, args: dict) -> bool:
         return True
     if name != "tool_call" or not isinstance(args, dict):
         return False
-    calls = args.get("calls") if isinstance(args.get("calls"), list) else [args]
+    from session_rules.tool_call_entries import normalize_tool_call_entries
+
+    # Parsed entries see JSON-string envelopes and entries, which must be redacted like objects.
+    calls = normalize_tool_call_entries(args)[0] or (
+        args.get("calls") if isinstance(args.get("calls"), list) else [args])
     return any(isinstance(call, dict) and (call.get("name") == "manage_connections"
                or is_connector_name(call.get("name"))) for call in calls)
 
