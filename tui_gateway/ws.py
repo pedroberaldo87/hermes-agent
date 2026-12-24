@@ -684,6 +684,8 @@ class _WSDispatchLanes:
     async def _dispatch_shell(self, req: Any, previous: asyncio.Task | None) -> None:
         if previous is not None:
             await asyncio.wait({previous})
+        if self.send_failed.done():
+            return  # the link is dead: as on the serial lane, a queued command never runs
         try:
             await self.dispatch_one(req)
         except _SendFailed:

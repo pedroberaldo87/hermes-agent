@@ -337,3 +337,21 @@ async def test_shell_command_does_not_hold_the_next_prompt(rig, owner):
         sock.inbound.put_nowait(None)
         await asyncio.wait_for(task, timeout=5.0)
     assert log.index("done:1") < log.index("start:2") < log.index("done:2"), log
+
+
+@pytest.mark.asyncio
+async def test_a_queued_command_never_runs_once_a_reply_cannot_be_sent(rig, owner):
+    """The first command's reply fails: the one queued behind it must not run for a dead link."""
+    sock, gates, log = rig
+    gates["shell.exec"] = release = asyncio.Event()
+    sock.fail_ids.add(1)
+    task = asyncio.create_task(ws_mod.handle_ws(sock))
+    try:
+        sock.inbound.put_nowait(rpc(1, "shell.exec", session_id="live"))
+        sock.inbound.put_nowait(rpc(2, "shell.exec", session_id="live"))
+        sock.inbound.put_nowait(rpc(3, "prompt.submit", session_id="live"))
+        assert await settle(lambda: "done:3" in log), log  # both commands are queued by now
+    finally:
+        release.set()
+    await asyncio.wait_for(task, timeout=5.0)
+    assert "done:1" in log and "start:2" not in log, log
