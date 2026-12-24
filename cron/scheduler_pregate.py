@@ -95,7 +95,7 @@ def run_pre_agent_gates(job: dict, job_id: str, job_name: str, extra_prompt: Opt
         if ran_ok and not output:
             s.logger.info("Job '%s': script produced no output, skipping AI call.", job_name)
             s.note_cron_skipped(job)
-            return (True, "", s.SILENT_MARKER, None), None, None
+            return (True, s._quiet_script_doc(job_id, job_name), s.SILENT_MARKER, None), None, None
     return None, monitor_context, prerun_script
 
 

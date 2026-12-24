@@ -151,7 +151,8 @@ def test_real_preparation_refusals_keep_result_and_end_once(admitted, monkeypatc
     with _owner_execution(db, job):
         result = sched.run_job(job)
     if gate == "empty_prompt":
-        assert result == (True, "", sched.SILENT_MARKER, None)
+        assert (result[0], result[2], result[3]) == (True, sched.SILENT_MARKER, None)
+        assert "**Status:** silent (empty output)" in result[1]
     else:
         assert result[0] is False and result[3]
         if gate == "empty_payload":

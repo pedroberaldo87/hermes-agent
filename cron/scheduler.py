@@ -2106,6 +2106,17 @@ def _run_doc_header(job: dict, title: str, job_id: str, prompt: str, *, prompt_s
 _RunResult = tuple[bool, str, str, Optional[str]]
 
 
+def _quiet_script_doc(job_id: str, job_name: str) -> str:
+    """Audit record for a pre-run script that succeeded with no output, so the run is not a
+    zero-byte file. The status line keeps it out of ``context_from`` injection."""
+    return (
+        f"# Cron Job: {job_name}\n\n"
+        f"**Job ID:** {job_id}\n"
+        f"**Run Time:** {_hermes_now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+        "**Status:** silent (empty output)\n"
+    )
+
+
 def _prepare_job_prompt(
     job: dict, job_id: str, job_name: str, extra_prompt: Optional[str], cancel_event,
     prepared: Optional[dict] = None,
@@ -2150,7 +2161,7 @@ def _prepare_job_prompt(
     if prompt is None:
         logger.info("Job '%s': script produced no output, skipping AI call.", job_name)
         note_cron_skipped(job)
-        return (True, "", SILENT_MARKER, None), None
+        return (True, _quiet_script_doc(job_id, job_name), SILENT_MARKER, None), None
     return None, prompt
 
 
