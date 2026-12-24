@@ -270,6 +270,18 @@ class TestArgvConsistencyCheck:
         assert conflict("python -m x -p sam run", root) is True
         assert conflict("python -m x run", root) is False
 
+    def test_default_selector_names_the_root_home(self):
+        """Auto-started gateways pin the root home with ``--profile default``."""
+        from gateway.run import (
+            _looks_like_profile_conflict_from_cmdline as conflict,
+        )
+
+        root = Path("/home/x/.hermes")
+        for flag in ("--profile default", "--profile=default", "-p default"):
+            assert conflict(f"python -m hermes_cli.main {flag} gateway run", root) is False
+        named = Path("/home/x/.hermes/profiles/tim")
+        assert conflict("python -m hermes_cli.main --profile default gateway run", named) is True
+
     def test_consistency_contradiction_refuses_even_with_agreeing_record(
         self, profile_env
     ):
