@@ -376,8 +376,12 @@ async def _ensure_hosted_service(runner, authority):
             from persistence_assembly import store_location
             await asyncio.to_thread(import_standalone_rooms, store_location(authority_persistence(authority).scope),
                                     runtime_epoch=authority.epoch)
-            service = await asyncio.to_thread(CanonicalHostedRoomService, authority, loop)
-            authority.hosted_room_service = service
+            built = await asyncio.to_thread(CanonicalHostedRoomService, authority, loop)
+            # Hot-serve and the 1 s watcher can both get here. The first to publish wins: a
+            # replaced service would keep its supervisor thread with nothing left to stop it.
+            service = getattr(authority, 'hosted_room_service', None)
+            if service is None:
+                service = authority.hosted_room_service = built
         if not getattr(service, '_transport_installed', False):
             from gateway.session_hosted_transport import install_hosted_transport
             install_hosted_transport(runner.session_control_server, authority, asyncio.get_running_loop(),

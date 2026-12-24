@@ -199,3 +199,42 @@ def test_rejected_create_never_leaves_owner_only_reservation(tmp_path, monkeypat
             assert sorted(raced) == ['ok', 'permission_denied'], raced
             assert counts() == (5, 5)
         asyncio.run(probe())
+
+
+@pytest.mark.asyncio
+async def test_concurrent_ensure_publishes_one_hosted_service(monkeypatch):
+    """#168209: hot-serve and the worker watcher ensure the same authority at once."""
+    from contextlib import asynccontextmanager
+
+    from gateway import hosted_rooms_gateway_import, session_hosted_service, session_hosted_transport
+    import persistence_assembly
+
+    @asynccontextmanager
+    async def no_scope(authority):
+        yield
+
+    built, installed = [], []
+
+    class Service:
+        attest = None
+
+        def __init__(self, authority, loop):
+            self._transport_installed = False
+            built.append(self)
+
+    monkeypatch.setattr(session_hosted_service, 'async_owner_scope', no_scope)
+    monkeypatch.setattr(session_hosted_service, 'authority_persistence', lambda a: SimpleNamespace(scope=None))
+    monkeypatch.setattr(session_hosted_service, 'CanonicalHostedRoomService', Service)
+    monkeypatch.setattr(persistence_assembly, 'store_location', lambda scope: None)
+    monkeypatch.setattr(hosted_rooms_gateway_import, 'import_standalone_rooms', lambda *a, **k: None)
+    monkeypatch.setattr(session_hosted_transport, 'install_hosted_transport',
+                        lambda *a, **k: installed.append(a))
+    runner = SimpleNamespace(session_control_server=None)
+    authority = SimpleNamespace(hosted_room_service=None, epoch=1)
+
+    await asyncio.gather(*(session_hosted_service._ensure_hosted_service(runner, authority) for _ in range(2)))
+
+    assert len(built) == 2, 'both callers must reach construction for this to exercise the race'
+    assert authority.hosted_room_service in built
+    assert authority.hosted_room_service._transport_installed is True
+    assert len(installed) == 1
