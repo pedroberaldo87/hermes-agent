@@ -98,7 +98,25 @@ export const $reviewTurnBase = atom<Record<string, string>>({})
 // beyond the cap, the least-recently-captured cwd is evicted.
 const MAX_TURN_BASES = 8
 
-function recordTurnBase(cwd: string, sha: string): void {
+// Paths already untracked when each baseline was captured. A HEAD sha cannot
+// tell them apart from files the turn created, so 'lastTurn' subtracts these.
+const turnUntracked = new Map<string, Set<string>>()
+
+// `git status` lists a wholly untracked directory as one `dir/` row and splits it
+// into files once one of them is tracked, so a `dir/` entry covers what is under it.
+function wasUntracked(before: Set<string>, path: string): boolean {
+  for (let end = path.indexOf('/'); end !== -1; end = path.indexOf('/', end + 1)) {
+    if (before.has(path.slice(0, end + 1))) {
+      return true
+    }
+  }
+
+  return before.has(path)
+}
+
+function recordTurnBase(cwd: string, sha: string, untracked: Set<string>): void {
+  turnUntracked.set(cwd, untracked)
+
   const prev = $reviewTurnBase.get()
 
   if (prev[cwd] === sha) {
@@ -110,7 +128,11 @@ function recordTurnBase(cwd: string, sha: string): void {
   const rest = Object.entries(prev).filter(([key]) => key !== cwd)
 
   while (rest.length >= MAX_TURN_BASES) {
-    rest.shift()
+    const evicted = rest.shift()
+
+    if (evicted) {
+      turnUntracked.delete(evicted[0])
+    }
   }
 
   rest.push([cwd, sha])
@@ -251,7 +273,11 @@ export async function refreshReview(): Promise<boolean> {
 
     // Hide dep/build/cache dirs and OS noise even when the repo tracks them —
     // .gitignored paths are already dropped upstream by `git status`.
-    const files = result.files.filter(file => !isExcludedPath(file.path))
+    const before = scope === 'lastTurn' ? turnUntracked.get(cwd) : undefined
+
+    const files = result.files.filter(
+      file => !isExcludedPath(file.path) && !(file.status === '?' && before && wasUntracked(before, file.path))
+    )
 
     $reviewFiles.set(files)
 
@@ -807,14 +833,20 @@ $sessionStates.subscribe(states => {
     if (state.busy && !wasBusy) {
       const cwd = state.cwd?.trim()
 
-      if (cwd) {
-        void desktopGit()
-          ?.review?.revParse(cwd, 'HEAD')
-          .then(sha => {
-            if (sha) {
-              recordTurnBase(cwd, sha)
-            }
-          })
+      const review = desktopGit()?.review
+
+      if (cwd && review) {
+        void Promise.all([
+          review.revParse(cwd, 'HEAD'),
+          // Best-effort: without the snapshot, lastTurn keeps every untracked file.
+          review.list(cwd, 'uncommitted', null).catch(() => null)
+        ]).then(([sha, list]) => {
+          if (sha) {
+            const untracked = list?.files.filter(file => file.status === '?').map(file => file.path)
+
+            recordTurnBase(cwd, sha, new Set(untracked))
+          }
+        })
       }
     }
   }

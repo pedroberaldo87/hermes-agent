@@ -673,6 +673,31 @@ describe('turn baseline capture', () => {
     expect($reviewTurnBase.get()).toEqual({ '/repo': 'main-sha', '/tile': 'tile-sha' })
   })
 
+  it('leaves files that were untracked before the turn out of lastTurn', async () => {
+    const untracked = (path: string) => ({ ...file(path), status: '?' })
+    let after = false
+
+    stubReview({
+      revParse: vi.fn(async () => 'sha'),
+      // `scratch/` is split into its files once the turn commits one of them.
+      list: vi.fn(async () => ({
+        files: after
+          ? [untracked('old.ts'), untracked('new.ts'), untracked('scratch/notes.md')]
+          : [untracked('old.ts'), untracked('scratch/')]
+      }))
+    })
+
+    $sessionStates.set({ rt_snapshot: sessionState(true, '/repo') })
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    after = true
+    $reviewOpen.set(true)
+    $reviewScope.set('lastTurn')
+    await refreshReview()
+
+    expect($reviewFiles.get().map(f => f.path)).toEqual(['new.ts'])
+  })
+
   it('leaves the baseline empty when there is no git bridge', async () => {
     delete (window as unknown as { hermesDesktop?: unknown }).hermesDesktop
 
