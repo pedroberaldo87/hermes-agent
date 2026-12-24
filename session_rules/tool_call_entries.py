@@ -31,7 +31,7 @@ def normalize_tool_call_entries(args: dict) -> tuple[list[dict], str | None]:
     if raw_calls is None:
         if not str(args.get("name") or "").strip():
             return [], "tool_call requires 'calls' (an array of {name, arguments})"
-        raw_calls = [{"name": args.get("name"), "arguments": args.get("arguments")}]
+        raw_calls = [{key: value for key, value in args.items() if key != "calls"}]
     if isinstance(raw_calls, str):
         # Tolerate the model emitting the batch envelope as a JSON string —
         # mirror the per-entry `arguments` handling below (#114484). strict=False at
@@ -68,5 +68,11 @@ def normalize_tool_call_entries(args: dict) -> tuple[list[dict], str | None]:
                 return [], f"tool_call calls[{position}].arguments is not valid JSON: {e}"
         if not isinstance(raw_args, dict):
             return [], f"tool_call calls[{position}].arguments must be an object"
-        entries.append({"name": name, "arguments": raw_args})
+        entry = {"name": name, "arguments": raw_args}
+        stray = sorted(str(key) for key in raw if key not in ("name", "arguments"))
+        if stray and not raw_args:
+            # Parameters written beside 'name'. Marked, not refused: history readers must still name calls
+            # saved before; the dispatch seam refuses to run them with no arguments.
+            entry["stray_keys"] = stray
+        entries.append(entry)
     return entries, None

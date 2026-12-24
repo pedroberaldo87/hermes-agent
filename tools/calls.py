@@ -169,7 +169,7 @@ def _resolve_parked_bridge_call(
     off to ``handle_function_call`` so hooks and approval middleware run before revival.
     """
     entries, parse_err = normalize_tool_call_entries(args)
-    if parse_err or len(entries) != 1:
+    if parse_err or len(entries) != 1 or entries[0].get("stray_keys"):
         return None
     name = entries[0]["name"]
     if not isinstance(name, str) or not name.startswith("mcp__"):

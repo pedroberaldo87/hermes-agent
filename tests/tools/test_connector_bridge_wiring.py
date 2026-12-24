@@ -855,3 +855,17 @@ def test_connector_describe_reuses_cached_native_schema_from_search_and_scopes_b
         "ARTIFACTS_C": {"connector": "artifacts", "source": "native"},
     })
     assert [key[-1] for key in gw_bridge._NATIVE_SCHEMAS] == ["ARTIFACTS_B", "ARTIFACTS_C"]
+
+
+@pytest.mark.parametrize("payload", [
+    {"calls": [{"name": "session_search", "query": "x"}]},
+    {"name": "session_search", "query": "x"},
+], ids=["batch", "legacy"])
+def test_dispatch_refuses_parameters_written_beside_name(payload):
+    name, args, err = resolve_underlying_call(payload)
+    assert (name, args) == (None, {})
+    assert "['query'] outside 'arguments'" in err
+    # History readers still name the call, so a result saved under the target tool keeps its owner.
+    entries, parse_err = normalize_tool_call_entries(payload)
+    assert parse_err is None
+    assert [entry["name"] for entry in entries] == ["session_search"]
