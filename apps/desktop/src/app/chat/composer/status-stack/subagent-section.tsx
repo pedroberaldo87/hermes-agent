@@ -9,6 +9,7 @@ import { GlyphSpinner } from '@/components/ui/glyph-spinner'
 import { OverflowTip } from '@/components/ui/tooltip'
 import { useViewedInterval } from '@/hooks/use-viewed-interval'
 import { useI18n } from '@/i18n'
+import { displayModelName } from '@/lib/model-status-label'
 import { useSessionSlice } from '@/lib/use-session-slice'
 import type { SubagentPopoverTask } from '@/store/session-subagent-summary'
 import { $subagentsBySession, type SubagentProgress } from '@/store/subagents'
@@ -133,6 +134,7 @@ export function SubagentSection({ defaultCollapsed, seedCount = 0, seedTasks = [
     goal: string
     id: string
     line: string
+    model?: string
     onActivate?: () => void
     startedAt?: number
     status: 'queued' | 'running'
@@ -149,8 +151,16 @@ export function SubagentSection({ defaultCollapsed, seedCount = 0, seedTasks = [
       }
       onActivate={model.onActivate}
       trailing={
-        model.branch === undefined && model.startedAt === undefined ? undefined : (
+        model.branch === undefined && model.model === undefined && model.startedAt === undefined ? undefined : (
           <>
+            {model.model && (
+              <span
+                className="max-w-32 shrink truncate text-[0.65rem] text-(--ui-text-tertiary)"
+                data-slot="composer-subagent-model"
+              >
+                {displayModelName(model.model)}
+              </span>
+            )}
             {model.branch && (
               <span
                 className="max-w-32 shrink truncate text-[0.65rem] text-(--ui-text-tertiary)"
@@ -180,6 +190,7 @@ export function SubagentSection({ defaultCollapsed, seedCount = 0, seedTasks = [
       expanded: selected === item.id,
       goal: item.goal,
       id: item.id,
+      model: item.model || undefined,
       line: item.stream.at(-1)?.text || (item.status === 'queued' ? t.agents.queued : t.agents.waitingActivity),
       onActivate: () => setSelected(selected === item.id ? null : item.id),
       // A waiting child has not started: no timer counting its queue wait.

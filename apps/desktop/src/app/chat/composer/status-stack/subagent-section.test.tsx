@@ -132,3 +132,15 @@ it('reveals a truncated subagent goal on hover without disturbing the row', () =
     vi.useRealTimers()
   }
 })
+
+it('names the model each running child is on', () => {
+  upsertSubagent('owner', { subagent_id: 'child', goal: 'Review the plan', model: 'anthropic/claude-opus-4' })
+
+  const { container } = render(
+    <MemoryRouter>
+      <SubagentSection defaultCollapsed={false} sessionId="owner" />
+    </MemoryRouter>
+  )
+
+  expect(container.querySelector('[data-slot="composer-subagent-model"]')?.textContent).toMatch(/opus/i)
+})
