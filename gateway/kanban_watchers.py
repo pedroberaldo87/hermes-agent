@@ -167,7 +167,10 @@ class GatewayKanbanWatchersMixin:
             summary = event_payload.get("summary")
             if isinstance(summary, str) and summary:
                 prose_paths += adapter.extract_local_files(summary)[0]
-        if task is not None and getattr(task, "result", None):
+        # A result copied from the summary must not widen what gets uploaded: the payload's first
+        # summary line above is all a summary-only completion offers.
+        copied = isinstance(event_payload, dict) and event_payload.get("result_from_summary")
+        if task is not None and getattr(task, "result", None) and not copied:
             prose_paths += adapter.extract_local_files(str(task.result))[0]
         # A staged copy and the scratch original it was copied from are the
         # same deliverable; on a review handoff the original still exists, so

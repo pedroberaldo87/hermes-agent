@@ -965,7 +965,7 @@ def _cmd_edit(args: argparse.Namespace) -> int:
         )
     return _ok_or_err(
         ok,
-        f"cannot edit {args.task_id} (unknown id, or --result used on a task that is not done)",
+        f"cannot edit {args.task_id} (unknown id, or --result used on a task that is not done or archived)",
         f"Edited {args.task_id}",
     )
 

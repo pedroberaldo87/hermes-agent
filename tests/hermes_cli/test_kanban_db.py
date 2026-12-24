@@ -2002,3 +2002,14 @@ def test_archive_non_running_task_does_not_attempt_termination(kanban_home):
             (t,),
         ).fetchone()
         assert row is None
+
+
+def test_summary_only_completion_records_a_result_and_archived_cards_accept_a_backfill(kanban_home):
+    with kbc.connect() as conn:
+        task_id = kb.create_task(conn, title="t")
+        assert kb.complete_task(conn, task_id, summary="shipped the fix")
+        assert kb.get_task(conn, task_id).result == "shipped the fix"
+
+        assert kb.archive_task(conn, task_id)
+        assert kb.edit_task(conn, task_id, result="backfilled reason")
+        assert kb.get_task(conn, task_id).result == "backfilled reason"

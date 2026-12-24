@@ -2620,6 +2620,10 @@ def complete_task(
         conn, task_id, metadata, summary=summary, result=result,
     )
     handoff_summary = summary if summary is not None else result
+    # A summary-only completion still has to leave the card saying why it closed.
+    result_from_summary = _substantive_text(summary) and not _substantive_text(result)
+    if result_from_summary:
+        result = summary
     acceptance = prepare_acceptance(conn, task_id, expected_run_id, metadata)
     if acceptance is False:
         return False
@@ -2677,11 +2681,10 @@ def complete_task(
         event_summary = handoff_summary
         if prior_status == "review" and not event_summary:
             event_summary = _REVIEW_APPROVED_NOTE
-        _append_event(
-            conn, task_id, "completed",
-            _completed_event_payload(result, event_summary, verified_cards, metadata),
-            run_id=run_id,
-        )
+        payload = _completed_event_payload(result, event_summary, verified_cards, metadata)
+        if result_from_summary:
+            payload["result_from_summary"] = True
+        _append_event(conn, task_id, "completed", payload, run_id=run_id)
     _flag_phantom_prose_refs(conn, task_id, run_id, summary, result, verified_cards)
     # Success wipes the breaker counter (history stays on the event log).
     _clear_failure_counter(conn, task_id)
@@ -3007,7 +3010,7 @@ def edit_task(
     ]
     with write_txn(conn):
         status = _task_status(conn, task_id)
-        if status is None or (result is not None and status != "done"):
+        if status is None or (result is not None and status not in ("done", "archived")):
             return False
         assignments = []
         params = []
