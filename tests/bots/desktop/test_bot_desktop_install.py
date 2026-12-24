@@ -262,3 +262,13 @@ def test_install_slot_is_held_across_processes(tmp_path):
     finally:
         install.release(key)
     install.release(install.claim())  # freed: claimable again
+
+
+def test_every_streamed_line_is_kept_on_disk(monkeypatch):
+    """The pane's log dies with the pane; a failed install must still be readable afterwards."""
+    monkeypatch.setattr(install.shutil, "which", lambda name, *a, **k: "/usr/bin/" + name)
+    lines: list[str] = []
+    assert install.install_packages(ask_password=lambda: "", on_line=lines.append) == -1
+    logged = (runtime.state_dir() / "install.log").read_text(encoding="utf-8")
+    assert "apt-get install" in logged and "exit code -1" in logged
+    assert all(line in logged for line in lines) and lines

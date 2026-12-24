@@ -7,7 +7,8 @@ a password is needed the caller-supplied ``ask_password`` blocks on the card and
 to sudo's stdin (``-S``) exactly once, never logged, never placed on the command line. Output lines
 stream through ``on_line`` so the pane can show apt's progress; the return value is the exit code.
 
-One install per profile at a time; a second request while one runs is refused.
+One install per profile at a time; a second request while one runs is refused. Every streamed line is
+also appended to ``<state dir>/install.log``, so a failed install can still be read after the pane closes.
 """
 
 from __future__ import annotations
@@ -94,10 +95,38 @@ def install_packages(*, ask_password: Callable[[], str], on_line: Callable[[str]
             raise RuntimeError("no supported package manager (apt-get, dnf, pacman) found on this host")
         if key is None:
             key = claim()
-        return _run(cmd, ask_password=ask_password, on_line=on_line, timeout_seconds=timeout_seconds)
+        with _logged(cmd, on_line) as line:
+            code = _run(cmd, ask_password=ask_password, on_line=line, timeout_seconds=timeout_seconds)
+            _append_log(f"exit code {code}")
+            return code
     finally:
         if key is not None:
             release(key)
+
+
+def _append_log(text: str) -> None:
+    """Best effort: a log that cannot be written never fails the install."""
+    with contextlib.suppress(OSError):
+        path = runtime.state_dir() / "install.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+
+
+@contextlib.contextmanager
+def _logged(cmd: str, on_line: Callable[[str], None]):
+    """An ``on_line`` sink that also keeps each line, and whatever the install raised, on disk."""
+    _append_log(f"=== {time.strftime('%Y-%m-%dT%H:%M:%S%z')} {cmd}")
+
+    def line(text: str) -> None:
+        _append_log(text)
+        on_line(text)
+
+    try:
+        yield line
+    except Exception as exc:
+        _append_log(f"install failed: {exc}")
+        raise
 
 
 def _sudo_nopasswd() -> bool:
@@ -121,7 +150,7 @@ def _run(cmd: str, *, ask_password: Callable[[], str], on_line: Callable[[str], 
         if not _sudo_nopasswd():
             password = ask_password() or ""
             if not password:
-                on_line("install cancelled: no sudo password provided")
+                on_line("install cancelled: the sudo password request was cancelled, timed out, or could not be shown")
                 return -1
             # -S: read the password from stdin; -p '': no prompt text mixed into the streamed output.
             argv = ["sudo", "-S", "-p", "", *argv[1:]]
