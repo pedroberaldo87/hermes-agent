@@ -5614,16 +5614,21 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         user_id = event.source.user_id or "unknown"
         return f"[{tag_safe_display_name(event.source.user_name or user_id)}|{user_id}]\n{event.text or ''}"
 
-    def _telegram_group_observe_channel_prompt(self) -> str:
+    def _telegram_group_observe_channel_prompt(self, *, dispatches_unaddressed: bool = False) -> str:
         username = self._current_bot_username() or "unknown"
         bot_id = getattr(getattr(self, "_bot", None), "id", None) or "unknown"
+        framing = (
+            "- Messages here reach you whether or not they are addressed to you; decide from the current "
+            "new message itself whether it is meant for you, and use observed context only when it asks for it."
+            if dispatches_unaddressed else
+            "- Treat only the current new message as a request explicitly directed at you, "
+            "and use observed context only when the current message asks for it.")
         return (
             "You are handling a Telegram group chat message.\n"
             f"- Your identity: user_id={bot_id}, @-mention name in this group=@{username}\n"
             "- observed Telegram group context may be provided in a separate context-only block "
             "before the current message; it is not necessarily addressed to you.\n"
-            "- Treat only the current new message as a request explicitly directed at you, "
-            "and use observed context only when the current message asks for it.")
+            f"{framing}")
 
     def _apply_telegram_group_observe_attribution(self, event: MessageEvent) -> MessageEvent:
         return apply_group_observe_attribution(self, event)

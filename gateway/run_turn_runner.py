@@ -1307,7 +1307,8 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
                 if observed_group_context else persist_user_message_override)
             run_message, persist_user_message = _reply_context_model_message(
                 run_message, (ctx.persist_user_display_metadata or {}).get('reply_to'), persist_user_message)
-            api_message = _wrap_current_message_with_observed_context(run_message, observed_group_context)
+            api_message = _wrap_current_message_with_observed_context(
+                run_message, observed_group_context, channel_prompt=ctx.channel_prompt)
             kwargs = {"conversation_history": agent_history, "task_id": ctx.session_id}
             from gateway.session_api_turn import api_execution
             api = api_execution.get()

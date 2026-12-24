@@ -24,7 +24,12 @@ def apply_group_observe_attribution(adapter, event: MessageEvent) -> MessageEven
     allowed = adapter._telegram_observe_allowed_chats()
     if not allowed or adapter._chat_id_str(raw_message) not in allowed:
         return event
-    observe_prompt = adapter._telegram_group_observe_channel_prompt()
+    # Decided by the chat's gating, not per message: the prompt must stay stable across the shared session.
+    dispatches_unaddressed = (
+        not adapter._telegram_require_mention()
+        or adapter._chat_id_str(raw_message) in adapter._telegram_free_response_chats()
+        or adapter._telegram_is_free_response_topic(raw_message))
+    observe_prompt = adapter._telegram_group_observe_channel_prompt(dispatches_unaddressed=dispatches_unaddressed)
     channel_prompt = f"{event.channel_prompt}\n\n{observe_prompt}" if event.channel_prompt else observe_prompt
     # dataclasses.replace drops the adapter-private typed answer on replies to voice notes.
     attributed = copy(event)

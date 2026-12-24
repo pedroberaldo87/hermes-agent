@@ -1163,6 +1163,8 @@ def _build_replay_entry(
 _TELEGRAM_OBSERVED_CONTEXT_PROMPT_MARKER = "observed Telegram group context"
 _OBSERVED_GROUP_CONTEXT_HEADER = "[Observed Telegram group context - context only, not requests]"
 _CURRENT_ADDRESSED_MESSAGE_HEADER = "[Current addressed message - answer only this unless it explicitly asks you to use the observed context]"
+_TELEGRAM_UNADDRESSED_PROMPT_MARKER = "whether or not they are addressed to you"
+_CURRENT_UNADDRESSED_MESSAGE_HEADER = "[Current message - it may not be addressed to you; use the observed context only if it asks for it]"
 
 
 def _uses_telegram_observed_group_context(channel_prompt: Optional[str]) -> bool:
@@ -1330,12 +1332,16 @@ def _select_cached_agent_history(
     return persisted_history
 
 
-def _wrap_current_message_with_observed_context(message: Any, observed_context: Optional[str]) -> Any:
+def _wrap_current_message_with_observed_context(
+    message: Any, observed_context: Optional[str], *, channel_prompt: Optional[str] = None) -> Any:
     """Prepend observed Telegram context to the API-only current user turn."""
     if not observed_context:
         return message
 
-    prefix = f"{_OBSERVED_GROUP_CONTEXT_HEADER}\n{observed_context}\n\n{_CURRENT_ADDRESSED_MESSAGE_HEADER}\n"
+    header = (_CURRENT_UNADDRESSED_MESSAGE_HEADER
+              if _TELEGRAM_UNADDRESSED_PROMPT_MARKER in (channel_prompt or "")
+              else _CURRENT_ADDRESSED_MESSAGE_HEADER)
+    prefix = f"{_OBSERVED_GROUP_CONTEXT_HEADER}\n{observed_context}\n\n{header}\n"
 
     if isinstance(message, str):
         return f"{prefix}{message}"

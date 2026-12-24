@@ -1393,3 +1393,23 @@ def test_channel_posts_run_the_group_gates(guest_mode):
     # Guest mode still lets a group mention cross the allowlist.
     group = _group_message("hi @hermes_bot", chat_id=-200, entities=[_mention_entity("hi @hermes_bot")])
     assert adapter._should_process_message(group) is guest_mode
+
+
+def test_observe_framing_does_not_claim_address_when_every_message_is_dispatched():
+    from gateway.run import _CURRENT_ADDRESSED_MESSAGE_HEADER, _wrap_current_message_with_observed_context
+
+    adapter = _make_adapter(
+        require_mention=False,
+        allowed_chats=["-100"],
+        group_allowed_chats=["-100"],
+        observe_unmentioned_group_messages=True,
+    )
+    msg = _group_message("@other_user are we renewing this month?")
+    event = adapter._apply_telegram_group_observe_attribution(
+        adapter._build_message_event(msg, MessageType.TEXT, update_id=1004))
+
+    assert "observed Telegram group context" in event.channel_prompt
+    assert "explicitly directed at you" not in event.channel_prompt
+    wrapped = _wrap_current_message_with_observed_context(
+        event.text, "earlier chatter", channel_prompt=event.channel_prompt)
+    assert _CURRENT_ADDRESSED_MESSAGE_HEADER not in wrapped
