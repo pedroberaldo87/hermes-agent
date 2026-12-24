@@ -32,9 +32,15 @@ describe('new worktree dialog focus', () => {
   it('starts in the branch name field when the project picker is shown', async () => {
     const project = (id: string) => ({ id, isAuto: true, label: id, path: `/code/${id}`, repos: [], sessionCount: 0 })
     $projectTree.set([project('app'), project('other')] as never)
+
+    // The input's `autoFocus` normally wins, and Radix then skips its open
+    // autofocus. Drop that first call, as when the opener still holds focus, so
+    // Radix has to choose.
+    const focus = vi.spyOn(HTMLInputElement.prototype, 'focus').mockImplementationOnce(() => {})
     $worktreeDialog.set({ repoPath: '/code/app' })
     render(<WorktreeDialog />)
 
     await waitFor(() => expect(document.activeElement).toBe(screen.getByPlaceholderText('e.g. my-feature')))
+    focus.mockRestore()
   })
 })
