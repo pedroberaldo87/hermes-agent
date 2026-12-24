@@ -323,12 +323,12 @@ async def _resolve_container_fallback(
         getattr(env, "host_cwd", None) or "",
         getattr(env, "host_cwd_mount", None) or "/workspace",
     )
-    if translated:
-        p = Path(translated)
+    # The sandbox is POSIX whatever the host is: ``str()`` of a Windows-host path has backslashes.
+    target = translated or p.as_posix()
     # Bound the read INSIDE the sandbox: head -c caps at ingest-limit+1 (+1 distinguishes "at the
     # cap" from "over") so /dev/zero can't stream unbounded base64 into host memory. The input
     # redirect avoids argv (leading-dash paths); tr -d instead of GNU-only base64 -w0 (BusyBox).
-    cmd = f"head -c {_MAX_INGEST_BYTES + 1} < {shlex.quote(str(p))} | base64 | tr -d '\\n'"
+    cmd = f"head -c {_MAX_INGEST_BYTES + 1} < {shlex.quote(target)} | base64 | tr -d '\\n'"
     last_res: dict = {"returncode": 1, "output": ""}
     for attempt in range(2):
         last_res = await asyncio.to_thread(env.execute, cmd)
@@ -340,11 +340,11 @@ async def _resolve_container_fallback(
         diag = (last_res.get("output") or "").strip().splitlines()
         first = next((ln.strip() for ln in diag if ln.strip()), "")
         suffix = f" ({first[:200]})" if first else ""
-        raise SourceNotFound(f"could not read '{p}' inside the sandbox{suffix}", src=src, origin="container")
+        raise SourceNotFound(f"could not read '{target}' inside the sandbox{suffix}", src=src, origin="container")
     try:
         data = base64.b64decode(last_res.get("output", ""), validate=True)
     except Exception as exc:
-        raise NotAnImage(f"sandbox returned non-image data for '{p}': {exc}", src=src)
+        raise NotAnImage(f"sandbox returned non-image data for '{target}': {exc}", src=src)
     if len(data) > _MAX_INGEST_BYTES:
         raise SourceTooLarge("media exceeds size limit", src=src, origin="container")
     return _finalize(data, "", "container", src, permitted)

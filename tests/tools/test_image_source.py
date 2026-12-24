@@ -8,7 +8,7 @@ media caches and every other path is read inside the sandbox via exec-read.
 
 import base64
 import importlib
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -399,6 +399,27 @@ class TestExecReadSafety:
                     "/workspace/missing.png", isrc.ResolveContext(task_id="t1"))
         # Diagnostic surfaced — the user can act on it.
         assert "No such file or directory" in str(excinfo.value)
+
+    @pytest.mark.asyncio
+    async def test_windows_host_path_reaches_the_sandbox_with_forward_slashes(
+        self, tmp_path, monkeypatch
+    ):
+        """On a Windows host the path object renders backslashes, which the POSIX
+        sandbox reads as a different, nonexistent file."""
+        isrc = _reload(monkeypatch, tmp_path / "hermes")
+        calls = {}
+
+        def fake_execute(cmd, **kw):
+            calls["cmd"] = cmd
+            return {"returncode": 0, "output": base64.b64encode(PNG).decode()}
+
+        src = "/hermes/input/test image.png"
+        with patch("tools.image_source._get_active_env",
+                   return_value=SimpleNamespace(execute=fake_execute)):
+            await isrc._resolve_container_fallback(
+                PureWindowsPath(src), isrc.ResolveContext(task_id="t1"), src)
+
+        assert f"< '{src}' |" in calls["cmd"]
 
 
 class TestSvgNormalization:
