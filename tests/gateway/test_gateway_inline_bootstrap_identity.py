@@ -15,7 +15,7 @@ import base64
 import json
 import shlex
 import subprocess
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
 import pytest
@@ -64,6 +64,21 @@ def _forms(argv: list[str]) -> dict[str, list[str]]:
 @pytest.mark.parametrize("form", _forms([]))
 def test_bootstrap_launched_gateway_is_a_gateway(form: str, join: str) -> None:
     command_line = _JOINS[join]([str(t) for t in _forms(["gateway", "run", "--replace"])[form]])
+    assert looks_like_gateway_command_line(command_line)
+    assert _hermes_holder_subcommand(command_line) == "gateway"
+
+
+@pytest.mark.parametrize("join", _JOINS)
+def test_windows_venv_reentry_by_script_path_is_a_gateway(join: str) -> None:
+    """The relaunch source holds ``repr()``-escaped Windows paths (#160388)."""
+    root = PureWindowsPath(r"C:\Users\u\AppData\Local\hermes\hermes-agent")
+    python = PureWindowsPath(r"C:\venv\Scripts\python.exe")
+    script = str(root / "hermes_cli" / "main.py")
+    command = venv_sync.relaunch_command(
+        python, root, [script, "gateway", "run"], [str(python), script, "gateway", "run"], None)
+    # ``absolute()`` is host-specific, so pin the literal a Windows host emits.
+    command[-1] = command[-1].rsplit("runpy.run_path(", 1)[0] + f"runpy.run_path({script!r}, run_name='__main__')"
+    command_line = _JOINS[join](command)
     assert looks_like_gateway_command_line(command_line)
     assert _hermes_holder_subcommand(command_line) == "gateway"
 

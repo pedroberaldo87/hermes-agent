@@ -115,6 +115,10 @@ def _bootstrap_entry(source: str, argv: list[str]) -> list[str] | None:
     if match is None:
         return None
     target = match["target"]
+    if kind == "path":
+        # The path is read out of a ``repr()`` literal, so a Windows separator is still escaped
+        # (``\\``, or ``//`` once a reader normalized it). A leading UNC pair survives.
+        target = re.sub(r"(?<!^)([\\/])\1+", r"\1", target)
     if kind == "base64":
         import base64
         import binascii
