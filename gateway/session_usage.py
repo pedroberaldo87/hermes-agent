@@ -264,7 +264,9 @@ def tui_usage(stats: dict) -> dict:
         usage.update(context_used=used, context_max=maximum,
                      context_percent=max(0, min(100, round(used / maximum * 100))),
                      context_source=source, context_estimated=source != "provider_usage")
-    if stats.get("context_source") is not None:  # a compressor, sized or not (``_get_usage``'s ``if comp``)
+    # A compressor (sized or not, ``_get_usage``'s ``if comp``), or a committed compaction whose agent is
+    # gone: a resume after a lost compress reply learns the new count only from this snapshot.
+    if stats.get("context_source") is not None or stats.get("compression_count"):
         usage["compressions"] = stats.get("compression_count") or 0
     prompt_total, cache_read = stats.get("prompt_tokens") or 0, stats.get("cache_read_tokens") or 0
     if prompt_total > 0 and cache_read > 0:

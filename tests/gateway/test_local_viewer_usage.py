@@ -365,3 +365,11 @@ async def test_a_request_going_out_on_the_managed_local_server_moves_every_viewe
     frame = usage_frames[0]
     assert frame['payload']['usage']['cache_warm_until'] == frame['payload']['prompt_cache_warm_until'] == idle_end + 600
     EVENTS['session.usage'].payload.model_validate(frame['payload'])
+
+
+def test_usage_reports_a_compaction_count_when_no_compressor_figures_remain():
+    """A cold snapshot after a compress has no agent, so no ``context_source``: the badge still advances."""
+    from gateway.session_usage import tui_usage
+
+    assert tui_usage({"model": "m", "compression_count": 1})["compressions"] == 1
+    assert "compressions" not in tui_usage({"model": "m", "compression_count": 0})
