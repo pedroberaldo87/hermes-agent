@@ -6,6 +6,7 @@ import logging
 import enum
 import os
 import posixpath
+import sys
 import threading
 from contextlib import contextmanager
 from typing import Any, Dict, List, Optional
@@ -176,6 +177,7 @@ _NESTED_CHILDREN_NOTE = (
 
 def _build_child_system_prompt(
     *, workspace_path: Optional[str] = None, role: str = "leaf", max_spawn_depth: int = 2, child_depth: int = 1,
+    max_iterations: Optional[int] = None,
 ) -> str:
     """Focused system prompt for a child agent. role='orchestrator' appends a delegation-capability block (modeled on
     OpenClaw's buildSubagentSystemPrompt); its depth note is literal truth grounded in the passed config so the LLM
@@ -203,6 +205,13 @@ def _build_child_system_prompt(
         if _ctx_files.strip():
             parts.append(_CONTEXT_FILES_INTRO + _ctx_files.strip())
     parts.append(_COMPLETION_INSTRUCTIONS)
+    # Only a configured cap is worth saying (unlimited is sys.maxsize). Every sibling gets the same number.
+    if max_iterations is not None and max_iterations < sys.maxsize:
+        parts.append(
+            f"\nITERATION BUDGET:\nYou have at most {max_iterations} model turns for this task. Tool calls sent "
+            "together in one response share a turn, so batch the independent ones. As you approach the limit, stop "
+            "exploring and report what is done and what is left."
+        )
     if role == "orchestrator":
         child_note = _LEAF_CHILDREN_NOTE if child_depth + 1 >= max_spawn_depth else _NESTED_CHILDREN_NOTE
         parts.append(

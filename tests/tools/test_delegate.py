@@ -2097,5 +2097,17 @@ class TestAtomicChildCredentialBundle(unittest.TestCase):
             _resolve_delegation_credentials({"provider": "copilot", "model": "gpt-5"}, parent)
 
 
+class TestChildPromptIterationBudget(unittest.TestCase):
+    def test_finite_cap_is_disclosed_and_unlimited_is_not(self):
+        import sys
+
+        from agent.subagents.progress import _build_child_system_prompt
+
+        capped = _build_child_system_prompt(max_iterations=80)
+        self.assertIn("at most 80 model turns", capped)
+        self.assertNotIn("ITERATION BUDGET", _build_child_system_prompt(max_iterations=sys.maxsize))
+        self.assertNotIn("ITERATION BUDGET", _build_child_system_prompt())
+
+
 if __name__ == "__main__":
     unittest.main()
