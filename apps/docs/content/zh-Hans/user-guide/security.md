@@ -452,7 +452,8 @@ MCP（Model Context Protocol）服务器子进程接收**经过过滤的环境**
 从宿主机传递到 MCP stdio 子进程的变量仅限以下几项：
 
 ```
-PATH, HOME, USER, LANG, LC_ALL, TERM, SHELL, TMPDIR
+PATH, HOME, USER, LANG, LC_ALL, TERM, SHELL, TMPDIR,
+UV_CACHE_DIR, npm_config_cache, NPM_CONFIG_CACHE
 ```
 
 以及所有 `XDG_*` 变量。所有其他环境变量（API 密钥、token、密钥）均被**剥离**。

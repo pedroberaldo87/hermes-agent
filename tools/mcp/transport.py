@@ -889,7 +889,11 @@ def _tail_server_stderr(server_name: str, *, max_bytes: int = 8192, max_lines: i
         return ""
 
 
-_SAFE_ENV_KEYS = frozenset({"PATH", "HOME", "USER", "LANG", "LC_ALL", "TERM", "SHELL", "TMPDIR"})
+_SAFE_ENV_KEYS = frozenset({
+    "PATH", "HOME", "USER", "LANG", "LC_ALL", "TERM", "SHELL", "TMPDIR",
+    # Package-runner cache locations (paths, not credentials): dropping them sends a uvx/npx server's
+    # first build to $HOME, which the operator may have moved it off (slow network volume).
+    "UV_CACHE_DIR", "npm_config_cache", "NPM_CONFIG_CACHE"})
 
 # Windows process/location vars needed by launcher-style tools (e.g. Docker Desktop's MCP plugin discovery).
 _SAFE_ENV_KEYS_CASE_INSENSITIVE = frozenset({

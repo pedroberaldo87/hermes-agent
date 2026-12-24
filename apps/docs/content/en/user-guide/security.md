@@ -993,7 +993,8 @@ MCP (Model Context Protocol) server subprocesses receive a **filtered environmen
 Only these variables are passed through from the host to MCP stdio subprocesses:
 
 ```
-PATH, HOME, USER, LANG, LC_ALL, TERM, SHELL, TMPDIR
+PATH, HOME, USER, LANG, LC_ALL, TERM, SHELL, TMPDIR,
+UV_CACHE_DIR, npm_config_cache, NPM_CONFIG_CACHE
 ```
 
 Plus any `XDG_*` variables. All other environment variables (API keys, tokens, secrets) are **stripped**.

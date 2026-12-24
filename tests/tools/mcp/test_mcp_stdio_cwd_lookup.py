@@ -58,3 +58,10 @@ def test_bare_command_never_resolves_to_a_copy_in_the_cwd(tmp_path, monkeypatch:
     env = _build_safe_env({"PATH": str(empty_bin), "PATHEXT": ".PROBE"})
     command, _ = _resolve_stdio_command("probe-tool", env)
     assert command == "probe-tool"
+
+
+@pytest.mark.parametrize("name", ["UV_CACHE_DIR", "npm_config_cache"])
+def test_stdio_server_env_keeps_package_runner_cache_location(name, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(name, str(tmp_path))
+    env = _build_safe_env(None)
+    assert {key.upper(): value for key, value in env.items()}.get(name.upper()) == str(tmp_path)
