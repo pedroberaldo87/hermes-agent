@@ -14,3 +14,10 @@ def test_unpruned_cache_hogs_skips_pruned_dirs_and_small_entries(tmp_path):
     assert {name for name, _ in hogs} == {"campaign-x", "web"}
     assert not unpruned_cache_hogs(tmp_path, min_bytes=1 << 20)
     assert all(size >= 2048 for _, size in hogs)
+
+
+def test_unpruned_cache_hogs_leaves_package_manager_caches_alone(tmp_path):
+    for name in ("uv", "pnpm", "partials", "campaign-x"):
+        (tmp_path / "cache" / name).mkdir(parents=True)
+        (tmp_path / "cache" / name / "blob").write_bytes(b"x" * 2048)
+    assert [name for name, _ in unpruned_cache_hogs(tmp_path, min_bytes=1024)] == ["campaign-x"]

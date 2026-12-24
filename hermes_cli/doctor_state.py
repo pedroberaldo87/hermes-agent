@@ -244,10 +244,12 @@ def _check_directory_structure(should_fix: bool, f: Finding) -> None:
 # Cache-root entries at least this big that no pruner covers get a doctor warning.
 _UNPRUNED_CACHE_WARN_BYTES = 1 << 30
 _PRUNED_CACHE_DIRS = frozenset({"scratch", "terminal"})
+# The package manager's own caches (uv, pnpm, download partials): no pruner, but not task files either.
+_PM_CACHE_DIRS = frozenset({"uv", "pnpm", "partials"})
 
 
 def unpruned_cache_hogs(hermes_home: Path, min_bytes: int = _UNPRUNED_CACHE_WARN_BYTES) -> list[tuple[str, int]]:
-    """``(name, bytes)`` for ``cache/`` entries outside the pruned dirs that exceed *min_bytes*.
+    """``(name, bytes)`` for ``cache/`` entries, neither pruned nor PM-owned, that exceed *min_bytes*.
 
     Finished campaign trees parked at the cache root sat for weeks (95 GB on one host)
     because only ``scratch/`` and ``terminal/`` are reaped; doctor is where that shows."""
@@ -256,7 +258,8 @@ def unpruned_cache_hogs(hermes_home: Path, min_bytes: int = _UNPRUNED_CACHE_WARN
     cache = hermes_home / "cache"
     hogs: list[tuple[str, int]] = []
     try:
-        entries = [e for e in cache.iterdir() if e.is_dir() and not e.is_symlink() and e.name not in _PRUNED_CACHE_DIRS]
+        entries = [e for e in cache.iterdir() if e.is_dir() and not e.is_symlink()
+                   and e.name not in _PRUNED_CACHE_DIRS | _PM_CACHE_DIRS]
     except OSError:
         return hogs
     for entry in entries:
