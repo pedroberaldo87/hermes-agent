@@ -345,3 +345,47 @@ def test_folding_never_loads_a_plugin_file_into_memory(tmp_path):
             tracemalloc.stop()
         assert len(kept) == expected
         assert peak < 8 * 1024 * 1024, (trees, peak)
+
+
+def test_a_recorded_extra_only_a_member_declares_survives_a_resync(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from pm.install import _target_selection
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="core"\nversion="1"\n'
+                                             '[project.optional-dependencies]\nall=[]\n')
+    member = tmp_path / "plugin"
+    member.mkdir()
+    (member / "pyproject.toml").write_text('[project]\nname="member"\nversion="1"\n'
+                                           '[project.optional-dependencies]\npostgres=["fixturedep>=1"]\n')
+    package = SimpleNamespace(project_root=lambda: tmp_path, expected_stamp=lambda extras, **_: "stamp")
+
+    enabled, _, _ = _target_selection(package, {"extras": ["all", "postgres", "gone"]}, extras=None,
+                                      inputs={"plugin_dirs": [member]}, repair=False, shipped=None, frozen=None)
+
+    assert enabled == ["all", "postgres"]
+
+
+def test_an_update_trials_a_member_with_its_recorded_extra(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from pm.plugin_eviction import _EvictingUpdate
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="core"\nversion="1"\n'
+                                             '[project.optional-dependencies]\nall=[]\n')
+    member = tmp_path / "plugin"
+    member.mkdir()
+    (member / "pyproject.toml").write_text('[project]\nname="member"\nversion="1"\n'
+                                           '[project.optional-dependencies]\npostgres=["fixturedep>=1"]\n')
+    built = []
+    update = object.__new__(_EvictingUpdate)
+    update.package = SimpleNamespace(project_root=lambda: tmp_path, expected_stamp=lambda extras, **_: "stamp",
+                                     apply=lambda extras, **_: built.append(extras))
+    update.fact, update.base, update.explicit = {"extras": ["all", "postgres"]}, ["all"], True
+    update.selection = {"extras": None, "shipped": None, "frozen": None}
+    monkeypatch.setattr(update, "_effective_members", list)
+
+    assert update.try_member([], member)
+    assert built == [["all", "postgres"]]

@@ -366,6 +366,14 @@ class _EvictingUpdate:
 
         return select_workspace_members(list(dict.fromkeys(candidates)))
 
+    def _extras_for(self, members: list[Path]) -> list[str]:
+        """What a commit of *members* would select: ``base`` plus the recorded extras only they declare,
+        so a trial build blames the plugin whose extra no longer resolves instead of the commit failing."""
+        from pm.install import _target_selection
+
+        return _target_selection(self.package, self.fact, inputs={"plugin_dirs": members},
+                                 repair=False, **self.selection)[0]
+
     def _base_is_current(self) -> bool:
         from pm.install import _runtime_state_matches, _target_selection
 
@@ -414,7 +422,7 @@ class _EvictingUpdate:
                 return
             base_members = self._effective_members(baseline)
             if base_members or not self._base_is_current():
-                self.package.apply(self.base, explicit=self.explicit, plugin_dirs=base_members,
+                self.package.apply(self._extras_for(base_members), explicit=self.explicit, plugin_dirs=base_members,
                                    skip_invalid_secondary=True)
         except InstallError as failure:
             self.evict_enabled(failure)
@@ -432,7 +440,7 @@ class _EvictingUpdate:
         if not members:
             fitting.append(member)
             return True
-        verdict = _trial(self.package, self.base, self.explicit, members)
+        verdict = _trial(self.package, self._extras_for(members), self.explicit, members)
         if verdict is None:
             fitting.append(member)
             return True

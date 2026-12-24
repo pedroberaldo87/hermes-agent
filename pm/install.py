@@ -794,8 +794,26 @@ def _extra_key(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def _still_declared(package, recorded: list[str]) -> list[str]:
-    """The recorded extras this tree still declares.
+def _member_extras(plugin_dirs) -> set[str]:
+    """Extra keys the workspace members declare; ``uv sync --all-packages --extra`` selects those too."""
+    import tomllib
+
+    from pm.plugin_declarations import read_python_declaration
+    from pm.workspace import member_sources
+
+    keys: set[str] = set()
+    for source in member_sources(plugin_dirs).values():
+        pyproject = read_python_declaration(source).pyproject
+        if pyproject is not None:
+            document = tomllib.loads(pyproject.read_text(encoding="utf-8-sig"))
+            keys.update(_extra_key(extra) for extra in document.get("project", {}).get("optional-dependencies", {}))
+    return keys
+
+
+def _still_declared(package, recorded: list[str], plugin_dirs=None) -> list[str]:
+    """The recorded extras this tree or a workspace member still declares.
+
+    *plugin_dirs* are the members of the build being selected; ``None`` discovers the enabled ones.
 
     An extra the source removed (``hindsight``) would otherwise ride the ledger
     into every later ``uv sync`` and fail it with "Extra is not defined". Only
@@ -809,16 +827,23 @@ def _still_declared(package, recorded: list[str]) -> list[str]:
     if not (root / "pyproject.toml").is_file():
         return list(recorded)
     declared = {_extra_key(extra) for extra in declared_extras(root)}
+    if any(_extra_key(extra) not in declared for extra in recorded):
+        if plugin_dirs is None:
+            from pm.workspace import build_member_dirs
+
+            plugin_dirs = build_member_dirs(recorded)
+        declared |= _member_extras(plugin_dirs)
     return [extra for extra in recorded if _extra_key(extra) in declared]
 
 
-def _carried(package, recorded: list[str]) -> list[str]:
+def _carried(package, recorded: list[str], plugin_dirs=None) -> list[str]:
     """The recorded extras a sync carries forward: still declared and not dropped by the user
     (`hermes pm install --without NAME`). An explicit request still enables a declined extra."""
     from pm.extras import declined_extras
 
     refused = declined_extras(package.project_root())
-    return [extra for extra in _still_declared(package, recorded) if _extra_key(extra) not in refused]
+    return [extra for extra in _still_declared(package, recorded, plugin_dirs)
+            if _extra_key(extra) not in refused]
 
 
 def venv_is_current(*, extras: list[str] | None = None, plugins: Members | Candidates | None = None,
@@ -841,8 +866,9 @@ def venv_is_current(*, extras: list[str] | None = None, plugins: Members | Candi
             or not isinstance(fact.get("extras"), list)
             or any(not isinstance(extra, str) for extra in fact["extras"])):
         raise ValueError("invalid recorded dependency state")
-    enabled = sorted(set(_carried(package, fact["extras"])) | set(extras or []))
-    stamp = package.expected_stamp(enabled, **_member_inputs(plugins))
+    inputs = _member_inputs(plugins)
+    enabled = sorted(set(_carried(package, fact["extras"], inputs.get("plugin_dirs"))) | set(extras or []))
+    stamp = package.expected_stamp(enabled, **inputs)
     return _runtime_state_matches(fact, stamp, project_root=root)
 
 
@@ -939,7 +965,8 @@ def _target_selection(package, fact: dict, *, extras, inputs: dict, repair: bool
         return enabled, stamp, {"repair": True}
     # The first writable generation replaces, rather than layers on,
     # the payload. Retain its extras until a recorded selection owns them.
-    enabled = sorted(set(_carried(package, fact.get("extras", shipped or []))) | set(extras or []))
+    recorded = _carried(package, fact.get("extras", shipped or []), inputs.get("plugin_dirs"))
+    enabled = sorted(set(recorded) | set(extras or []))
     return enabled, package.expected_stamp(enabled, **inputs), inputs
 
 
