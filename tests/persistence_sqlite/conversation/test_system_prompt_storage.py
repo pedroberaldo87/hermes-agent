@@ -322,3 +322,18 @@ def test_compact_rows_omit_hash_and_never_read_prompt_blob(db, monkeypatch):
     assert "system_prompt_hash" not in rows[0]
     assert "system_prompt" not in rich
     assert "system_prompt_hash" not in rich
+
+
+def test_undecodable_prompt_cell_degrades_one_row_instead_of_failing_the_listing(db):
+    create_session(db, "bad", "cli", system_prompt="check \u2713")
+    create_session(db, "good", "cli", system_prompt="healthy prompt")
+    # A prompt cut inside a three-byte character (e2 9c of e2 9c 93).
+    db._conn.execute(
+        "UPDATE system_prompts SET prompt = CAST(X'636865636B20E29C' AS TEXT) "
+        "WHERE hash = (SELECT system_prompt_hash FROM sessions WHERE id = 'bad')"
+    )
+
+    listed = {row["id"]: row["system_prompt"] for row in list_sessions_rich(db)}
+
+    assert listed == {"bad": "check \ufffd", "good": "healthy prompt"}
+    assert get_session(db, "bad")["system_prompt"] == "check \ufffd"

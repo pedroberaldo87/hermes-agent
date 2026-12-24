@@ -3,6 +3,7 @@ session preview shape, LIKE escaping, id chunking, file identity and the cross-p
 
 import contextlib
 import errno
+import functools
 import json
 import logging
 import os
@@ -23,6 +24,11 @@ TITLE_SOURCE_USER = "user"
 
 
 _PREVIEW_MAX_CHARS = PREVIEW_MAX_CHARS
+
+
+# ``text_factory`` for state.db connections: one TEXT cell holding invalid UTF-8 reads with U+FFFD
+# instead of aborting the whole ``fetchall`` ("Could not decode to UTF-8") and every row with it.
+lossy_text = functools.partial(str, encoding="utf-8", errors="replace")
 
 
 def escape_like(text: str) -> str:
