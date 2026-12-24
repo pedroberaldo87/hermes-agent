@@ -9,6 +9,7 @@ import errno
 import logging
 import os
 import signal as _signal
+import stat
 import threading
 import time
 from collections.abc import Generator, Iterable
@@ -48,6 +49,8 @@ _NON_MCP_CHILD_CMDLINE_MARKERS: tuple[str, ...] = (
     "-dorg.eclipse.equinox.launcher",
     "eclipse.jdt.ls",
     "org.eclipse.equinox.launcher_",
+    # Restart-safe cron worker (and its systemd-run wrapper), spawned from a cron thread.
+    "--external-worker-file",
 )
 
 
@@ -474,7 +477,23 @@ def _snapshot_child_pids() -> set[int]:
         return set()
 
 
-def _filter_mcp_children(pids: set[int]) -> set[int]:
+def _has_foreign_stderr(pid: int, stderr_fd: int) -> bool:
+    """True when *pid* writes stderr to a pipe or socket other than *stderr_fd*'s, so another
+    thread spawned it. Files and devices prove nothing (a server may redirect its own stderr),
+    and neither does a platform without ``/proc``."""
+    try:
+        theirs = os.stat(f"/proc/{pid}/fd/2")
+        ours = os.fstat(stderr_fd)
+    except OSError:
+        return False
+    if not (stat.S_ISFIFO(theirs.st_mode) or stat.S_ISSOCK(theirs.st_mode)):
+        return False
+    return (theirs.st_dev, theirs.st_ino) != (ours.st_dev, ours.st_ino)
+
+
+def _filter_mcp_children(pids: set[int], stderr_fd: Optional[int] = None) -> set[int]:
+    """Drop children that are not the stdio server from a spawn-window snapshot delta.
+    *stderr_fd* is the errlog handed to that server."""
     if not pids:
         return pids
     try:
@@ -488,6 +507,8 @@ def _filter_mcp_children(pids: set[int]) -> set[int]:
         except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
             continue
         if is_owner_death_supervisor(argv):
+            continue
+        if stderr_fd is not None and _has_foreign_stderr(pid, stderr_fd):
             continue
         if not any(marker in arg for arg in argv[1:] for marker in _NON_MCP_CHILD_CMDLINE_MARKERS):
             kept.add(pid)

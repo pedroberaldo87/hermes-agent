@@ -1263,7 +1263,8 @@ class MCPServerTask:
         stderr = _StderrTee(_get_mcp_stderr_log())
         try:
             async with stdio_client(server_params, errlog=stderr.sink) as (read_stream, write_stream):
-                new_pids = _lifecycle._filter_mcp_children(_lifecycle._snapshot_child_pids() - pids_before)
+                new_pids = _lifecycle._filter_mcp_children(
+                    _lifecycle._snapshot_child_pids() - pids_before, stderr.sink.fileno())
                 if new_pids:
                     _track_spawned_children(self.name, new_pids)
                 self._stdio_child_pids = set(new_pids)
