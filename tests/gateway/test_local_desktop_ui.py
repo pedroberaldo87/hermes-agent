@@ -10,8 +10,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from agent.delegation_context import delegated_child_context
 from gateway import local_desktop_ui, local_viewer_events, session_server_requests
-from gateway.session_context import clear_session_vars, set_session_vars
+from gateway.session_context import clear_session_vars, set_current_session_id, set_session_vars
 from tools import desktop_ui
 from terminal_backends.process_registry import process_registry
 
@@ -46,6 +47,7 @@ class _Fanout:
 @pytest.fixture
 def window(monkeypatch):
     monkeypatch.setattr(local_desktop_ui, "_turns", {})
+    monkeypatch.setattr(local_desktop_ui, "_turns_by_route", {})
     monkeypatch.setattr(local_desktop_ui, "_preview_bridge", {})
     monkeypatch.setattr(local_desktop_ui, "_tour_bridge", {})
     monkeypatch.setattr(local_desktop_ui, "_process_routes", {})
@@ -84,6 +86,19 @@ def test_window_events_reach_the_turns_stream(window):
     assert window.published[-1] == ("preview.open", {"url": "https://example.com"})
     local_viewer_events.restore(window.agent, sinks)
     assert "failed: " in _emit("preview.open", {"url": "https://example.com"})
+
+
+def test_window_events_follow_the_turn_across_a_session_id_rotation(window):
+    tokens = set_session_vars(session_id="phys", session_key="agent:main:local:dm:1")
+    sinks = local_viewer_events.wire(window.turn, window.agent)
+    set_current_session_id("compressed-child")
+    assert json.loads(_emit("preview.open", {"url": "https://example.com"})) == {"success": True}
+    assert window.published[-1] == ("preview.open", {"url": "https://example.com"})
+    with delegated_child_context("delegated-child"):
+        assert "failed: " in _emit("preview.open", {"url": "https://example.com"})
+    local_viewer_events.restore(window.agent, sinks)
+    assert "failed: " in _emit("preview.open", {"url": "https://example.com"})
+    clear_session_vars(tokens)
 
 
 def test_gui_reads_are_server_requests_to_the_session_viewers(window):

@@ -76,6 +76,8 @@ _TOUR_BRIDGE_UNAVAILABLE = json.dumps({
 _lock = threading.Lock()
 # turn key (the turn's bound HERMES_SESSION_ID) -> publish(event_type, payload) of the live turn
 _turns: dict[str, Callable[[str, dict[str, Any]], None]] = {}
+# route session key -> publish of the live turn: compression rotates the session id mid-turn, never this
+_turns_by_route: dict[str, Callable[[str, dict[str, Any]], None]] = {}
 # canonical session id -> {"state": "answered"|"unanswered", "retry_at": monotonic}
 _preview_bridge: dict[str, dict] = {}
 # canonical session id -> "answered" | "unanswered" (main: the session record's ``tour_bridge``)
@@ -90,10 +92,13 @@ _process_sinks_installed = False
 
 def _emit(sid, event, payload) -> None:
     """``desktop_ui`` sink: publish *event* on the stream of the turn that raised it."""
+    from agent.delegation_context import is_delegated_child_context
     from gateway.session_context import get_session_env
     keys = [str(sid or ""), get_session_env("HERMES_SESSION_ID", "")]
+    # A delegated child inherits the parent's route key but never drives the parent's window.
+    route_key = "" if is_delegated_child_context() else get_session_env("HERMES_SESSION_KEY", "")
     with _lock:
-        publish = next((_turns[key] for key in keys if key and key in _turns), None)
+        publish = next((_turns[key] for key in keys if key and key in _turns), None) or _turns_by_route.get(route_key)
     if publish is None:
         # Raised outside a local-viewer turn (a messaging route, a background thread): no window.
         raise RuntimeError("no Hermes desktop window is attached to this turn")
@@ -331,6 +336,7 @@ def wire(turn, agent):
         _workspace_routes[key] = (owner[0], owner[1], process_key, publish)
         if process_key:
             _process_routes[process_key] = (owner[0], owner[1])
+            _turns_by_route[process_key] = publish
     agent.read_terminal_callback = _read_block(turn, agent, "terminal.read", _TERMINAL_READ_TIMEOUT_S)
     agent.read_preview_callback = _read_block(turn, agent, "preview.read", _PREVIEW_READ_TIMEOUT_S)
     agent.drive_preview_callback = lambda payload: _preview_action(turn, agent, dict(payload or {}))
@@ -351,5 +357,7 @@ def release(token) -> None:
     with _lock:
         if _turns.get(key) is publish:
             _turns.pop(key, None)
+        for route_key in [k for k, live in _turns_by_route.items() if live is publish]:
+            _turns_by_route.pop(route_key, None)
         if (_workspace_routes.get(key) or (None,) * 4)[3] is publish:
             _workspace_routes.pop(key, None)
