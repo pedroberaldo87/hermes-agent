@@ -226,3 +226,24 @@ class TestEmbeddedDaemonOverlayFlag:
         command = popen.call_args.args[0]
         assert command[:2] == ["/usr/bin/cua-driver", "serve"]
         assert "--no-overlay" in command
+
+
+def test_cursor_toggle_sends_only_the_arguments_the_driver_accepts():
+    from types import SimpleNamespace
+
+    from tools.computer_use.cua_backend import CuaDriverBackend
+
+    sent = []
+    fake = SimpleNamespace(_action=lambda name, args: sent.append((name, args)))
+    CuaDriverBackend.set_agent_cursor_enabled(fake, False)
+
+    assert sent == [("set_agent_cursor_enabled", {"enabled": False})]
+
+
+def test_a_lent_computer_hides_the_cursor_only_when_configured():
+    from tools.computer_use.cua_backend_device import DeviceCuaBackend
+
+    # The host's auto-detection must not decide for the computer being driven.
+    for cfg, expected in (({}, False), ({"computer_use": {"no_overlay": True}}, True)):
+        with patch("hermes_cli.config.load_config", return_value=cfg), patch("sys.platform", "darwin"):
+            assert DeviceCuaBackend._overlay_off_wanted(None) is expected

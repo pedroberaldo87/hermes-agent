@@ -31,7 +31,7 @@ from typing import Any, Callable
 
 from tools.user_device.routes import without_asking_user
 from terminal_backends.environment import FileFetchError
-from tools.computer_use.cua_backend import CuaDriverBackend
+from tools.computer_use.cua_backend import CuaDriverBackend, _computer_use_cfg
 from tools.computer_use.cua_backend_session import (
     _NO_JSON, _AsyncBridge, _CuaDriverSession, _cli_result, _outcome_unknown, cli_json)
 from tools.builtin.files.tool import _get_file_ops
@@ -221,6 +221,11 @@ class DeviceCuaBackend(CuaDriverBackend):
 
     def _open_transport(self) -> None:
         self._session.start()
+
+    def _overlay_off_wanted(self) -> bool:
+        """Only an explicit ``computer_use.no_overlay``: the auto-detection reads this host's OS and display,
+        not those of the computer being driven, whose owner needs to see the agent's pointer."""
+        return bool(_computer_use_cfg().get("no_overlay"))
 
     def stop(self) -> None:
         self.notebook.close()
