@@ -59,7 +59,7 @@ def test_messaging_card_shows_mirrored_api_server_enabled_without_local_config(s
     (os.getpid(), (True, True, "connected")),
     # Left in the record by a previous gateway process: says nothing about the running one.
     (os.getpid() + 1, (False, False, "disabled")),
-])
+], ids=["current-writer", "previous-writer"])  # the default ids would carry the PID and differ on every run
 def test_messaging_card_counts_a_connected_adapter_as_configured_without_env_file(served_root, writer_pid, expected):
     """A token supplied only to the gateway's process (systemd credential) is in no ``.env``."""
     from hermes_cli.web_routers import messaging
