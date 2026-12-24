@@ -53,11 +53,14 @@ _lock = threading.RLock()
 def _db_path() -> Path:
     """Shared cron DB path. The ``cron.executions`` override wins when installed so redirecting the
     executions ledger also redirects the incident table (they must stay in the SAME database); then
-    this module's own override, then the canonical profile home."""
+    this module's own override, then the ``use_cron_store`` route, then the canonical profile home."""
     for override in (_executions.EXECUTIONS_FILE, EXECUTIONS_FILE):
         if override is not None:
             return Path(override)
-    return get_hermes_home().resolve() / "cron" / "executions.db"
+    from cron.jobs import _cron_store_override  # call time, like _connect's cron.jobs import
+
+    store = _cron_store_override.get()
+    return (store.cron_dir if store else get_hermes_home().resolve() / "cron") / "executions.db"
 
 
 def _connect() -> sqlite3.Connection:

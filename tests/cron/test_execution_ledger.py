@@ -143,6 +143,25 @@ def test_execution_ledger_follows_the_current_profile_home(monkeypatch, tmp_path
     assert (tmp_path / "worker" / "cron" / "executions.db").is_file()
 
 
+def test_execution_and_incident_ledgers_follow_use_cron_store(monkeypatch, tmp_path):
+    from cron import executions, incidents
+    from cron.jobs import use_cron_store
+
+    monkeypatch.setattr(executions, "EXECUTIONS_FILE", None)
+    monkeypatch.setattr(incidents, "EXECUTIONS_FILE", None)
+    profile = tmp_path / "profile"
+
+    with use_cron_store(profile):
+        row = executions.create_execution("routed-job", source="direct")
+        incidents.upsert_incident("routed-job", "boom")
+        assert executions.list_executions() == [row]
+        assert [item["job_id"] for item in incidents.list_incidents()] == ["routed-job"]
+
+    assert (profile / "cron" / "executions.db").is_file()
+    assert executions.list_executions(job_id="routed-job") == []
+    assert incidents.list_incidents() == []
+
+
 def test_terminal_execution_cannot_be_rewritten(monkeypatch, tmp_path):
     executions = _point_ledger(monkeypatch, tmp_path)
     record = executions.create_execution("immutable", source="builtin")

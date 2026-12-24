@@ -57,10 +57,13 @@ def _connect() -> sqlite3.Connection:
     # Late imports: a scheduler daemon that outlives an on-disk upgrade already has the OLD
     # ``hermes_cli.sqlite_util`` / ``cron.jobs`` cached, so new names must be resolved at call time,
     # not at import time (the guarantee cron/ledger.py used to carry, see e24c8499).
-    from cron.jobs import _ensure_cron_dir
+    from cron.jobs import _cron_store_override, _ensure_cron_dir
     from hermes_cli.sqlite_util import open_db
 
-    path = EXECUTIONS_FILE or (get_hermes_home().resolve() / "cron" / "executions.db")
+    # ``use_cron_store`` routes the ledger with jobs.json; it does not move HERMES_HOME.
+    store = _cron_store_override.get()
+    path = EXECUTIONS_FILE or (
+        (store.cron_dir if store else get_hermes_home().resolve() / "cron") / "executions.db")
     _ensure_cron_dir(path.parent)
     return open_db(path, db_label="cron/executions.db", busy_timeout_ms=LEDGER_BUSY_TIMEOUT_MS,
                    synchronous_full=True, initialize=_initialize_schema)
