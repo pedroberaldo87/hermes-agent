@@ -234,7 +234,15 @@ export function WorktreeDialog() {
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="max-w-md">
+      <DialogContent
+        className="max-w-md"
+        // Radix would focus the first tabbable control, which is the project
+        // picker when it shows. The user came here to type a branch name.
+        onOpenAutoFocus={event => {
+          event.preventDefault()
+          ;(event.currentTarget as HTMLElement).querySelector('input')?.focus()
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{convertMode ? p.convertBranchTitle : p.newWorktreeTitle}</DialogTitle>
           <DialogDescription>{convertMode ? p.convertBranchDesc : p.newWorktreeDesc}</DialogDescription>
