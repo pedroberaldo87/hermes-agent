@@ -647,7 +647,9 @@ def _file_to_data_url(path: Path) -> Optional[str]:
         logger.warning("image_routing: failed to read %s — %s", path, exc)
         return None
     mime = _guess_mime(path, raw=raw)
-    if mime not in _accepted_mimes():
+    # Unrecognised bytes (a plist named .jpeg) must not ship on the strength of the name alone:
+    # only a successful decode lets them through, and replay uses this same gate.
+    if _sniff_mime_from_bytes(raw) is None or mime not in _accepted_mimes():
         if (transcoded := _transcode_to_png(raw)) is None:
             logger.warning(
                 "image_routing: %s is %s which is not accepted by the active provider "

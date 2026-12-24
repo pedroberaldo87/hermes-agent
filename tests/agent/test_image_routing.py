@@ -765,3 +765,18 @@ class TestClaudeOpusImageRoutingVariants:
         }
         with patch("agent.models_dev.fetch_models_dev", return_value={}):
             assert decide_image_input_mode("claude-oauth", "claude-opus-4-8", merged_cfg) == "text"
+
+
+def test_non_image_bytes_named_jpeg_are_skipped(tmp_path):
+    """A binary plist labelled .jpeg must not be attached on the strength of its name."""
+    import plistlib
+
+    from agent.image_routing import build_native_content_parts
+
+    path = tmp_path / "test.jpeg"
+    path.write_bytes(plistlib.dumps({"test": True}, fmt=plistlib.FMT_BINARY))
+
+    parts, skipped = build_native_content_parts("hello", [str(path)])
+
+    assert skipped == [str(path)]
+    assert parts == [{"type": "text", "text": "hello"}]
