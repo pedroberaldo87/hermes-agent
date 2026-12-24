@@ -305,8 +305,8 @@ export interface NativeMacUpdater {
 }
 
 /** Download completion alone does not mean Squirrel accepted the signature.
- *  Squirrel unpacks and verifies the whole bundle here, which takes minutes for a bundled app on a
- *  busy disk, and giving up does not stop it: the next attempt starts over on top of it. */
+ *  Squirrel unpacks and verifies the whole bundle inside this wait, which can exceed two minutes for
+ *  a bundled app. Timing out only stops listening: the native work is not cancelled. */
 export function prepareMacInstall(native: NativeMacUpdater, timeoutMs: number = 600_000): Promise<void> {
   return new Promise<void>((resolve: () => void, reject: (error: Error) => void): void => {
     const cleanup = (): void => {
