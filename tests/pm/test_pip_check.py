@@ -82,6 +82,20 @@ def test_requirement_markers_and_name_spelling_do_not_hide_the_override(lock):
     assert unexpected_incompatibilities(_report(line), lock) == []
 
 
+@pytest.mark.parametrize("machine, name, accepted", [
+    ("aarch64", "nvidia-cusparselt-cu13", True),
+    ("x86_64", "nvidia-cusparselt-cu13", False),
+    ("aarch64", "pinned-parent", False),
+    ("aarch64", "nvidia-not-locked", False),
+])
+def test_only_locked_nvidia_wheels_may_be_foreign_on_aarch64(lock, monkeypatch, machine, name, accepted):
+    lock.write_text(_LOCK + '\n[[package]]\nname = "nvidia-cusparselt-cu13"\nversion = "0.8.1"\n', encoding="utf-8")
+    monkeypatch.setattr("pm.pip_check.platform.machine", lambda: machine)
+    line = f"The package `{name}` was built for a different platform"
+
+    assert unexpected_incompatibilities(_report(OVERRIDDEN, line), lock) == ([] if accepted else [line])
+
+
 def test_without_a_lock_every_line_fails(tmp_path):
     assert unexpected_incompatibilities(_report(OVERRIDDEN), None) == [OVERRIDDEN]
     assert unexpected_incompatibilities(_report(OVERRIDDEN), tmp_path / "missing.lock") == [OVERRIDDEN]

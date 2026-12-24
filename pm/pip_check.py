@@ -5,7 +5,9 @@ during resolution, but the installed distribution still declares the original,
 so `uv pip check` reports the overridden package as incompatible. uv.lock records
 the overrides it applied (`[manifest] overrides`) and the version it resolved for
 each, so a report line is expected exactly when it names an overridden
-dependency installed at the locked version. Everything else still fails.
+dependency installed at the locked version. The one other expected line is a
+locked nvidia-* wheel called foreign on aarch64 (its sbsa tag). Everything else
+still fails.
 
 Installs from the lock's requirements export (`uv pip install`) re-resolve, so they
 need the same overrides back (override_requirements) to reach the locked graph.
@@ -16,11 +18,15 @@ may predate tomllib.
 from __future__ import annotations
 
 from pathlib import Path
+import platform
 import re
 
 # The incompatibility lines uv prints, e.g.
 # The package `browser-harness` requires `pillow==12.3.0`, but `13.0.0` is installed
-_REPORT_LINE = re.compile(r"^The package `[^`]+` requires ")
+_REPORT_LINE = re.compile(r"^The package `[^`]+` (?:requires |was built for a different platform$)")
+# NVIDIA's CUDA arm64 wheels are named ..._aarch64.whl but their WHEEL metadata says manylinux2014_sbsa, a tag no
+# interpreter advertises: uv installs them and `uv pip check` then calls them foreign.
+_PLATFORM_MISMATCH = re.compile(r"^The package `([^`]+)` was built for a different platform$")
 _VERSION_MISMATCH = re.compile(
     r"^The package `[^`]+` requires `([A-Za-z0-9][A-Za-z0-9._-]*)[^`]*`, but `([^`]+)` is installed$"
 )
@@ -89,8 +95,15 @@ def unexpected_incompatibilities(report: str, lock: Path | None) -> list[str] | 
     if lock is None or not lock.is_file():
         return lines
     expected = overridden_versions(lock)
+    locked = {_normalize(name) for name, _ in _parse_lock(lock.read_text(encoding="utf-8"))[1]}
+    aarch64 = platform.machine() == "aarch64"
     unexpected = []
     for line in lines:
+        if foreign := _PLATFORM_MISMATCH.match(line):
+            name = _normalize(foreign.group(1))
+            if not (aarch64 and name.startswith("nvidia-") and name in locked):
+                unexpected.append(line)
+            continue
         mismatch = _VERSION_MISMATCH.match(line)
         if not (mismatch and mismatch.group(2) in expected.get(_normalize(mismatch.group(1)), ())):
             unexpected.append(line)
