@@ -25,6 +25,18 @@ def first_proxy_env_value() -> str:
     return next((v for k in PROXY_ENV_KEYS if (v := (os.environ.get(k) or "").strip())), "")
 
 
+def chromium_proxy_env(env: dict) -> dict:
+    """Copy of ``env`` whose ``socks5h://`` proxies read ``socks5://``. Chromium has no ``socks5h``
+    scheme (``ERR_NO_SUPPORTED_PROXIES``) and already resolves names at the SOCKS5 proxy. For the
+    Chromium process only: to curl and Python clients ``socks5://`` means local DNS."""
+    result = dict(env)
+    for key in PROXY_ENV_KEYS:
+        value = str(result.get(key) or "").strip()
+        if value.lower().startswith("socks5h://"):
+            result[key] = "socks5://" + value[len("socks5h://"):]
+    return result
+
+
 def split_host_port(value: str) -> tuple[str, int | None]:
     """``(host, port)`` from a URL (scheme optional: ``//host/path``), ``[v6]:port``,
     ``host:port`` or bare host; host lowercased. A malformed URL port (``host:abc``,

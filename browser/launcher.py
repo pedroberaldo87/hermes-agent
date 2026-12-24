@@ -694,6 +694,8 @@ def _launch_owned(key: str, executable: str, udd: str, *, ephemeral: bool, packa
     if env is None:
         from browser.session import build_browser_env
         env = build_browser_env()
+    from agent.proxy_bypass import chromium_proxy_env
+    env = chromium_proxy_env(env)
     try:
         _prepare_dir(udd, ephemeral)
     except OSError as exc:
