@@ -644,11 +644,35 @@ def runner_script() -> str:
     return str(Path(__file__).resolve())
 
 
+def runner_python() -> str:
+    """The interpreter the terminal's shell starts ``runner_script()`` with. In a Microsoft Store
+    install that shell runs outside the app package and cannot start the packaged Python (exit
+    126), so this is PM's verified copy of it outside the package."""
+    from pm.package import InstallError
+    from pm.user_facing import applies, in_package, writable_copy
+
+    try:
+        location = writable_copy("python") if applies() and in_package() else None
+    except (InstallError, OSError) as exc:
+        logger.warning("Cannot prepare Python outside WindowsApps for the DM runner: %s", exc)
+        location = None
+    if location is not None:
+        from pm.filesystem import native
+        from pm.registry import get_package
+        from pm.store import current_target
+
+        facts, store = location
+        binary = get_package("python").binary(store.entry(facts.get("python")["entry"]), current_target())
+        if binary is not None:
+            return native(binary)
+    return sys.executable or "python3"
+
+
 def _delivery_command(argv: list[str], dm_file: str, *, stdin_file: bool,
                       profile_home: Path | None = None, author: Optional[dict] = None) -> str:
     """Build an argv-safe command for the cleanup-owning background runner:
     ``--run-delivery [--author <json>] <mode> <dm_file> [--profile-home <path>] <argv...>``."""
-    runner_argv = [sys.executable, runner_script(), "--run-delivery",
+    runner_argv = [runner_python(), runner_script(), "--run-delivery",
                    "stdin" if stdin_file else "query-file", dm_file]
     if profile_home is not None:
         runner_argv.extend(["--profile-home", str(Path(profile_home).resolve())])
