@@ -376,8 +376,8 @@ class WebhookAdapter(BasePlatformAdapter):
                 # A held port is a configuration error: retrying it only loops the reconnect watcher.
                 self._set_fatal_error(
                     "webhook_port_in_use",
-                    f"Port {self._port} already in use. Set platforms.webhook.extra.port in config.yaml to a "
-                    f"different value, then `/platforms resume webhook`.",
+                    f"Port {self._port} already in use. Set platforms.webhook.extra.port in config.yaml (or "
+                    f"WEBHOOK_PORT, which overrides it) to a different value, then `hermes gateway restart`.",
                     retryable=False)
             logger.error("[webhook] Could not bind %s:%d: %s. Set a different host or port in config.yaml under "
                          "platforms.webhook.extra.", self._host or "all IPv4+IPv6 interfaces", self._port, exc)
