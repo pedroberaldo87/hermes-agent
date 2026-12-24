@@ -826,3 +826,31 @@ class TestSkillDeclaredAgentState:
             assert register_credential_files([*allowed, *refused]) == refused
             assert sorted(m["container_path"] for m in get_credential_file_mounts()) == sorted(
                 f"/root/.hermes/{rel}" for rel in allowed)
+
+
+def test_cache_file_remote_paths_are_posix_on_a_windows_host(tmp_path, monkeypatch):
+    """A backslash in the remote key makes sync-back nest the file one level too deep."""
+    from pathlib import PureWindowsPath
+
+    from terminal_backends import credential_files
+
+    real = tmp_path / "task-0.log"
+    real.write_text("x")
+
+    class WindowsItem:
+        def lstat(self):
+            return real.lstat()
+
+        def relative_to(self, _root):
+            return PureWindowsPath("live", "deleg_1", "task-0.log")
+
+    class WindowsDir:
+        def rglob(self, _pattern):
+            return [WindowsItem()]
+
+    monkeypatch.setattr(credential_files, "_cache_dir_roots",
+                        lambda base, **_kw: iter([(WindowsDir(), f"{base}/cache/delegation")]))
+
+    entries = credential_files.iter_cache_files("/root/.hermes")
+
+    assert [e["container_path"] for e in entries] == ["/root/.hermes/cache/delegation/live/deleg_1/task-0.log"]
