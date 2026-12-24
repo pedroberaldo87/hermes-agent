@@ -49,6 +49,15 @@ def _drain_truncation_warnings():
 # =========================================================================
 
 
+def test_gemini_guidance_header_does_not_claim_to_come_from_google():
+    """Antigravity / Cloud Code backends answer 429 to a system block titled as Google's own directives."""
+    from agent.prompt_builder import GOOGLE_MODEL_OPERATIONAL_GUIDANCE
+
+    header = GOOGLE_MODEL_OPERATIONAL_GUIDANCE.splitlines()[0]
+    assert header.startswith("# ")
+    assert "google" not in header.lower()
+
+
 # =========================================================================
 # Context injection scanning
 # =========================================================================
