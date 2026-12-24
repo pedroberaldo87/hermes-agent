@@ -34,6 +34,7 @@ def homes(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_RUNTIME_DIR", str(tmp_path / "tools"))
     (tmp_path / "home").mkdir()
     monkeypatch.setattr(browser_runtime, "BAKED_EXECUTABLE_FILE", tmp_path / "etc" / "chromium-executable-path")
+    monkeypatch.setattr(browser_runtime, "NIXOS_MARKER_FILE", tmp_path / "etc" / "NIXOS", raising=False)
     return tmp_path
 
 
@@ -137,6 +138,22 @@ def test_system_chromium_only_where_pm_builds_none(homes, monkeypatch):
     # Termux (linux-arm64-bionic): pm builds no Chromium, the system one is used.
     monkeypatch.setattr(pm, "current_target", lambda: "linux-arm64-bionic")
     assert browser_runtime.chromium_executable() == str(exe)
+
+
+@pytest.mark.platforms("posix")
+def test_nixos_prefers_a_system_chromium_over_the_pm_build(homes, monkeypatch):
+    binary, _ = _fake_pm_chromium(homes / "tools")
+    bindir = homes / "bin"
+    bindir.mkdir()
+    exe = bindir / "chromium"
+    exe.write_text("#!/bin/sh\n", encoding="utf-8")
+    exe.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bindir))
+    browser_runtime.NIXOS_MARKER_FILE.parent.mkdir()
+    browser_runtime.NIXOS_MARKER_FILE.touch()
+
+    assert browser_runtime.chromium_executable() == str(exe)
+    assert browser_runtime.chromium_executable(allow_override=False) == str(binary)
 
 
 def test_termux_hint_never_mentions_npm(homes, monkeypatch):

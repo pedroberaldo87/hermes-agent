@@ -18,8 +18,11 @@ from hermes_platform.host.facts import os_family
 # once; it also survives a volume over the runtime dir that hides pm's facts.
 BAKED_EXECUTABLE_FILE = Path("/etc/hermes/chromium-executable-path")
 
+# Present on NixOS, which has no FHS dynamic loader: pm's Linux Chromium cannot start there.
+NIXOS_MARKER_FILE = Path("/etc/NIXOS")
+
 # Distribution command names for a system Chromium, used only where pm builds none for this target
-# (Termux: `pkg install chromium` from x11-repo).
+# (Termux: `pkg install chromium` from x11-repo) or its build cannot run (NixOS).
 _SYSTEM_CHROMIUM_COMMANDS = ("chromium", "chromium-browser")
 
 
@@ -57,6 +60,10 @@ def _pm_has_no_chromium() -> bool:
     return pm.get_package("chromium").missing_reason(pm.current_target()) is not None
 
 
+def _on_nixos() -> bool:
+    return reads_image_markers(os_family()) and NIXOS_MARKER_FILE.exists()
+
+
 def _system_executable() -> str | None:
     from hermes_platform.resolver import locate_command
 
@@ -70,12 +77,16 @@ def _system_executable() -> str | None:
 def chromium_executable(*, allow_override: bool = True) -> str | None:
     """The full Chromium a browser launcher should run, or ``None`` when none is available.
 
-    Order: ``browser.executable_path`` (skipped with ``allow_override=False``, for callers that need
-    pm's own build) -> pm's installed ``chromium`` -> the Docker image's baked path -> a system
-    ``chromium`` / ``chromium-browser`` on PATH, only on targets pm builds no Chromium for (Termux).
+    Order: ``browser.executable_path`` -> on NixOS, a system ``chromium`` on PATH (both skipped with
+    ``allow_override=False``, for callers that need pm's own build) -> pm's installed ``chromium`` ->
+    the Docker image's baked path -> a system ``chromium`` / ``chromium-browser`` on PATH, on targets
+    pm builds no Chromium for (Termux).
     """
     if allow_override and (override := _configured_executable()):
         return override
+    # Ahead of pm's build: one already downloaded on NixOS is still unrunnable.
+    if allow_override and _on_nixos() and (system := _system_executable()):
+        return system
     if found := _pm_executable() or _baked_executable():
         return found
     return _system_executable() if _pm_has_no_chromium() else None
