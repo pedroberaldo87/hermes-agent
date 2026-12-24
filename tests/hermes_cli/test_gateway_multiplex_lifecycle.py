@@ -90,6 +90,9 @@ def test_cli_lifecycle_orders_marker_before_socket(homes, monkeypatch, capsys, v
     output = capsys.readouterr().out
     assert {'stop': "Profile 'worker' parked; its bots and cron are stopped.",
             'start': "Profile 'worker' served", 'restart': "Profile 'worker' restarted"}[verb] in output
+    if verb == 'restart':
+        assert 'gateway process was not restarted' in output
+        assert '-p default gateway' in output
 
 
 def test_restart_after_stop_unparks_and_serves_the_profile(homes, monkeypatch, capsys):

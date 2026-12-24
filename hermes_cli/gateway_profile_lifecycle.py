@@ -260,6 +260,9 @@ def profile_lifecycle(command: str, args) -> bool:
     answer = serve_profile_hot(host_home, name)
     if ack_confirmed(answer, "served", name):
         print(f"Profile '{name}' restarted by the host gateway.")
+        # A per-profile reload, not a process restart: a fix that needs new code is still not loaded.
+        print(f"The gateway process was not restarted. To restart it (all profiles): "
+              f"hermes -p {owner.profile_label if owner is not None else 'default'} gateway restart")
     else:
         print(f"Profile '{name}' stopped, but serving was not confirmed: {ack_failure(answer)}.")
         print("The host retries on its next rescan (within 30s). Check gateway status.")
