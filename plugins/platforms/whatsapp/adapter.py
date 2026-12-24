@@ -1703,7 +1703,10 @@ async def _standalone_send(pconfig, chat_id, message, *, thread_id=None, media_f
             # Whose bridge holds the port is checked before anything is posted: on a shared port another profile's
             # bridge would deliver from that profile's WhatsApp account. The challenge-first probe also refuses a
             # listener that does not hold this session's token, so the bearer is never handed to an impostor.
-            ok, health = await _authenticated_bridge_health(session, bridge_url, bridge_token, aiohttp.ClientTimeout(total=5))
+            try:
+                ok, health = await _authenticated_bridge_health(session, bridge_url, bridge_token, aiohttp.ClientTimeout(total=5))
+            except TimeoutError:  # nothing posted yet: not the unknown outcome reported below
+                return send_error(f"WhatsApp bridge on port {bridge_port} did not answer the health check; nothing was sent.")
             if not ok:
                 return send_error(
                     f"WhatsApp bridge on port {bridge_port} failed authentication or answered /health with an error; "
@@ -1728,10 +1731,15 @@ async def _standalone_send(pconfig, chat_id, message, *, thread_id=None, media_f
                     if resp.status == 200:
                         return (await resp.json()).get("messageId"), None
                     return None, {} if error_label is None else send_error(f"WhatsApp {error_label} error ({resp.status}): {await resp.text()}")
+            # Outwait the bridge's own send guard, so the caller gets the bridge's verdict rather than giving up first.
+            try:
+                send_budget = float(get_scoped_secret("WHATSAPP_SEND_TIMEOUT_MS") or 60000) / 1000 + 5
+            except ValueError:  # the bridge reads it with parseInt, which tolerates what float() does not
+                send_budget = 65.0
             # 1) Text first (skipped when media-only or when the text rides as the caption).
             if (message or "").strip() and not media_caption:
                 payload = _mention_first_payload({"chatId": normalized_chat_id, "message": message})
-                last_message_id, err = await _post("send", payload, 30, "bridge")
+                last_message_id, err = await _post("send", payload, send_budget, "bridge")
                 if err:
                     return err
             # 2) Each media file as a native attachment (mediaType picks the WhatsApp kind).
@@ -1741,7 +1749,7 @@ async def _standalone_send(pconfig, chat_id, message, *, thread_id=None, media_f
                     if media_caption:
                         try:
                             payload = _mention_first_payload({"chatId": normalized_chat_id, "message": media_caption})
-                            await _post("send", payload, 30)
+                            await _post("send", payload, send_budget)
                         except Exception:
                             logger.warning("WhatsApp caption-fallback send failed for missing media")
                     return send_error(f"WhatsApp media file not found: {media_path}")
@@ -1754,6 +1762,9 @@ async def _standalone_send(pconfig, chat_id, message, *, thread_id=None, media_f
                     return err
                 last_message_id = mid or last_message_id
         return {"success": True, "platform": "whatsapp", "chat_id": normalized_chat_id, "message_id": last_message_id}
+    except TimeoutError as e:  # str() is empty
+        return send_error(f"WhatsApp send failed: {type(e).__name__}: timed out waiting for the bridge; "
+                          "delivery outcome unknown")
     except Exception as e:
         return send_error(f"WhatsApp send failed: {e}")
 

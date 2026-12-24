@@ -42,6 +42,7 @@ import {
   addMentions,
   buildPollPayload,
   createCloseBackoff,
+  createInflightSends,
   createReconnectScheduler,
   createVersionSelector,
   installConsoleStamps,
@@ -183,6 +184,7 @@ const SEND_TIMEOUT_MS = parseInt(process.env.WHATSAPP_SEND_TIMEOUT_MS || '60000'
 //     (#33360) — the WhatsApp protocol-level routing can misdeliver when
 //     two sendMessage() Promises race on the same socket. ---
 let _sendQueue = Promise.resolve();
+const inflightSends = createInflightSends();
 
 function enqueueSend(fn) {
   const task = _sendQueue.then(() => fn(), () => fn());
@@ -196,14 +198,18 @@ function sleep(ms) {
 
 function sendWithTimeout(chatId, payload, options = {}, timeoutMs = SEND_TIMEOUT_MS) {
   let timer;
+  let expired = false;
   const timeoutPromise = new Promise((_, reject) => {
     timer = setTimeout(
-      () => reject(new Error(`sendMessage timed out after ${timeoutMs / 1000}s`)),
+      () => {
+        expired = true;
+        reject(new Error(`sendMessage timed out after ${timeoutMs / 1000}s`));
+      },
       timeoutMs,
     );
   });
   return enqueueSend(() =>
-    Promise.race([sock.sendMessage(chatId, payload, options), timeoutPromise])
+    Promise.race([inflightSends.send(() => sock.sendMessage(chatId, payload, options), () => expired), timeoutPromise])
       .finally(() => clearTimeout(timer))
   );
 }
@@ -547,6 +553,7 @@ async function startSocket() {
     if (connection === 'close') {
       const reason = new Boom(lastDisconnect?.error)?.output?.statusCode;
       connectionState = 'disconnected';
+      inflightSends.drop();
 
       if (reason === DisconnectReason.loggedOut) {
         emitPairEvent({ event: 'error', error: 'logged_out', reason });
@@ -584,6 +591,7 @@ async function startSocket() {
       }
     } else if (connection === 'open') {
       connectionState = 'connected';
+      inflightSends.reopen();
       closeBackoff.onOpen();
       versionRefusals = 0;
       const connectedUser = sock?.user

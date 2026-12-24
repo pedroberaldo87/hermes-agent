@@ -819,6 +819,39 @@ export function createCloseBackoff({ baseMs = 3000, maxMs = 300000, hintAfter = 
   };
 }
 
+// Baileys drops its `close` listeners before closing the socket, so an in-flight query never hears the
+// close and sits out its own 60 s timeout on the dead socket, holding the send queue with it.
+export function createInflightSends() {
+  const rejecters = new Set();
+  let reopened = null; // pending from a close until the next open
+  let release = () => {};
+  const track = (promise) => {
+    let reject;
+    const dropped = new Promise((_, rej) => { reject = rej; });
+    rejecters.add(reject);
+    return Promise.race([promise, dropped]).finally(() => rejecters.delete(reject));
+  };
+  return {
+    // A send still queued when the socket closed has not left yet: it waits for the next socket
+    // instead of failing on the dead one, unless its caller was already told it timed out.
+    send(start, abandoned = () => false) {
+      if (!reopened) return track(start());
+      return reopened.then(() => (abandoned() ? undefined : track(start())));
+    },
+    // "timed out" is what the gateway reads as "may have been delivered": no retry, no fallback send.
+    drop() {
+      const error = new Error('send timed out: WhatsApp connection closed before it was confirmed; delivery outcome unknown');
+      for (const reject of rejecters) reject(error);
+      rejecters.clear();
+      reopened ??= new Promise((resolve) => { release = resolve; });
+    },
+    reopen() {
+      release();
+      reopened = null;
+    },
+  };
+}
+
 /**
  * Version resolution guard. Asks every source at once and connects with the
  * newest build any of them reports.

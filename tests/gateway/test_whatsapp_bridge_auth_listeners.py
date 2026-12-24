@@ -138,3 +138,30 @@ async def test_free_port_is_not_mistaken_for_an_unproven_holder(tmp_path):
     adapter = _adapter(tmp_path, _free_port())
     assert await adapter._reuse_running_bridge(tmp_path / "bridge.js") is False
     assert adapter._bridge_holder_unproven is False
+
+
+@pytest.mark.asyncio
+async def test_standalone_send_names_a_bridge_timeout_as_unknown_outcome(tmp_path, monkeypatch):
+    """A bridge that never answers /send must not produce the empty ``send failed: ``."""
+    from plugins.platforms.whatsapp.adapter import _standalone_send
+
+    release = asyncio.Event()
+
+    @web.middleware
+    async def stall_send(request, handler):
+        if request.path == "/send":
+            await release.wait()
+        return await handler(request)
+
+    monkeypatch.setenv("WHATSAPP_SEND_TIMEOUT_MS", "0")  # leaves only the caller's 5 s margin
+    app = _bridge_app([], proof_for=lambda _request: _TOKEN)
+    app.middlewares.append(stall_send)
+    port = _free_port()
+    runner = await _serve(app, port)
+    try:
+        result = await _standalone_send(_pconfig(tmp_path, port), "12345", "hello")
+    finally:
+        release.set()
+        await runner.cleanup()
+
+    assert "TimeoutError" in result["error"] and "outcome unknown" in result["error"], result
