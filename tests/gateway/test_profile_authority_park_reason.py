@@ -52,3 +52,34 @@ async def test_the_park_reason_never_creates_the_store(tmp_path, monkeypatch):
         await run_runtime._build_profile_authority(_runner(RecoverableHandleCache()), 'worker', home, register=False)
     assert 'is unavailable' in str(exc.value)
     assert not (home / 'state.db').exists()
+
+
+@pytest.mark.platforms("posix")
+@pytest.mark.parametrize('target_folder, accepted', [('other-disk', True), ('profiles/other', False)])
+@pytest.mark.asyncio
+async def test_a_symlinked_store_is_refused_only_inside_another_profile(tmp_path, monkeypatch, target_folder, accepted):
+    from persistence_assembly import open_persistence, profile_scope
+
+    class _Reached(Exception):
+        pass
+
+    def add(*a, **kw):
+        raise _Reached
+
+    home = (tmp_path / 'profiles' / 'worker').resolve()
+    home.mkdir(parents=True)
+    target = tmp_path / target_folder / 'state.db'
+    target.parent.mkdir(parents=True)
+    target.touch()
+    (home / 'state.db').symlink_to(target)
+    monkeypatch.setenv('HERMES_HOME', str(tmp_path))
+    handle = open_persistence(profile_scope(home=home), eager=True)
+    runner = _runner(RecoverableHandleCache())
+    runner.persistence = handle
+    runner.session_authorities = SimpleNamespace(add=add)
+    try:
+        # Past the ownership check the build goes on to registration.
+        with pytest.raises(_Reached if accepted else RuntimeError, match=None if accepted else 'does not belong'):
+            await run_runtime._build_profile_authority(runner, 'worker', home, register=False)
+    finally:
+        handle.close()

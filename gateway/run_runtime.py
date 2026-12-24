@@ -51,10 +51,16 @@ async def _build_profile_authority(runner, name, home, *, register):
     with _profile_runtime_scope(home, hydrate_secrets=False):
         if persistence is None:
             raise RuntimeError(_store_open_failure(runner, home))
-        from persistence_assembly import open_persistence, store_location
+        from persistence_assembly import open_persistence, store_location, store_owner_name
         location = store_location(persistence.scope)
-        owner = (persistence.scope.profile_dir if location is None
-                 else (await asyncio.to_thread(Path(location).resolve)).parent)
+        if location is None:
+            owner = persistence.scope.profile_dir
+        else:
+            owner = (await asyncio.to_thread(Path(location).resolve)).parent
+            # A ``state.db`` symlinked off the profile tree (another disk or dataset) is still this
+            # profile's; one linked into another profile's home would share that profile's database.
+            if await asyncio.to_thread(store_owner_name, owner) is None:
+                owner = await asyncio.to_thread(Path(location).parent.resolve)
         if owner != home:
             raise RuntimeError(f'session authority database does not belong to the reserved profile {home}')
         registry.add(home, None, name=name)
