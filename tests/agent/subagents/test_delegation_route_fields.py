@@ -194,3 +194,26 @@ def test_an_inherited_fast_tier_is_reported_as_what_ran():
     entry = _build_result_entry(child, {"final_response": "ok", "completed": True}, 0, 1.0,
                                 _SchemaOutcome(None, None, [], 0))
     assert entry["route"]["service_tier"] == "fast"
+
+
+def test_child_model_reasoning_override_beats_delegation_effort(monkeypatch):
+    """#155866: the child model's own override outranks delegation.reasoning_effort, not a route's effort."""
+    from types import SimpleNamespace
+
+    from agent.subagents.config import _resolve_child_runtime
+
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly",
+                        lambda: {"agent": {"reasoning_overrides": {"child-model": "high"}}})
+    parent = SimpleNamespace(model="parent-model", provider="anthropic", base_url="https://api.anthropic.com",
+                             api_mode="anthropic_messages", reasoning_config={"enabled": True, "effort": "low"})
+
+    def effort(model, route_effort=None):
+        runtime = _resolve_child_runtime(
+            parent, {"reasoning_effort": "medium"}, "k", model=model, override_provider=None, override_base_url=None,
+            override_api_key=None, override_api_mode=None, override_acp_command=None, override_acp_args=None,
+            override_reasoning_effort=route_effort)
+        return runtime["reasoning_config"]["effort"]
+
+    assert effort("child-model") == "high"
+    assert effort("other-model") == "medium"
+    assert effort("child-model", route_effort="minimal") == "minimal"

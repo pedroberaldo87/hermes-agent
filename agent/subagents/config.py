@@ -660,16 +660,25 @@ class ResolvedReasoning(NamedTuple):
     config: Optional[dict]
 
 
-def _child_reasoning(parent_agent, delegation_cfg: dict, route_effort: Any) -> Any:
+def _child_reasoning(parent_agent, delegation_cfg: dict, route_effort: Any, model: Optional[str] = None) -> Any:
     """Child reasoning config: a :class:`ResolvedReasoning` route value as-is, else the route's raw effort >
-    ``delegation.reasoning_effort`` > the parent's level. Keep the raw value — a YAML ``false`` must disable
-    thinking, not coerce to "" and inherit."""
+    ``agent.reasoning_overrides[model]`` > ``delegation.reasoning_effort`` > the parent's level. A child on the
+    parent's model with no delegation effort keeps the parent's level (its session choice). Keep the raw value —
+    a YAML ``false`` must disable thinking, not coerce to "" and inherit."""
     if isinstance(route_effort, ResolvedReasoning):
         return route_effort.config
     child_reasoning = getattr(parent_agent, "reasoning_config", None)
     delegation_effort = route_effort
     if not (delegation_effort or delegation_effort is False):
         delegation_effort = (delegation_cfg or {}).get("reasoning_effort")
+        configured = bool(delegation_effort) or delegation_effort is False
+        if model and (configured or model != getattr(parent_agent, "model", None)):
+            from hermes_cli.config import load_config_readonly
+            from hermes_constants import resolve_per_model_reasoning_effort
+            per_model = resolve_per_model_reasoning_effort(
+                model, (load_config_readonly().get("agent") or {}).get("reasoning_overrides"))
+            if per_model is not None:
+                return per_model
     if delegation_effort or delegation_effort is False:
         from hermes_constants import parse_reasoning_effort
         parsed = parse_reasoning_effort(delegation_effort)
@@ -761,8 +770,8 @@ def _resolve_child_runtime(
             getattr(parent_agent, "requested_provider", None) or effective_provider
         )
 
-    # Reasoning: the task route's effort (delegation provider) > delegation.reasoning_effort > parent.
-    child_reasoning = _child_reasoning(parent_agent, delegation_cfg, override_reasoning_effort)
+    # Reasoning: the task route's effort > the child model's override > delegation.reasoning_effort > parent.
+    child_reasoning = _child_reasoning(parent_agent, delegation_cfg, override_reasoning_effort, effective_model)
 
     # A pinned route carries its own key; the parent's key may follow only to the origin it is used on.
     if override_provider or override_base_url:
