@@ -619,7 +619,8 @@ _nous_caps_warm_started = False
 _nous_caps_vision_refreshed = False
 
 
-from agent.reasoning_effort import CODEX_ASTRA_EFFORTS, clamp_effort as _clamp_effort, is_astra_model
+from agent.reasoning_effort import (
+    CODEX_ASTRA_EFFORTS, clamp_effort as _clamp_effort, is_astra_model, is_gpt63_astra_model)
 
 
 def clamp_reasoning_effort_to_supported(
@@ -1440,7 +1441,7 @@ def _openai_catalog(normalized: str, force_refresh: bool) -> Optional[list[str]]
     discovered = [m for m in curated if m.lower() in live_lower]
     # Astra is intentionally absent from offline/static catalogs: the official API's
     # account-scoped /models response is the only source that may advertise it.
-    discovered.extend(m for m in live if is_astra_model(m))
+    discovered.extend(m for m in live if is_astra_model(m) or is_gpt63_astra_model(m))
     return discovered or curated or live
 
 
@@ -1970,7 +1971,7 @@ def _model_requires_account_discovery(provider: Optional[str], model: str) -> bo
     from hermes_cli.codex_models import codex_model_requires_account_discovery
     slug = _normalized_cache_slug(provider)
     return codex_model_requires_account_discovery(model) if slug == "openai-codex" else (
-        slug in {"openai", "openai-api"} and is_astra_model(model))
+        slug in {"openai", "openai-api"} and (is_astra_model(model) or is_gpt63_astra_model(model)))
 
 
 def cached_provider_model_ids(
