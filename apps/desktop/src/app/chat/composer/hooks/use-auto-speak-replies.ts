@@ -1,7 +1,7 @@
 import { useStore } from '@nanostores/react'
 import { useEffect, useRef } from 'react'
 
-import { releaseUnplayedSpokenReply, spokenReplyOf, spokenSegmentKey } from '@/lib/spoken-reply'
+import { isLiveTailReplyId, releaseUnplayedSpokenReply, spokenReplyOf, spokenSegmentKey } from '@/lib/spoken-reply'
 import { playSpeechText, stopVoicePlayback } from '@/lib/voice-playback'
 import { ownsAmbientCue } from '@/store/ambient'
 import { notifyError } from '@/store/notifications'
@@ -132,8 +132,27 @@ export function useAutoSpeakReplies({
     latest.current.markSpoken()
 
     let attemptSeq = 0
+    // A restored chat can arm before its transcript arrives, when there is nothing to consume yet.
+    let awaitingTranscript = false
 
     const speakLatest = () => {
+      const rows = $messages.get()
+
+      if (!rows.length) {
+        awaitingTranscript = true
+      } else if (awaitingTranscript) {
+        awaitingTranscript = false
+
+        // Stored history (a prompt and its settled, durable reply) is not a new reply.
+        const last = rows.findLast(row => row.role === 'assistant' && !row.hidden)
+
+        if (last && !last.pending && !isLiveTailReplyId(last.id) && rows.some(row => row.role === 'user')) {
+          latest.current.markSpoken()
+
+          return
+        }
+      }
+
       const { connectionId, conversationActive, failureLabel, markSpoken, pendingReply, profile } = latest.current
 
       if (conversationActive || $voicePlayback.get().status !== 'idle') {

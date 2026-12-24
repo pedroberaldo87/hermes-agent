@@ -544,3 +544,66 @@ describe('useAutoSpeakReplies — final reply after tool calls', () => {
     )
   })
 })
+
+describe('useAutoSpeakReplies — transcript restored after arming', () => {
+  afterEach(() => {
+    cleanup()
+    clearSpokenRepliesForTests()
+    clearOwnedSpeechTurnsForTests()
+    $autoSpeakReplies.set(false)
+    setVoicePlaybackState({ ...IDLE_STATE })
+    vi.clearAllMocks()
+  })
+
+  it('does not read the stored last reply when the transcript hydrates late', async () => {
+    $autoSpeakReplies.set(true)
+    vi.mocked(playSpeechText).mockResolvedValue(true)
+
+    const $messages = atom<ChatMessage[]>([])
+
+    const pendingReply = () => {
+      const messages = $messages.get()
+      const last = messages.findLast(m => m.role === 'assistant' && !m.hidden)
+
+      if (!last || last.id === resolveSpokenReply(SESSION_ID, messages)?.id) {
+        return null
+      }
+
+      return { id: last.id, pending: false, text: chatMessageText(last) }
+    }
+
+    const markSpoken = () => {
+      const messages = $messages.get()
+      const last = messages.findLast(m => m.role === 'assistant' && !m.hidden)
+
+      if (last) {
+        markAssistantIdSpoken(SESSION_ID, messages, last.id)
+      }
+    }
+
+    renderHook(
+      () =>
+        useAutoSpeakReplies({
+          conversationActive: false,
+          failureLabel: 'read-aloud failed',
+          markSpoken,
+          pendingReply,
+          sessionId: SESSION_ID
+        }),
+      {
+        wrapper: ({ children }) => (
+          <ComposerScopeProvider value={{ ...MAIN_COMPOSER_SCOPE, $messages }}>{children}</ComposerScopeProvider>
+        )
+      }
+    )
+
+    await act(async () => {
+      $messages.set([
+        { id: 'u1', parts: [assistantTextPart('old question')], role: 'user' },
+        assistantMessage('durable-1', 'old answer')
+      ])
+    })
+
+    expect(playSpeechText).not.toHaveBeenCalled()
+  })
+})
