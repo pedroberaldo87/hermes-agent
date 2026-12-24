@@ -484,6 +484,27 @@ def _plural(count: int) -> str:
     return "s" if count != 1 else ""
 
 
+def _codex_spend_control(payload: dict) -> tuple[list[AccountUsageWindow], list[str]]:
+    """Workspace spend controls (Business/Enterprise): the member's own credit budget, which those
+    plans publish instead of ``rate_limit`` windows. ``limit``/``used`` arrive as strings."""
+    control = payload.get("spend_control")
+    control = control if isinstance(control, dict) else {}
+    budget = control.get("individual_limit")
+    if not isinstance(budget, dict):
+        return [], []
+    used_percent = budget.get("used_percent")
+    if control.get("reached") is True:
+        used_percent = 100.0
+    windows = [AccountUsageWindow(
+        label="Workspace credits", used_percent=float(used_percent), reset_at=_parse_dt(budget.get("reset_at")),
+    )] if _is_num(used_percent) else []
+    try:
+        used, limit = float(budget["used"]), float(budget["limit"])
+    except (KeyError, TypeError, ValueError):
+        return windows, []
+    return windows, [f"Credits: {used:.0f} / {limit:.0f} used"]
+
+
 def _fetch_codex_account_usage(
     base_url: Optional[str] = None, api_key: Optional[str] = None, attempt: Optional[_UsageAttempt] = None,
 ) -> Optional[AccountUsageSnapshot]:
@@ -530,7 +551,8 @@ def _fetch_codex_account_usage_impl(
         )
     rate_limit = payload.get("rate_limit") or {}
     windows = _usage_windows(rate_limit, _codex_window_labels(rate_limit), "used_percent", "reset_at")
-    details: list[str] = []
+    spend_windows, details = _codex_spend_control(payload)
+    windows += spend_windows
     count = _codex_banked_resets(payload)
     if count > 0:
         details.append(f"You have {count} reset{_plural(count)} banked - use /usage reset to activate")

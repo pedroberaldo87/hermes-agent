@@ -175,6 +175,20 @@ def test_codex_snapshot_exposes_exact_raw_payload_with_one_get(monkeypatch, code
     assert [w.label for w in snapshot.windows] == ["Session", "Weekly"]  # normalized limits unchanged
 
 
+def test_codex_workspace_spend_control_is_reported(monkeypatch):
+    """Business workspaces publish no rate_limit windows, only the member's credit budget (#169789)."""
+    budget = {"limit": "5000", "used": "1228.96", "used_percent": 25, "reset_at": 1798761601}
+    payload = {"plan_type": "business", "rate_limit": None,
+               "spend_control": {"reached": False, "individual_limit": budget}}
+    snapshot, _ = _explicit_creds_snapshot(monkeypatch, payload)
+    assert [(w.label, w.used_percent) for w in snapshot.windows] == [("Workspace credits", 25.0)]
+    assert snapshot.windows[0].reset_at is not None
+    assert snapshot.details == ("Credits: 1229 / 5000 used",)
+    payload["spend_control"]["reached"] = True
+    snapshot, _ = _explicit_creds_snapshot(monkeypatch, payload)
+    assert snapshot.windows[0].used_percent == 100.0
+
+
 def test_codex_invalid_payload_fails_closed(monkeypatch):
     snapshot, _ = _explicit_creds_snapshot(monkeypatch, ["not", "a", "dict"])
     assert snapshot is None
