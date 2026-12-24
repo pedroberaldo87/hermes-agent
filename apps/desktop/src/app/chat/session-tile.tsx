@@ -979,6 +979,9 @@ export function startUnrestoredTileTitleBackfill(lookup = probeStoredSession): (
   // this run before the gateway answers has no durable row yet either.
   const restored = new Set($sessionTiles.get().flatMap(tile => (tile.runtimeId ? [] : [tile.storedSessionId])))
   let stopped = false
+  const probed = new Set<string>()
+  const pending = new Set<string>()
+  let offLater: (() => void)[] = []
 
   const run = () => {
     if ($gatewayState.get() !== 'open') {
@@ -999,11 +1002,35 @@ export function startUnrestoredTileTitleBackfill(lookup = probeStoredSession): (
     const scopes = [$connection, $activeGatewayProfile, $profiles, $gatewayState, $gatewaySwitching, $gatewaySwapTarget]
     const offScopes = scopes.map(scope => scope.listen(unsettle))
 
-    const probes = $sessionTiles
-      .get()
-      .filter(tile => !tile.runtimeId && !tile.workspaceTabTitle && !tileStoredRow(tile.storedSessionId))
-      .map(tile =>
-        lookup(tile.storedSessionId, tile.ownerRoute)
+    const tiles = $sessionTiles.get()
+    // A tab that left the strip is looked up again on its next visit: a list
+    // refresh for another profile may have dropped the row found last time.
+    const shown = new Set(tiles.map(tile => tile.storedSessionId))
+
+    for (const id of probed) {
+      if (!shown.has(id)) {
+        probed.delete(id)
+      }
+    }
+
+    // Later runs only name tabs: retiring stays with the first run.
+    const firstRun = offLater.length === 0
+
+    const probes = tiles
+      .filter(
+        tile =>
+          !tile.runtimeId &&
+          !tile.workspaceTabTitle &&
+          !probed.has(tile.storedSessionId) &&
+          !pending.has(tile.storedSessionId) &&
+          !tileStoredRow(tile.storedSessionId)
+      )
+      .map(tile => {
+        probed.add(tile.storedSessionId)
+        pending.add(tile.storedSessionId)
+        const retirable = firstRun && restored.has(tile.storedSessionId)
+
+        return lookup(tile.storedSessionId, tile.ownerRoute)
           .then(result => {
             const draft = takeSessionDraft(tile.storedSessionId)
             const current = $sessionTiles.get().find(candidate => candidate.storedSessionId === tile.storedSessionId)
@@ -1012,7 +1039,7 @@ export function startUnrestoredTileTitleBackfill(lookup = probeStoredSession): (
               result.status === 'gone' &&
               calm &&
               !stopped &&
-              restored.has(tile.storedSessionId) &&
+              retirable &&
               current &&
               !current.runtimeId &&
               !tileStoredRow(tile.storedSessionId) &&
@@ -1025,9 +1052,24 @@ export function startUnrestoredTileTitleBackfill(lookup = probeStoredSession): (
             }
           })
           .catch(() => undefined)
-      )
+          .finally(() => pending.delete(tile.storedSessionId))
+      })
 
     void Promise.all(probes).finally(() => offScopes.forEach(offScope => offScope()))
+
+    // A profile switch brings another bucket of restored tabs after this first
+    // run: name those too, once the switch has settled.
+    if (offLater.length === 0) {
+      const settled = () => {
+        if (!stopped && !$gatewaySwitching.get() && !$gatewaySwapTarget.get()) {
+          run()
+        }
+      }
+
+      offLater = [$sessionTiles, $gatewayState, $gatewaySwitching, $gatewaySwapTarget].map(store =>
+        store.listen(settled)
+      )
+    }
   }
 
   const off = $gatewayState.listen(run)
@@ -1036,6 +1078,7 @@ export function startUnrestoredTileTitleBackfill(lookup = probeStoredSession): (
   return () => {
     stopped = true
     off()
+    offLater.forEach(offStore => offStore())
   }
 }
 

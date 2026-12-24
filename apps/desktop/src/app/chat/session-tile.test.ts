@@ -202,6 +202,42 @@ describe('startUnrestoredTileTitleBackfill (#94167)', () => {
   })
 })
 
+describe('startUnrestoredTileTitleBackfill after a profile switch', () => {
+  afterEach(() => {
+    $gatewayState.set('idle')
+    $sessionTiles.set([])
+    setSessions([])
+  })
+
+  it('names restored tabs that arrive after the first run', async () => {
+    $sessionTiles.set([{ storedSessionId: 'first-bucket' }])
+
+    const lookup = vi.fn(async (id: string) => {
+      const row = { id, title: id } as never
+      setSessions(prev => [row, ...prev])
+
+      return row
+    })
+
+    const stop = startUnrestoredTileTitleBackfill(lookup as never)
+    $gatewayState.set('open')
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalledTimes(1))
+
+    $sessionTiles.set([{ storedSessionId: 'other-profile-chat' }])
+
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalledWith('other-profile-chat', undefined))
+
+    // Back to the first bucket after its row was dropped by the other list.
+    await new Promise(resolve => setTimeout(resolve, 0))
+    setSessions([])
+    $sessionTiles.set([{ storedSessionId: 'first-bucket' }])
+
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalledTimes(3))
+    expect(lookup).toHaveBeenLastCalledWith('first-bucket', undefined)
+    stop()
+  })
+})
+
 describe('startUnrestoredTileTitleBackfill retires dead tiles (#125678)', () => {
   const NOT_FOUND = '404: {"detail":"Session not found"}'
   const get = vi.mocked(getSession)
@@ -240,6 +276,23 @@ describe('startUnrestoredTileTitleBackfill retires dead tiles (#125678)', () => 
     expect(window.localStorage.getItem('hermes.desktop.sessionTiles.v2') ?? '').not.toContain('dead-chat')
     reopenLastClosedTile()
     expect($sessionTiles.get()).toEqual([])
+  })
+
+  it('does not retire a restored tile looked up only after the first run', async () => {
+    openSessionTile('dead-chat')
+    setSessions([{ id: 'dead-chat', title: 'Listed at boot' } as never])
+    get.mockRejectedValue(new Error(NOT_FOUND))
+
+    stop = startUnrestoredTileTitleBackfill()
+    $gatewayState.set('open')
+    expect(get).not.toHaveBeenCalled()
+
+    setSessions([])
+    $sessionTiles.set([...$sessionTiles.get()])
+
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect($sessionTiles.get().map(tile => tile.storedSessionId)).toEqual(['dead-chat'])
   })
 
   it.each([
