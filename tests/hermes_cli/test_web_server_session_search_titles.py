@@ -80,11 +80,12 @@ def test_search_keeps_a_title_match_when_content_hits_fill_the_page(real_db, db_
     for n in range(6):
         seed_session(real_db, f"noisy_{n}", "cli", model="m")
         seed_messages(real_db, f"noisy_{n}", {"role": "tool", "content": "box-shadow: 0 0 1px"})
-    seed_session(real_db, "shadow_chat", "cli", model="m", title="Shadow DOM notes")
-    seed_messages(real_db, "shadow_chat", {"role": "user", "content": "hello"})
+    # The id must not contain the query: the id lane would find the chat on its own.
+    seed_session(real_db, "titled_dom", "cli", model="m", title="Shadow DOM notes")
+    seed_messages(real_db, "titled_dom", {"role": "user", "content": "hello"})
 
     response = asyncio.run(_rt_sessions.search_sessions(q="shadow", limit=4))
     ids = [row["session_id"] for row in response["results"]]
 
-    assert "shadow_chat" in ids
+    assert "titled_dom" in ids
     assert len(ids) == 4
