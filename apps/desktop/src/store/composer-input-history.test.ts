@@ -5,7 +5,9 @@ import {
   browseBackward,
   browseForward,
   deriveUserHistory,
+  endBrowseIfEdited,
   isBrowsingHistory,
+  noteRecalledDraft,
   resetBrowseState
 } from './composer-input-history'
 
@@ -122,5 +124,41 @@ describe('session switch behavior', () => {
     expect(browseBackward(SESSION_B, '', sessionBHistory)).toBe('world-b')
     expect(browseBackward(SESSION_B, '', sessionBHistory)).toBe('hello-b')
     expect(isBrowsingHistory(SESSION_A)).toBe(false)
+  })
+})
+
+describe('editing a recalled entry', () => {
+  it('ends browsing so arrows stop replacing the edited text', () => {
+    browseBackward(SESSION_A, '', HISTORY)
+
+    endBrowseIfEdited(SESSION_A, 'third, but edited\non two lines')
+
+    expect(isBrowsingHistory(SESSION_A)).toBe(false)
+    expect(browseForward(SESSION_A, HISTORY)).toBeNull()
+  })
+
+  it('counts a new line under the recalled text as an edit', () => {
+    browseBackward(SESSION_A, '', HISTORY)
+
+    endBrowseIfEdited(SESSION_A, 'third\n')
+
+    expect(isBrowsingHistory(SESSION_A)).toBe(false)
+  })
+
+  it('does not take the composer respelling a recalled ref for an edit', () => {
+    browseBackward(SESSION_A, '', ['see @file:a.ts'])
+
+    noteRecalledDraft(SESSION_A, 'see @file:`a.ts`')
+    endBrowseIfEdited(SESSION_A, 'see @file:`a.ts`')
+
+    expect(isBrowsingHistory(SESSION_A)).toBe(true)
+  })
+
+  it('keeps browsing while the recall is untouched, even if the ring shifted', () => {
+    browseBackward(SESSION_A, '', HISTORY)
+
+    endBrowseIfEdited(SESSION_A, 'third')
+
+    expect(isBrowsingHistory(SESSION_A)).toBe(true)
   })
 })

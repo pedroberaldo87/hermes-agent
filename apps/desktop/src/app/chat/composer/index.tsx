@@ -36,7 +36,7 @@ import {
   browseBackward,
   browseForward,
   deriveUserHistory,
-  isBrowsingHistory,
+  endBrowseIfEdited,
   resetBrowseState
 } from '@/store/composer-input-history'
 import { POPOUT_WIDTH_REM } from '@/store/composer-popout'
@@ -127,6 +127,7 @@ import {
 } from './rich-editor'
 import { useComposerScope, useComposerSurfaceId } from './scope'
 import { SendTargetHint } from './send-target-hint'
+import { canBrowseForwardHistory, canBrowseSentHistory, loadRecalled } from './sent-history'
 import { ComposerStatusStack } from './status-stack'
 import { SessionStatusDrawer, StatusDrawerToggle } from './status-stack/drawer'
 import { useStatusBinding } from './status-stack/durable-status'
@@ -412,18 +413,6 @@ function useEditorBlurComposition({
 
 function canDrainQueuedShortcut(busy: boolean, sessionLoading: boolean): boolean {
   return !busy && !sessionLoading
-}
-
-function canBrowseSentHistory(
-  sessionLoading: boolean,
-  currentDraft: string,
-  sessionId: null | string | undefined
-): boolean {
-  return !sessionLoading && (!currentDraft.trim() || isBrowsingHistory(sessionId))
-}
-
-function canBrowseForwardHistory(sessionLoading: boolean, sessionId: null | string | undefined): boolean {
-  return !sessionLoading && isBrowsingHistory(sessionId)
 }
 
 function handleComposerEscape(event: KeyboardEvent<HTMLDivElement>, state: {
@@ -1303,7 +1292,7 @@ export const ChatBar = memo(function ChatBar({
     if (event.key === 'ArrowUp') {
       // Decide from the live editor: the mirror is a frame behind typing or a
       // paste, and this branch can replace what the user just wrote.
-      const currentDraft = liveComposerDraft(editorRef.current, draftRef.current)
+      const currentDraft = endBrowseIfEdited(sessionId, liveComposerDraft(editorRef.current, draftRef.current))
 
       // Editing a queued turn → walk to the older entry.
       if (queueEdit && stepQueuedEdit(-1)) {
@@ -1336,7 +1325,7 @@ export const ChatBar = memo(function ChatBar({
       const entry = browseBackward(sessionId, currentDraft, history)
 
       if (entry !== null) {
-        loadIntoComposer(entry, scope.attachments.$attachments.get())
+        loadRecalled(sessionId, editorRef.current, entry, scope.attachments.$attachments, loadIntoComposer)
       }
 
       return
@@ -1353,7 +1342,7 @@ export const ChatBar = memo(function ChatBar({
       }
 
       // Browsing sent history → step toward the present, restoring the draft.
-      if (canBrowseForwardHistory(sessionLoading, sessionId)) {
+      if (canBrowseForwardHistory(sessionLoading, liveComposerDraft(editorRef.current, draftRef.current), sessionId)) {
         event.preventDefault()
         triggerKeyConsumedRef.current = true
 
@@ -1361,7 +1350,7 @@ export const ChatBar = memo(function ChatBar({
         const result = browseForward(sessionId, history)
 
         if (result !== null) {
-          loadIntoComposer(result.text, scope.attachments.$attachments.get())
+          loadRecalled(sessionId, editorRef.current, result.text, scope.attachments.$attachments, loadIntoComposer)
         }
       }
 

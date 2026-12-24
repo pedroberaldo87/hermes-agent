@@ -13,10 +13,13 @@ import { atom } from 'nanostores'
  *     `-1` means "not browsing".
  *   - `draftSnapshot` — the composer text at the moment the user started
  *     browsing, so ArrowDown back to the "present" restores it.
+ *   - `recalled` — the entry last placed in the composer, to tell an untouched
+ *     recall from one the user has since edited.
  */
 export interface SessionBrowseState {
   cursor: number
   draftSnapshot: string
+  recalled: string
 }
 
 const $perSessionBrowse = atom<Record<string, SessionBrowseState>>({})
@@ -26,7 +29,7 @@ function ensure(sessionId: string): SessionBrowseState {
   let s = all[sessionId]
 
   if (!s) {
-    s = { cursor: -1, draftSnapshot: '' }
+    s = { cursor: -1, draftSnapshot: '', recalled: '' }
     all[sessionId] = s
     $perSessionBrowse.set(all)
   }
@@ -94,9 +97,10 @@ export function browseBackward(
     return null
   }
 
+  s.recalled = history[s.cursor]!
   persist()
 
-  return history[s.cursor]!
+  return s.recalled
 }
 
 /**
@@ -119,9 +123,10 @@ export function browseForward(
 
   if (s.cursor > 0) {
     s.cursor -= 1
+    s.recalled = history[s.cursor]!
     persist()
 
-    return { text: history[s.cursor]!, returnedToPresent: false }
+    return { text: s.recalled, returnedToPresent: false }
   }
 
   // At newest; moving forward restores the saved draft.
@@ -146,8 +151,35 @@ export function resetBrowseState(sessionId: string | null | undefined) {
     return
   }
 
-  all[sessionId] = { cursor: -1, draftSnapshot: '' }
+  all[sessionId] = { cursor: -1, draftSnapshot: '', recalled: '' }
   $perSessionBrowse.set(all)
+}
+
+/**
+ * Record what the composer reads back after painting a recall: ref chips can
+ * respell the entry (`@file:a.ts` comes back quoted), which is not a user edit.
+ */
+export function noteRecalledDraft(sessionId: string | null | undefined, painted: string) {
+  if (!valid(sessionId)) {
+    return
+  }
+
+  ensure(sessionId).recalled = painted
+  persist()
+}
+
+/**
+ * Editing a recalled entry turns it into the user's own draft: stop browsing so
+ * the next ArrowUp/ArrowDown moves the caret instead of replacing the edit.
+ * The match is exact, so an added line or space counts as an edit. Returns
+ * `currentDraft` unchanged.
+ */
+export function endBrowseIfEdited(sessionId: string | null | undefined, currentDraft: string): string {
+  if (isBrowsingHistory(sessionId) && currentDraft !== $perSessionBrowse.get()[sessionId!]!.recalled) {
+    resetBrowseState(sessionId)
+  }
+
+  return currentDraft
 }
 
 /** True if the user is currently browsing history for this session. */
