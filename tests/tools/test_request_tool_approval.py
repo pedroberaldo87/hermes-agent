@@ -39,6 +39,16 @@ def _isolate_approval_state(monkeypatch):
 
 
 class TestRequestToolApproval:
+    def test_rule_key_edge_whitespace_does_not_split_the_allowlist_key(self, monkeypatch):
+        seen = []
+        monkeypatch.setattr(
+            approval, "_run_approval_gate",
+            lambda **kw: seen.append(kw["pattern_key"]) or {"approved": True, "message": None},
+        )
+        request_tool_approval("write_file", "sensitive path", rule_key="drive_write:via a ")
+        request_tool_approval("write_file", "sensitive path", rule_key="drive_write:via a")
+        assert seen == ["plugin_rule:drive_write:via a"] * 2
+
     def test_session_cached_approval_short_circuits(self, monkeypatch):
         monkeypatch.setattr(approval, "is_approved", lambda sk, pk: True)
         # Should NOT prompt at all.

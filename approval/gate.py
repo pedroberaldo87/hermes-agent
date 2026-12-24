@@ -1768,6 +1768,8 @@ def request_tool_approval(tool_name: str, reason: str, *, rule_key: str = "", ap
     account known is one call at a time (``Effect.reusable``), and one whose account changed grants nothing.
     """
     description = reason or f"Plugin requires approval for {tool_name}"
+    # One grain for both entry points: the ``pre_tool_call`` directive already strips the key.
+    rule_key = (rule_key or "").strip()
     if not rule_key:
         rule_key = f"{tool_name}:{hashlib.sha256(description.encode('utf-8')).hexdigest()[:12]}"
     grant_key = f"{rule_key}#{effect.fingerprint()}" if effect is not None else rule_key
