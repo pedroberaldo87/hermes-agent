@@ -373,6 +373,13 @@ class ComputeHost:
                 session_db = open_persistence(profile_scope(home=Path(profile_home)), eager=True)
                 owns_db = True
                 persistence = server._persistence_beside(session_db)
+            # This process never ran a gateway entrypoint: without this, ``_make_agent`` has no
+            # discovery to wait on. Inside the profile scope, so it reads that profile's servers.
+            try:
+                from tui_gateway.entry import ensure_mcp_discovery_started
+                ensure_mcp_discovery_started()
+            except Exception:
+                logging.getLogger(__name__).warning("MCP discovery startup failed", exc_info=True)
             agent = server._make_agent(
                 sid, key, session_id=key, model_override=frame.get("model_override"),
                 reasoning_config_override=frame.get("reasoning_config_override"),

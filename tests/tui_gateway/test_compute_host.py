@@ -142,3 +142,26 @@ def test_close_kills_a_sigterm_ignoring_command_inside_the_flush_reserve(monkeyp
         if t.is_alive():
             t.join(15.0)
         env.cleanup()
+
+
+def test_compute_host_starts_mcp_discovery_before_building_the_agent(monkeypatch):
+    import types
+
+    from tui_gateway import entry
+
+    events: list[str] = []
+    monkeypatch.setattr(entry, "ensure_mcp_discovery_started", lambda: events.append("discovery"))
+    sessions: dict = {}
+    server = types.SimpleNamespace(
+        _sessions=sessions,
+        _make_agent=lambda *_a, **_k: events.append("build") or object(),
+        _transfer_db_to_agent=lambda *_a: False,
+        _init_session=lambda sid, *_a, **_k: sessions.update({sid: {}}),
+    )
+    host = compute_host.ComputeHost(stdout=io.StringIO(), heartbeat_secs=0)
+    try:
+        host._build_server_session(server, {}, "s1")
+    finally:
+        host.close()
+
+    assert events == ["discovery", "build"]
