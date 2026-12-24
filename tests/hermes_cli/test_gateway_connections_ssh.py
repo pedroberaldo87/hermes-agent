@@ -461,3 +461,19 @@ def test_reuse_proof_requires_our_nonce_protocol_and_intact_runtime(proof, verdi
 ])
 def test_only_slug_profiles_cross_into_the_spawn_argv(value, expected):
     assert backend_profile_arg(value) == expected
+
+
+def test_a_native_windows_login_shell_is_named_as_unsupported():
+    from hermes_cli.gateway_connections_ssh_remote import probe_remote_platform
+    from hermes_cli.gateway_connections_ssh_transport import SshReachError
+
+    class WindowsShell:
+        def exec(self, command, **_):
+            if command == "cmd /c ver":
+                return "Microsoft Windows [Version 10.0]"
+            raise SshReachError("unknown", "'uname' is not recognized")
+
+    with pytest.raises(SshReachError) as refused:
+        probe_remote_platform(WindowsShell())
+
+    assert refused.value.kind == "unsupported-platform"

@@ -505,6 +505,8 @@ def pick_local_port() -> int:
 
 
 WINDOWS_MUX_REQUIRED = "Gateway SSH connections need OpenSSH ControlMaster, which Windows does not support."
+WINDOWS_REMOTE_UNSUPPORTED = ('Unsupported remote platform "Windows". Gateway SSH connections support '
+                              "Linux and macOS remote hosts.")
 
 
 def resolve_ssh_binary(*, require_mux: bool = True) -> str:

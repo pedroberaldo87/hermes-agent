@@ -23,7 +23,8 @@ from datetime import UTC, datetime
 from typing import Any, Callable
 
 from hermes_cli.gateway_connections_ssh_programs import REMOTE_MARKER_GATE_PY
-from hermes_cli.gateway_connections_ssh_transport import SshConnection, SshReachError, with_remote_timeout
+from hermes_cli.gateway_connections_ssh_transport import (
+    WINDOWS_REMOTE_UNSUPPORTED, SshConnection, SshReachError, with_remote_timeout)
 
 LOCKFILE_SCHEMA_VERSION = 2
 # Bumped when the client<->serve reuse contract changes so an old serve is never reattached.
@@ -147,8 +148,21 @@ def remote_install_root(home: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _answers_as_windows(ssh: SshConnection) -> bool:
+    try:
+        return "Windows" in ssh.exec("cmd /c ver")
+    except SshReachError:
+        return False
+
+
 def probe_remote_platform(ssh: SshConnection) -> tuple[str, str]:
-    out = ssh.exec("uname -s; uname -m").strip().split("\n")
+    try:
+        out = ssh.exec("uname -s; uname -m").strip().split("\n")
+    except SshReachError as exc:
+        # A native Windows login shell has no uname; say so instead of a retryable transport error.
+        if exc.kind == "unknown" and _answers_as_windows(ssh):
+            raise _err("unsupported-platform", WINDOWS_REMOTE_UNSUPPORTED) from exc
+        raise
     os_name = out[0].strip() if out else ""
     arch = out[1].strip() if len(out) > 1 else ""
     if os_name not in SUPPORTED_REMOTE_OS:

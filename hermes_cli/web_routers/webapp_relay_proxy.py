@@ -36,7 +36,7 @@ from pydantic import AnyHttpUrl
 from starlette.background import BackgroundTask
 
 from hermes_cli import webapp_relay_target as reach
-from hermes_cli.gateway_connections_ssh_transport import WINDOWS_MUX_REQUIRED
+from hermes_cli.gateway_connections_ssh_transport import WINDOWS_MUX_REQUIRED, WINDOWS_REMOTE_UNSUPPORTED
 from hermes_cli.web_server_session_relay import _reason_text
 
 _log = logging.getLogger(__name__)
@@ -249,8 +249,9 @@ _RECONNECT_DETAIL = "Could not connect to this gateway. Check Settings → Gatew
 
 
 def _reconnect_detail(exc: reach.Unreachable) -> str:
-    # Preserve the actionable Windows refusal without returning arbitrary SSH errors.
-    return WINDOWS_MUX_REQUIRED if str(exc) == WINDOWS_MUX_REQUIRED else _RECONNECT_DETAIL
+    # Preserve the actionable Windows refusals without returning arbitrary SSH errors.
+    reason = str(exc)
+    return reason if reason in (WINDOWS_MUX_REQUIRED, WINDOWS_REMOTE_UNSUPPORTED) else _RECONNECT_DETAIL
 
 
 def _refusal(error: str, connection_id: str, detail: str, status: int, **extra: str) -> JSONResponse:

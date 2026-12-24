@@ -194,13 +194,15 @@ def test_a_saved_ssh_gateway_relays_profiles_and_websocket_with_its_tunnel_token
         thread.join(10)
 
 
-def test_an_ssh_unsupported_platform_refusal_relays_its_reason_as_409(tmp_path, monkeypatch):
+@pytest.mark.parametrize("reason", [
+    "Gateway SSH connections need OpenSSH ControlMaster, which Windows does not support.",
+    'Unsupported remote platform "Windows". Gateway SSH connections support Linux and macOS remote hosts.'])
+def test_an_ssh_unsupported_platform_refusal_relays_its_reason_as_409(tmp_path, monkeypatch, reason):
     from hermes_cli import gateway_connections_ssh as ssh
     from hermes_cli.gateway_connections_ssh_transport import SshReachError
 
     served = serve_webapp(tmp_path, monkeypatch)
     cid = _save_ssh("box.example")
-    reason = "Gateway SSH connections need OpenSSH ControlMaster, which Windows does not support."
 
     def refuse_platform():
         raise SshReachError("unsupported-platform", reason)
