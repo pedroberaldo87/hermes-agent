@@ -459,6 +459,14 @@ def _thread_root(relates_to: dict) -> Optional[str]:
     return relates_to.get("event_id") if relates_to.get("rel_type") == "m.thread" else None
 
 
+def _reply_target(relates_to: dict) -> Optional[str]:
+    """The event_id the user replied to, else None. In a thread, ``is_falling_back`` marks
+    ``m.in_reply_to`` as a compatibility pointer for clients without threads, not a reply."""
+    if _thread_root(relates_to) and relates_to.get("is_falling_back") is True:
+        return None
+    return (relates_to.get("m.in_reply_to") or {}).get("event_id")
+
+
 def _extra_csv_set(config, key: str, env_name: str) -> set[str]:
     """Resolve a room/user list: scoped env var → config.extra[key] → empty."""
     return _csv_set(_extra_or_secret(config.extra, key, env_name, "", blank_is_unset=False))
@@ -1949,7 +1957,7 @@ class MatrixAdapter(BasePlatformAdapter):
             # for reply_to_author_id. A whole-body replace rewrote the pill to ``> <>``
             # and silently dropped the replied-to author (#111233). Only a real reply carries a
             # pill; a hand-typed blockquote in a plain message is stripped whole as before.
-            if relates_to.get("m.in_reply_to"):
+            if _reply_target(relates_to):
                 quote_block, reply_text = _split_reply_fallback(body)
                 body = quote_block + self._strip_mention(reply_text)
             else:
@@ -1992,7 +2000,7 @@ class MatrixAdapter(BasePlatformAdapter):
         """Return (body, reply_to, reply_to_text, reply_to_author_id, reply_to_author_name). Captures
         the inline reply fallback (``> <@user:srv> text\\n\\nreply``) BEFORE stripping it, so the
         prompt layer can render "[Replying to: ...]" like Signal/Slack/Telegram."""
-        reply_to = (relates_to.get("m.in_reply_to") or {}).get("event_id")
+        reply_to = _reply_target(relates_to)
         reply_to_text = reply_to_author_id = reply_to_author_name = None
         if reply_to and body.startswith("> "):
             reply_to_text, reply_to_author_id = _extract_reply_fallback(body)

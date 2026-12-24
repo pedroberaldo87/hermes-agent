@@ -292,3 +292,18 @@ async def test_plain_blockquote_without_reply_is_stripped_whole(monkeypatch):
     assert msg.reply_to_message_id is None
     assert "@hermes:example.org" not in msg.text
     assert "thanks" in msg.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("is_falling_back, expected", [(True, None), (False, "$selected")])
+async def test_thread_fallback_pointer_is_not_a_reply(monkeypatch, is_falling_back, expected):
+    """``m.in_reply_to`` in a threaded message is a reply only when not ``is_falling_back``."""
+    adapter = _make_adapter(monkeypatch=monkeypatch)
+    adapter._startup_ts = time.time() - 10
+
+    event = _make_event("use this one", thread_id="$root", in_reply_to_event_id="$selected")
+    event.content["m.relates_to"]["is_falling_back"] = is_falling_back
+    await adapter._on_room_message(event)
+
+    msg = adapter.handle_message.await_args.args[0]
+    assert msg.reply_to_message_id == expected
