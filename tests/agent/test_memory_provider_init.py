@@ -204,3 +204,19 @@ def test_aiagent_reuses_handed_in_memory_manager_without_reinitializing():
     assert second._memory_manager is manager
     assert load_memory_provider.call_count == 1
     assert provider.init_session_id is None
+
+
+def test_memory_provider_kwargs_take_the_turns_bound_workdir_when_the_agent_has_none():
+    """A gateway-built agent has no ``session_cwd``; the turn's context carries the session workdir."""
+    from agent.agent_init_memory_provider import _memory_provider_init_kwargs
+    from agent.agent_init_params import _GATEWAY_IDENTITY_PARAMS
+    from agent.runtime_cwd import reset_session_cwd, set_session_cwd
+
+    agent = SimpleNamespace(session_id="s1", session_cwd=None, _session_db=None, _emit_notice=None,
+                            **{f"_{name}": None for name in _GATEWAY_IDENTITY_PARAMS})
+    token = set_session_cwd("/work/repo")
+    try:
+        with patch("agent.agent_init_memory_provider._stored_transcript_kwargs", return_value={}):
+            assert _memory_provider_init_kwargs(agent, "desktop")["cwd"] == "/work/repo"
+    finally:
+        reset_session_cwd(token)

@@ -9,6 +9,7 @@ from typing import Any
 
 from agent.agent_init_params import _GATEWAY_IDENTITY_PARAMS
 from agent.agent_init_session import agent_interface
+from agent.runtime_cwd import scoped_session_cwd
 from hermes_constants import get_hermes_home
 
 logger = logging.getLogger("run_agent")
@@ -158,8 +159,11 @@ def _memory_provider_init_kwargs(agent, platform) -> dict[str, Any]:
         _val = getattr(agent, f"_{_ident}")
         if _val:
             kwargs[_ident] = _val
-    if agent.session_cwd:
-        kwargs["cwd"] = agent.session_cwd
+    # A Desktop/TUI turn builds the agent without ``cwd`` but with the session's workdir bound to the turn's
+    # context; a provider that scopes by project (per-repo memory bank) reads it only here.
+    cwd = agent.session_cwd or scoped_session_cwd()
+    if cwd:
+        kwargs["cwd"] = cwd
     # Profile identity for per-profile provider scoping
     with suppress(Exception):
         from hermes_cli.profiles import get_active_profile_name
