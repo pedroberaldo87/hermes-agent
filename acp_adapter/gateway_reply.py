@@ -4,6 +4,7 @@ permission bubbles closed. Mixed into ``GatewayACPAgent``, whose state
 from __future__ import annotations
 
 import logging
+import uuid
 
 import acp
 
@@ -91,6 +92,16 @@ class GatewayReplyMixin:
                 if isinstance(todos, list) else None
         if update is not None and self._conn:
             await self._conn.session_update(session_id=editor_id, update=update)
+
+    async def _project_review_summary(self, editor_id, payload):
+        """The post-turn (or ``/refine``) self-improvement summary, as its own message: it lands after the
+        turn settled, possibly while the next reply streams, so it never takes that reply's ``messageId``."""
+        text = _text(payload).strip()
+        if not text or not self._conn:
+            return
+        update = acp.update_agent_message_text(text + "\n")
+        update.message_id = str(uuid.uuid4())
+        await self._conn.session_update(session_id=editor_id, update=update)
 
     def _close_segment(self, aid):
         streamed = self._streamed.pop(aid, "")

@@ -192,3 +192,16 @@ async def test_a_terminal_receipt_finishes_the_reply_like_message_complete():
     assert chunks[1].message_id and chunks[1].message_id != chunks[2].message_id
     closed = [u for u in sent if u.session_update == 'tool_call_update']
     assert [(u.tool_call_id, u.status) for u in closed] == [('c1', 'failed')]
+
+
+@pytest.mark.asyncio
+async def test_review_summary_reaches_the_editor_as_its_own_message():
+    agent = GatewayACPAgent()
+    agent._conn = AsyncMock()
+    for kind, payload in (("message.delta", {"text": "answer"}),
+                          ("review.summary", {"text": "Self-improvement review: Memory updated"}),
+                          ("message.delta", {"text": " continued"})):
+        await agent._project({"session_id": "s", "type": kind, "admission_id": "a", "payload": payload})
+    first, summary, last = [call.kwargs["update"] for call in agent._conn.session_update.await_args_list]
+    assert summary.content.text.strip() == "Self-improvement review: Memory updated"
+    assert first.message_id == last.message_id != summary.message_id

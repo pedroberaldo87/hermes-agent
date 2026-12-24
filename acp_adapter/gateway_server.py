@@ -1279,6 +1279,9 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
             if task:
                 task.cancel()
             return
+        if kind == "review.summary":
+            await self._project_review_summary(editor_id, payload)
+            return
         if kind in {"reasoning.delta", "todo.updated"}:
             await self._project_side_update(kind, sid, editor_id, payload)
             return
