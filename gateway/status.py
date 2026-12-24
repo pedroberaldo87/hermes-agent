@@ -1098,7 +1098,9 @@ def _prepare_runtime_status_update(
                 if not isinstance(k, str) or ":" not in k
                 or (drop_prefix is not None and not k.startswith(drop_prefix)) or k in keep_platforms
             }
-        payload.update({key: current_record[key] for key in ("kind", "pid", "argv", "start_time")})
+        # The whole identity record, never a subset: a previous writer's ``hermes_home`` is read as
+        # proof of ownership, so it must not outlive that process (a moved root).
+        payload.update(current_record)
         payload["updated_at"] = _utc_now_iso()
         payload.update(_get_code_identity_fields())
         _apply_set_fields(payload, (

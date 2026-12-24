@@ -353,6 +353,19 @@ class TestGatewayRuntimeStatus:
         assert payload["pid"] == os.getpid(), "PID should be overwritten, not preserved via setdefault"
         assert payload["start_time"] != 1000.0, "start_time should be overwritten on restart"
 
+    def test_restart_restamps_the_home_a_previous_writer_recorded(self, tmp_path, monkeypatch):
+        new_home = tmp_path / "new-root"
+        new_home.mkdir()
+        monkeypatch.setenv("HERMES_HOME", str(new_home))
+        (new_home / "gateway_state.json").write_text(json.dumps({
+            "pid": 99999, "start_time": 1000.0, "kind": "hermes-gateway", "platforms": {},
+            "hermes_home": str(tmp_path / "old-root"),
+        }))
+
+        status.write_runtime_status(gateway_state="starting", reload_existing=True)
+
+        assert status.read_runtime_status()["hermes_home"] == str(new_home.resolve())
+
 
     def test_runtime_status_running_pid_rejects_pid_reused_by_other_profile(self, monkeypatch):
         """Regression (user report): a stale profile's recycled PID must not be
