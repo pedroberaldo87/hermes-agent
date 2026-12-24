@@ -209,6 +209,19 @@ export function displayModelName(model: string): string {
   return tag ? `${name} ${tag}` : name
 }
 
+/** Picker-row parts for a model listed beside `rowIds`, the ids the same
+ *  provider's rows stand for (its own may be among them). When another row would
+ *  read the same (`huawei/x` vs `x`), the row shows the wire id. Pass row ids,
+ *  not every provider id: a variant or dated snapshot folded into a row is not a
+ *  second row. */
+export function pickerModelParts(model: string, rowIds: readonly string[]): { name: string; tag: string } {
+  const label = displayModelName(model)
+
+  return rowIds.some(other => other !== model && displayModelName(other) === label)
+    ? { name: model, tag: '' }
+    : modelDisplayParts(model)
+}
+
 /** The variant tag a model id carries (Fast, Flash, Thinking, Preview,
  *  Latest) — the one taxonomy both the catalog rows and the composer pill
  *  split on, so distinct ids never render as one model listed twice.

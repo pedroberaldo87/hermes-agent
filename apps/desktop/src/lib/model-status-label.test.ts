@@ -5,10 +5,19 @@ import {
   displayModelName,
   formatModelPillLabel,
   modelDisplayParts,
-  modelVariantTag
+  modelVariantTag,
+  pickerModelParts
 } from './model-status-label'
 
 describe('model-status-label', () => {
+  it('shows the wire id on picker rows whose pretty names would collide', () => {
+    expect(pickerModelParts('huawei/kimi-k3.1-pro', ['kimi-k3.1-pro'])).toEqual({
+      name: 'huawei/kimi-k3.1-pro',
+      tag: ''
+    })
+    expect(pickerModelParts('kimi-k3', ['kimi-k3.1-pro'])).toEqual(modelDisplayParts('kimi-k3'))
+  })
+
   it('strips trailing date-pin snapshots and dots hyphenated Anthropic versions', () => {
     expect(displayModelName('claude-opus-4-5-20251101')).toBe('Opus 4.5')
     expect(displayModelName('anthropic/claude-haiku-4-5-20251001')).toBe('Haiku 4.5')
