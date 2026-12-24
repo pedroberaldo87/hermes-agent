@@ -151,7 +151,7 @@ export function tileBackendIdentityChanged(
 }
 
 export function unbindTilesForBackendIdentityChange<
-  T extends { error?: string; ownerRoute?: { connectionId?: string }; runtimeId?: string }
+  T extends { error?: string; ownerRoute?: { connectionId?: string }; runtimeId?: string; workspaceMode?: string }
 >(
   tiles: readonly T[],
   activeConnection: { connectionId?: string | null; mode?: string | null } | null | undefined
@@ -159,6 +159,12 @@ export function unbindTilesForBackendIdentityChange<
   let changed = false
 
   const next = tiles.map(tile => {
+    // Bot tabs are cross-backend by design: one shared bucket, always resumed through their exact
+    // owner route, so the window's active connection says nothing about whether they can open.
+    if (tile.workspaceMode === 'bots') {
+      return tile
+    }
+
     if (!tileBackendIdentityChanged(tile.ownerRoute?.connectionId, activeConnection)) {
       return tile
     }
@@ -852,7 +858,8 @@ export function SessionTilePane({ storedSessionId }: { storedSessionId: string }
         // reconnect-time lookup.
         const durableSession = await resolveStoredSession(storedSessionId, ownerRoute).catch(() => undefined)
         const current = $sessionTiles.get().find(candidate => candidate.storedSessionId === storedSessionId)
-        const identityChanged = tileBackendIdentityChanged(ownerRoute?.connectionId, $connection.get())
+        const identityChanged =
+          current?.workspaceMode !== 'bots' && tileBackendIdentityChanged(ownerRoute?.connectionId, $connection.get())
 
         const error = sessionTileResumeFailure(
           message,

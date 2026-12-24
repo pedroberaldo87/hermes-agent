@@ -129,6 +129,19 @@ describe('unbindTilesForBackendIdentityChange', () => {
     expect(next[1]?.error).toBeUndefined()
   })
 
+  it('never unbinds a Bot tab, which resumes through its own owner route', () => {
+    const tiles: SessionTile[] = [
+      {
+        ownerRoute: { connectionId: 'rick', profile: 'default' },
+        runtimeId: 'rt-bot',
+        storedSessionId: 'bot-chat',
+        workspaceMode: 'bots'
+      }
+    ]
+
+    expect(unbindTilesForBackendIdentityChange(tiles, { connectionId: 'local', mode: 'local' })).toBe(tiles)
+  })
+
   it('leaves a durable same-backend miss retryable', () => {
     const tiles: SessionTile[] = [
       { ownerRoute: { connectionId: 'local', profile: 'default' }, storedSessionId: 'local-chat' }
