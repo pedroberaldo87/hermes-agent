@@ -7,12 +7,23 @@ from unittest.mock import patch
 
 import pytest
 
-from agent.file_safety import get_read_block_error
+from agent.file_safety import get_read_block_error, get_write_denied_error
 
 
 # ---------------------------------------------------------------------------
 # Project-local .env file blocking (issue #20734)
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("relative,denied", [
+    (".git/HEAD", True), (".git/index", True), (".git/refs/heads/x", True), (".git/info/refs", True),
+    (".git/config", False), (".git/hooks/pre-commit", False), (".git/info/exclude", False),
+    (".git/description", False), (".github/HEAD", False), ("refs/heads/x", False),
+])
+def test_git_managed_state_is_write_denied(tmp_path, monkeypatch, relative, denied):
+    monkeypatch.delenv("HERMES_WRITE_SAFE_ROOT", raising=False)
+    error = get_write_denied_error(str(tmp_path / "repo" / relative))
+    assert (error is not None and "git-managed" in error) is denied
 
 
 class TestEnvFileReadBlocking:

@@ -443,6 +443,19 @@ def _classify_write_denial(path: str, *, entry: bool = False) -> Optional[str]:
     return _classify_resolved_write_denial(homes, entry_path)
 
 
+def _is_git_managed_state(resolved: str) -> bool:
+    """True inside a ``.git`` directory for anything git itself maintains (HEAD, index, refs, objects,
+    logs, ...): overwriting it corrupts the repository. ``config``, ``description``, ``hooks/*`` and
+    ``info/exclude`` are the user's to edit."""
+    parts = [part.casefold() for part in Path(resolved).parts]
+    if ".git" not in parts:
+        return False
+    inside = parts[parts.index(".git") + 1:]
+    if not inside:
+        return False
+    return not (inside[0] in ("config", "description", "hooks") or inside == ["info", "exclude"])
+
+
 def _classify_resolved_write_denial(homes: set[str], resolved: str) -> Optional[str]:
     """Credential / protected-subpath / safe-root verdict for an already-resolved path."""
     if is_pseudo_filesystem_write_path(resolved):
@@ -465,6 +478,9 @@ def _classify_resolved_write_denial(homes: set[str], resolved: str) -> Optional[
             with suppress(Exception):
                 if deny_path_under(resolved, os.path.realpath(os.path.join(str(base), *sub.split("/")))):
                     return "credential"
+
+    if _is_git_managed_state(resolved):
+        return "git_state"
 
     safe_roots = get_safe_write_roots()
     if safe_roots and not any(_is_under(resolved, root) for root in safe_roots):
@@ -492,6 +508,8 @@ def get_write_denied_error(path: str, *, verb: str = "Write", entry: bool = Fals
         return get_nt_namespace_error(path, verb=verb)
     if denial == "device":
         return f"{verb} denied: '{path}' is a device or kernel pseudo-filesystem path."
+    if denial == "git_state":
+        return f"{verb} denied: '{path}' is git-managed repository state; change it with git in the terminal."
     return f"{verb} denied: '{path}' is a protected system/credential file." if denial else None
 
 
