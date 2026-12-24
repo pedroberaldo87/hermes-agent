@@ -716,6 +716,38 @@ async def test_disconnect_releases_token_lock_before_wedged_app_shutdown(monkeyp
 
 
 @pytest.mark.asyncio
+async def test_cancelled_disconnect_still_stops_the_updater(monkeypatch):
+    """The runner's outer deadline cancels disconnect(); the old long-poll must still be stopped."""
+    adapter = _make_adapter()
+    monkeypatch.setattr(adapter, "_release_platform_lock", MagicMock())
+    monkeypatch.setattr(adapter, "_set_status_indicator", AsyncMock())
+    monkeypatch.setattr(adapter, "_cancel_pending_delivery_tasks", AsyncMock())
+
+    entered, release, stopped = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def slow_stop():
+        entered.set()
+        await release.wait()
+        stopped.set()
+
+    app = MagicMock()
+    app.updater.running = True
+    app.updater.stop = slow_stop
+    app.running = False
+    app.shutdown = AsyncMock()
+    adapter._app = app
+    adapter._bot = MagicMock()
+
+    disconnect = asyncio.create_task(adapter.disconnect())
+    await asyncio.wait_for(entered.wait(), timeout=1.0)
+    disconnect.cancel()
+    await asyncio.gather(disconnect, return_exceptions=True)
+    release.set()
+
+    await asyncio.wait_for(stopped.wait(), timeout=1.0)
+
+
+@pytest.mark.asyncio
 async def test_disconnect_advances_past_cancellation_swallowing_lifecycle(monkeypatch):
     """#80598: lifecycle tasks that swallow CancelledError must not wedge disconnect."""
     adapter = _make_adapter()

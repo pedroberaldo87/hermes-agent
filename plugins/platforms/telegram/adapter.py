@@ -3137,9 +3137,20 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         # Release the bot-token lock immediately so a wedged close cannot block the reconnect watcher.
         # The rest of teardown is best-effort against a half-dead transport. See #80598.
         self._release_platform_lock()
+        # Teardown runs in its own task: the runner's outer disconnect deadline (shorter than
+        # _UPDATER_STOP_TIMEOUT) cancels this coroutine, which would cancel updater.stop() and leave the
+        # old long-poll running in-process, conflicting with the replacement adapter. Every step is bounded.
+        teardown = asyncio.ensure_future(self._teardown_connection(asyncio.current_task()))
+        try:
+            await asyncio.shield(teardown)
+        except asyncio.CancelledError:
+            teardown.add_done_callback(_consume_abandoned_task)
+            raise
+
+    async def _teardown_connection(self, current_task: Optional[asyncio.Task]) -> None:
+        """Bounded teardown behind ``disconnect()``; ``current_task`` is disconnect's caller, never cancelled."""
         # Cancel and await both polling lifecycle owners right after the fence, before any other teardown
         # await lets them start a new generation.
-        current_task = asyncio.current_task()
         lifecycle_tasks = self._collect_live_tasks(
             [getattr(self, "_polling_error_task", None), getattr(self, "_polling_progress_verifier_task", None)], current_task)
         for task in lifecycle_tasks:
