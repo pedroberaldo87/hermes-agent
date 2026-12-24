@@ -276,6 +276,7 @@ _IMAGE_TOO_LARGE_PATTERNS = (
 _IMAGE_CORRUPT_PATTERNS = (
     "invalid png image", "invalid jpeg image", "base64 string of provided image cannot be decoded",
     "downloaded response does not contain a valid jpg, png, webp, or ico image",
+    "invalid image input",  # Ollama Cloud, e.g. an animated GIF
 )
 
 # 400s rejecting list-type ``content`` in tool messages (Xiaomi MiMo "text is

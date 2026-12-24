@@ -86,6 +86,12 @@ class TestImageCorruptClassification:
         assert result.reason == FailoverReason.image_corrupt
         assert result.retryable is True
 
+    def test_ollama_cloud_invalid_image_input_classifies_as_image_corrupt(self):
+        err = _FakeApiError(status_code=400, message="invalid image input (ref: abc123)")
+        result = classify_api_error(err, provider="ollama-cloud", model="glm-5.4")
+        assert result.reason == FailoverReason.image_corrupt
+        assert result.retryable is True
+
     def test_xai_downloaded_response_wording_classifies_as_image_corrupt(self):
         """xAI's third wire wording for the same corruption class — fires on
         the URL-image path, where the provider downloads the image itself
