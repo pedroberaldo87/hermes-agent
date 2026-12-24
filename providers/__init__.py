@@ -329,7 +329,7 @@ def routed_model_rejects_vision_tool_messages(provider: str, model: str) -> bool
     """
     provider_name = str(provider or "").strip().lower()
     profile = get_provider_profile(provider_name)
-    if profile is not None and profile.supports_vision_tool_messages is False:
+    if profile is not None and profile.rejects_vision_tool_messages(model):
         return True
     # Routing aggregators accept a ``vendor/model`` identifier while the request is sent
     # to the aggregator; the target provider can have stricter message-shape support than

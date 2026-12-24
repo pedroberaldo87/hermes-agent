@@ -501,6 +501,11 @@ class ProviderProfile:
         """
         return None
 
+    def rejects_vision_tool_messages(self, model: str) -> bool:
+        """Whether *model* on this provider rejects image parts in tool results. Profiles that
+        serve several wire formats override this to narrow the provider-wide flag."""
+        return self.supports_vision_tool_messages is False
+
     def build_api_kwargs_extras(
         self,
         *,

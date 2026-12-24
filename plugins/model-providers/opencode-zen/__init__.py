@@ -65,6 +65,15 @@ class OpenCodeGoProfile(ProviderProfile):
         cap = self._MODEL_MAX_TOKENS.get(_flat_model_name(model))
         return self.default_max_tokens if cap is None else cap
 
+    def rejects_vision_tool_messages(self, model: str) -> bool:
+        # The strict-string tool content rejections are Chat Completions ones; models the
+        # relay serves over the Responses API send ``input_image`` in function_call_output.
+        from hermes_cli.models import opencode_model_api_mode
+
+        if opencode_model_api_mode(self.name, model) == "codex_responses":
+            return False
+        return super().rejects_vision_tool_messages(model)
+
     def fetch_account_usage(self, *, base_url: str | None = None, api_key: str | Callable[[], str] | None = None):
         """Go subscription windows for /usage via ``/zen/go/v1/usage`` (anomalyco/opencode#16513).
 

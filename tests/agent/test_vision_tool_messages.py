@@ -117,3 +117,11 @@ class TestToolResultContentProactiveDowngrade:
 # ---------------------------------------------------------------------------
 # ProviderProfile.supports_vision_tool_messages field
 # ---------------------------------------------------------------------------
+
+
+def test_opencode_go_veto_is_limited_to_chat_wire_models():
+    """The Go relay veto covers its chat-wire models, not the ones served over the Responses API."""
+    from providers import routed_model_rejects_vision_tool_messages
+
+    assert routed_model_rejects_vision_tool_messages("opencode-go", "muse-spark-1.3-contributor") is False
+    assert routed_model_rejects_vision_tool_messages("opencode-go", "mimo-v2.5") is True
