@@ -662,17 +662,29 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
         title_started = _coerce_started_ts(title_meta.started_at if title_meta else None)
         if {title_sid, title_root} & excluded_roots or not _in_time_window(title_started, after_ts, before_ts):
             title_result = None
-    # Demoted (cron) rows are scanned separately and appended: sharing one capped scan let a high-volume cron
-    # corpus fill it and starve the user's own sessions before any demotion could help (#19434).
-    def _scan(**narrow):
-        return _search_rows(persistence, query, role_filter, _DISCOVER_SCAN_LIMIT, sort, after_ts, before_ts,
-                            sender_scope=scope, **narrow)
+    def _scan(*excluded: str):
+        return _loud(lambda: _search_rows(
+            persistence, query, role_filter, _DISCOVER_SCAN_LIMIT, sort, after_ts, before_ts,
+            exclude_sources=[*_HIDDEN_SESSION_SOURCES, *excluded], sender_scope=scope),
+            "FTS5 search failed: %s", "Search failed")
 
-    raw_results, err = _loud(lambda: [
-        *_scan(exclude_sources=[*_HIDDEN_SESSION_SOURCES, *_DEMOTED_SESSION_SOURCES]),
-        *_scan(source_filter=list(_DEMOTED_SESSION_SOURCES))], "FTS5 search failed: %s", "Search failed")
+    raw_results, err = _scan()
     if err:
         return err
+    # A full window holding cron rows may have cut off interactive ones, which no later demotion can bring back:
+    # scan the others on their own. Only then, because a scan that finds nothing falls back to any-term matching,
+    # which would rank loose interactive hits above an exact cron one.
+    if len(raw_results) >= _DISCOVER_SCAN_LIMIT and any(r.source in _DEMOTED_SESSION_SOURCES for r in raw_results):
+        others, err = _scan(*_DEMOTED_SESSION_SOURCES)
+        if err:
+            return err
+        seen_ids = {r.message_id for r in others}
+        raw_results = [*others, *(r for r in raw_results if r.message_id not in seen_ids)]
+    # Demote cron rows below interactive ones BEFORE dedup so a high-volume cron corpus
+    # can't starve the user's own sessions out of the top `limit`; stable sort keeps BM25
+    # order within each class.
+    raw_results = sorted(raw_results, key=lambda r: (r.source or "") in _DEMOTED_SESSION_SOURCES)
+    # See #19434.
     if not raw_results and not title_result:
         return _discover_payload(persistence, query, detail, [], message=(
             "No matching sessions found. FTS5 ANDs all terms by default — "
