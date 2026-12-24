@@ -185,7 +185,8 @@ class GatewayTurnPersistenceMixin:
                 response = ''  # a failed marker-only turn needs the ordinary failure explanation
             _intentional_silence = local_silent
         if not _intentional_silence:
-            response = strip_trailing_silence_marker(response)
+            # Webhooks suppress a reply that opens with a marker line at delivery: leave theirs.
+            response = strip_trailing_silence_marker(response, leading=source.platform != Platform.WEBHOOK)
             # A bot peer gets the model's own words only: the runtime's retry hints and "not
             # processed" lines are new inbound messages for its turn loop (#137027).
             if automatic_notices_allowed(source):
@@ -228,7 +229,8 @@ class GatewayTurnPersistenceMixin:
                     _silence_source, _silence_kind, _silence_reply_expected, agent_result,
                 ):
                     # Only eligible receipts drop a closing marker; keep their transform origin.
-                    receipt['final_response'] = strip_trailing_silence_marker(receipt.get('final_response'))
+                    receipt['final_response'] = strip_trailing_silence_marker(
+                        receipt.get('final_response'), leading=source.platform != Platform.WEBHOOK)
         return response, _intentional_silence, agent_messages
 
     # reasoning_style → (header catalog key, per-line quote prefix for blank / non-blank lines)

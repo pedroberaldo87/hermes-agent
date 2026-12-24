@@ -146,8 +146,17 @@ def _split_trailing_line(text: str) -> tuple[str, str]:
     return head.rstrip(), tail
 
 
-def strip_trailing_silence_marker(response: Any) -> Any:
-    """Drop a silence marker that closes a real reply on its own line.
+def _without_leading_no_reply(text: str) -> str:
+    """The suffix of ``text`` after an opening ``NO_REPLY`` line that real text follows, else
+    ``text``. Only that exact token: a first line such as ``Silent`` can be a heading."""
+    first, _, rest = text.lstrip().partition("\n")
+    body = rest.lstrip()
+    return body if body and _strip_format_characters(first).strip() == "NO_REPLY" else text
+
+
+def strip_trailing_silence_marker(response: Any, *, leading: bool = True) -> Any:
+    """Drop a silence marker that closes a real reply on its own line, and (``leading``) a
+    ``NO_REPLY`` line that opens one.
 
     ``"Here is the answer.\\n\\nNO_REPLY"`` delivers ``"Here is the answer."``: the model
     answered, then also said it has nothing more to add, and the token is not meant for the
@@ -156,6 +165,8 @@ def strip_trailing_silence_marker(response: Any) -> Any:
     """
     if not isinstance(response, str):
         return response
+    if leading:
+        response = _without_leading_no_reply(response)
     head, tail = _split_trailing_line(response)
     return head if head.strip() and is_intentional_silence_response(tail) else response
 
@@ -184,18 +195,21 @@ class SilenceMarkerStreamHold:
 
     def feed(self, delta: str) -> str:
         buf = self._buf = self._buf + delta
-        if is_partial_silence_marker(buf):
+        body = _without_leading_no_reply(buf)
+        if is_partial_silence_marker(body):
             return ""
-        if ends_with_partial_silence_marker(buf):
-            return self._release(len(_split_trailing_line(buf)[0]))
+        if ends_with_partial_silence_marker(body):
+            return self._release(len(buf) - len(body) + len(_split_trailing_line(body)[0]))
         return self._release(len(buf))
 
     def finish(self) -> str:
         if is_intentional_silence_response(self._buf):
             return ""
-        return self._release(len(strip_trailing_silence_marker(self._buf)))
+        body = _without_leading_no_reply(self._buf)
+        return self._release(len(self._buf) - len(body) + len(strip_trailing_silence_marker(body, leading=False)))
 
     def _release(self, upto: int) -> str:
+        self._sent = max(self._sent, len(self._buf) - len(_without_leading_no_reply(self._buf)))
         if upto <= self._sent:
             return ""
         out, self._sent = self._buf[self._sent:upto], upto

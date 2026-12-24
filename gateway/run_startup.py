@@ -842,7 +842,7 @@ class GatewayStartupMixin:
                 prompt.get("display_kind"), (prompt.get("display_metadata") or {}).get("reply_expected"),
                 allow_silence=proven_silent, agent_result={})
             return "" if silent_ok else _unexpected_silence_reply()
-        reply = strip_trailing_silence_marker(last["content"])
+        reply = strip_trailing_silence_marker(last["content"], leading=origin.platform != Platform.WEBHOOK)
         return _strip_media_directives(_sanitize_gateway_final_response(origin.platform, reply)).strip() or None
 
     @staticmethod

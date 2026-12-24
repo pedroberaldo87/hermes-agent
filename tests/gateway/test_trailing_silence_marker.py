@@ -90,3 +90,15 @@ async def test_overflow_split_never_sends_the_closing_marker_alone(preview_first
     assert not [f for f in frames if "NO_REPLY" in f], frames
     assert any(body in f for f in frames), frames
     assert consumer.final_content_delivered is True
+
+
+def test_an_opening_no_reply_line_is_dropped_on_both_delivery_paths():
+    from gateway.response_filters import SilenceMarkerStreamHold, strip_trailing_silence_marker
+
+    raw = f"NO_REPLY\n\n{ANSWER}"
+    assert strip_trailing_silence_marker(raw) == ANSWER
+    assert strip_trailing_silence_marker(raw, leading=False) == raw
+    assert strip_trailing_silence_marker("NO_REPLY") == "NO_REPLY"
+    hold = SilenceMarkerStreamHold()
+    shown = "".join(hold.feed(delta) for delta in ("NO", "_REPLY", "\n", "\n", ANSWER[:1], ANSWER[1:]))
+    assert shown + hold.finish() == ANSWER
