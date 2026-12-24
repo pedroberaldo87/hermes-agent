@@ -476,8 +476,11 @@ class ToolCallGuardrailController:
                 )
             return ToolGuardrailDecision(tool_name=tool_name, count=exact_count, signature=signature)
 
-        self._exact_failure_counts.pop(signature, None)
-        self._same_tool_failure_sigs.pop(tool_name, None)
+        # A refused call never ran: not a failure, and not a success that clears the failure streaks.
+        refused = is_guardrail_refusal(result)
+        if not refused:
+            self._exact_failure_counts.pop(signature, None)
+            self._same_tool_failure_sigs.pop(tool_name, None)
         # A successful mutation is progress for every failing signature still counted
         # this turn. Pure loops never mutate between attempts, so the replay detector keeps its teeth.
         if tool_name in PROGRESS_RESET_TOOL_NAMES or file_mutation_result_landed(tool_name, result):
@@ -485,7 +488,8 @@ class ToolCallGuardrailController:
             self._same_tool_failure_sigs.clear()
             # The state reads observe may have moved, so a read refused as unchanged runs again.
             self._no_progress.clear()
-        replay_hash = _replay_result_hash(result) if self._tracks_successful_replay(tool_name, args) else None
+        replay_hash = (_replay_result_hash(result)
+                       if self._tracks_successful_replay(tool_name, args) and not refused else None)
         if replay_hash is None:
             self._successful_streak_sig = None
             self._successful_streak_count = 0

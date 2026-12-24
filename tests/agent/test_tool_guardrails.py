@@ -561,3 +561,29 @@ def test_rate_limited_retry_is_not_a_replay_but_stays_bounded(result, throttled,
             break
     else:
         raise AssertionError("a permanently failing endpoint must still halt or block")
+
+
+def test_an_open_mcp_breaker_rejection_is_not_counted_as_a_tool_failure():
+    from tools.mcp import models, policy
+
+    server = "breaker-guardrail-test"
+    for _ in range(models._CIRCUIT_BREAKER_THRESHOLD):
+        models._bump_server_error(server, application=True)
+    try:
+        rejection = policy._check_circuit_breaker(server)
+        assert rejection is not None
+        assert classify_tool_failure("mcp__ads__search", rejection) == (False, "")
+    finally:
+        models._reset_server_error(server)
+
+
+def test_a_refused_call_does_not_clear_the_same_tool_failure_streak():
+    controller = ToolCallGuardrailController(
+        ToolCallGuardrailConfig(hard_stop_enabled=True, same_tool_failure_halt_after=3)
+    )
+    failure = '{"error": "invalid field"}'
+    for query in ("a", "b"):
+        controller.after_call("mcp__ads__search", {"q": query}, failure)
+    controller.after_call("mcp__ads__search", {"q": "c"}, '{"error": "paused", "guardrail_refusal": true}')
+
+    assert controller.after_call("mcp__ads__search", {"q": "d"}, failure).action == "halt"

@@ -23,6 +23,7 @@ from hermes_constants import get_hermes_home, hermes_home_key
 from tools.mcp.errors import _is_auth_error
 from tools.mcp.models import _AdmissionLapsed, _caller_policy_key, _key_scope, _resolve_server_key
 from tools.registry import tool_error
+from tools.results import GUARDRAIL_REFUSAL_KEY
 
 logger = logging.getLogger("tools.mcp.client")
 from tools.mcp.models import get_runtime_store
@@ -276,11 +277,13 @@ def _check_circuit_breaker(server_name: str) -> Optional[str]:
     if _store.errors_all_application.get(key):
         return tool_error(
             f"MCP server '{server_name}' rejected the last {failures} calls (it is reachable; see the error text those calls returned). "
-            f"Paused for ~{retry_in}s. Do NOT repeat the same call — fix the arguments/URL/target or use a different approach."
+            f"Paused for ~{retry_in}s. Do NOT repeat the same call — fix the arguments/URL/target or use a different approach.",
+            **{GUARDRAIL_REFUSAL_KEY: True}  # the call never ran: not another failure of this tool
         )
     return tool_error(
         f"MCP server '{server_name}' is unreachable after {failures} consecutive failures. "
-        f"Auto-retry available in ~{retry_in}s. Do NOT retry this tool yet — use alternative approaches or ask the user to check the MCP server."
+        f"Auto-retry available in ~{retry_in}s. Do NOT retry this tool yet — use alternative approaches or ask the user to check the MCP server.",
+        **{GUARDRAIL_REFUSAL_KEY: True}
     )
 
 
