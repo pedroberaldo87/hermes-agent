@@ -843,8 +843,11 @@ class SessionListingMixin:
             if stored.message.role in ("user", "assistant") and str(stored.message.content or "").strip()
         ]
         text = " ".join(str(lines[-1]).split()) if lines else ""
+        first = root["session_id"]
+        if canonical:
+            first = next(iter(self._backend.lineage.lineage(SessionId(first))), first)
         return RosterSession(
-            id=SessionId(root["session_id"]),
+            id=SessionId(first),
             resolved_id=SessionId(tip),
             title=BotChatHead.display_title(root["title"], root["end_reason"], target["title"]) if canonical else target["title"] or "",
             root_title=root["title"] or "",

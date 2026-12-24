@@ -417,8 +417,8 @@ def _session_list_by_title(rid, persistence, title_lookup: str) -> dict:
     push the row out). Hidden rows resolve (canonical chats are born hidden); archived / deny-listed do not;
     lineages resolve to the live tip (``resolved_id``)."""
     row = _row_of(persistence.sessions.get_by_title(title_lookup))
+    from bots.roster_probe import BOT_CHAT_TITLE, durable_session_id
     if row and row.get("archived"):
-        from bots.roster_probe import BOT_CHAT_TITLE
         # A Bot Chat archived by the ws-orphan reaper / agent_close is an accident (the desktop would mint
         # replacements forever): resurrect recoverable reasons only. Re-fetch by ID — title is not UNIQUE.
         if title_lookup == BOT_CHAT_TITLE and _unarchive_recoverable(persistence, row["id"]):
@@ -436,8 +436,8 @@ def _session_list_by_title(rid, persistence, title_lookup: str) -> dict:
         # Real compression continuation only: the resolver's unmarked-child fallback could redirect Bot Chat.
         tip = persistence.lineage.tip(row["id"]) or row["id"]
     tip_row = (_row_of(persistence.sessions.get(tip)) or row) if tip != row["id"] else row
-    return _ok(rid, {"sessions": [_session_row_summary(row, tip_row=tip_row, resolved_id=tip,
-                                                       persistence=persistence)]})
+    summary = _session_row_summary(row, tip_row=tip_row, resolved_id=tip, persistence=persistence)
+    return _ok(rid, {"sessions": [{**summary, "id": durable_session_id(persistence, title_lookup, row["id"])}]})
 
 
 @method("session.list")

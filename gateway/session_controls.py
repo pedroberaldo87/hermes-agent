@@ -850,7 +850,9 @@ class AuthorityConnection:
             if params['title'] == 'Bot Chat':
                 from bots.live_delivery import bot_chat_target
                 head = bot_chat_target(store, sid)
-                session_id, resolved = head.owner, head.tip
+                # An unbound chat's owner is the titled row: compression moves the title, the id stays (#172337).
+                session_id = next(iter(store.lineage.lineage(head.owner)), head.owner)
+                resolved = head.tip
                 served = store.sessions.get(head.tip) or row
             else:
                 session_id = root.session_id if root else sid

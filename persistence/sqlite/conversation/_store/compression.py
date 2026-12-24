@@ -736,6 +736,19 @@ def _compression_tip_on(holder: StoreHolder, conn, session_id: str) -> str:
     return _walk_compression_chain(session_id, lambda current: conn.execute(_CHAIN_STEP_SQL, (current,)).fetchone())[-1]
 
 
+def _compression_root_on(holder: StoreHolder, conn, session_id: str) -> str:
+    """First segment of the compression lineage holding ``session_id``, walked on the caller's connection."""
+    row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+    seen = {session_id}
+    while row is not None and not _is_explicit_fork_child_row(holder, dict(row), include_reset=True):
+        parent = conn.execute("SELECT * FROM sessions WHERE id=?", (row["parent_session_id"],)).fetchone()
+        if parent is None or parent["end_reason"] != "compression" or parent["id"] in seen:
+            break
+        seen.add(parent["id"])
+        row = parent
+    return row["id"] if row is not None else session_id
+
+
 def _is_compression_child_row(holder: ReadHolder, child: dict[str, Any]) -> bool:
     from persistence.sqlite.conversation._store.sessions import get_session
     parent_id = child.get("parent_session_id")

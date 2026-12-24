@@ -189,6 +189,25 @@ def test_canonical_session_resolves_compression_tip(home):
     assert "post-compression content" in canonical["preview"]
 
 
+def test_canonical_session_keeps_the_root_id_after_compression_moved_the_title(home, monkeypatch):
+    """#172337: the title travels to the continuation, so the registry row found by name is the tip."""
+    db = _db(home)
+    _add_session(db, "root9", ts=1000, text="pre-compression", end_reason="compression")
+    _add_session(db, "tip9", title="Bot Chat", ts=3000, text="post-compression content", parent="root9")
+    db.close()
+
+    canonical = _row(_profiles({}), "default")["canonical_session"]
+
+    assert canonical["id"] == "root9"
+    assert canonical["resolved_id"] == "tip9"
+    assert canonical["root_title"] == "Bot Chat"
+
+    monkeypatch.setattr(srv, "_schedule_session_cap_enforcement", lambda *a, **k: None)
+    listed = srv._methods["session.list"](1, {"title": "Bot Chat"})["result"]["sessions"]
+
+    assert (listed[0]["id"], listed[0]["resolved_id"]) == ("root9", "tip9")
+
+
 def test_canonical_session_ignores_unmarked_normal_child(home):
     db = _db(home)
     _add_session(db, "root1", title="Bot Chat", ts=1000,

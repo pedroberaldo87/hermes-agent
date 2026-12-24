@@ -150,7 +150,8 @@ def _display_count_field(persistence, session_id) -> dict:
 def _canonical_session_row(persistence, profile_path):
     """Summary of the profile's canonical "Bot Chat" row (identity is the NAME), or None.
     Follow the local receipt across resets and otherwise only compression edges;
-    worker sources count as absent. ``id`` is the logical owner, ``resolved_id`` the live tip.
+    worker sources count as absent. ``id`` is the first segment of the owner's compression lineage,
+    ``resolved_id`` the live tip.
 
     The canonical chat's identity is the NAME: the session titled exactly "Bot Chat" on this profile (core
     UNIQUE(title) makes it a registry of at most one row). Complements ``last_session``: that field answers
@@ -178,7 +179,9 @@ def _canonical_session_row(persistence, profile_path):
         tip_row = persistence.sessions.get(tip) or row
         started = row.started_at or 0
         return {
-            "id": head.owner, "resolved_id": tip, "root_title": row.title or "",
+            # Compression moves the title to the continuation; the durable identity stays the root (#172337).
+            "id": next(iter(persistence.lineage.lineage(head.owner)), head.owner),
+            "resolved_id": tip, "root_title": row.title or "",
             "title": head.display_title(row.title, row.end_reason, tip_row.title),
             "preview": _latest_message_preview(persistence, tip),
             "started_at": tip_row.started_at or started,

@@ -44,6 +44,14 @@ _lock = threading.Lock()
 _cached: dict[str, str] = {}
 
 
+def durable_session_id(store, title: str, session_id: str) -> str:
+    """The id a titled row is listed under. A Bot Chat keeps the first segment of its compression
+    lineage, because compression moves the title to the continuation (#172337); other rows keep theirs."""
+    if title != BOT_CHAT_TITLE:
+        return session_id
+    return next(iter(store.lineage.lineage(session_id)), session_id)
+
+
 # ── shared path / roster helpers ─────────────────────────────────────────────
 
 

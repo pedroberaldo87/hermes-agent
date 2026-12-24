@@ -32,7 +32,7 @@ from .._schema import TITLE_SOURCE_USER
 from .._schema_ddl import _RESET_CHILD_SQL, _sql_json_extract
 from .._state.common import _shape_preview
 from ._store import stored_reads
-from ._store.compression import _compression_tip_on, reopen_if_explicitly_closed
+from ._store.compression import _compression_root_on, _compression_tip_on, reopen_if_explicitly_closed
 from ._store.core import is_kanban_owned_session, retag_kanban_worker_sessions
 from ._store.gateway import list_gateway_sessions
 from ._store.local import LOCAL_POLICY_GLOB_LITERAL, POLICY_PREFIX, local_lineage_owner, local_policy_target_expr
@@ -318,6 +318,8 @@ def _read_bot_sessions(holder, subject, operator, rule):
             root = conn.execute('SELECT * FROM sessions WHERE id=?', (head.owner,)).fetchone() or canonical
             chat = summary(root, head.tip)
             chat['title'] = head.display_title(root['title'], root['end_reason'], chat['title'])
+            # Compression moves the title to the continuation; the Bot Chat's durable id stays the root (#172337).
+            chat['id'] = _compression_root_on(holder, conn, root['id'])
             fields['canonical_session'] = chat
         # The newest conversation a picker shows: a hidden row (a Bot Chat, group member plumbing)
         # never wins.

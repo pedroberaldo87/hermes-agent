@@ -371,6 +371,17 @@ def test_first_session_started_at_and_longest_session(backend, scope_a, scope_b)
 # ── the Bots roster ───────────────────────────────────────────────────────────
 
 
+def test_roster_names_the_canonical_chat_by_its_root_once_compression_moved_the_title(backend, scope_a):
+    store_a = backend.open(scope_a)
+    store_a.sessions.create(_new("ro-first", chat_id="local-ro-first", user_id="u1"))
+    store_a.sessions.end(SessionId("ro-first"), "compression")
+    store_a.sessions.create(_new("ro-next", chat_id="local-ro-first", user_id="u1", parent_session_id=SessionId("ro-first")))
+    assert store_a.sessions.set_title(SessionId("ro-next"), CANONICAL_BOT_CHAT_TITLE)
+    canonical = store_a.sessions.roster_sessions(owner_user_id="u1", owner=None).canonical_session
+    # CONTRACT: the canonical Bot Chat keeps its lineage's first segment as its id, whichever segment holds the title.
+    assert (canonical.id, canonical.resolved_id, canonical.root_title) == ("ro-first", "ro-next", CANONICAL_BOT_CHAT_TITLE)
+
+
 def test_roster_reads_the_canonical_chat_its_tip_and_the_freshest_worker(backend, scope_a):
     store_a = backend.open(scope_a)
     _canonical(backend, scope_a, "ro-bot")
