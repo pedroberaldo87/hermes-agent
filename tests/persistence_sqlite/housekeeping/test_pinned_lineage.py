@@ -8,7 +8,7 @@ from persistence.housekeeping.maintenance import PruneCriteria
 from persistence.sqlite.conversation._store.compression import get_compression_lineage, publish_compression_child
 from persistence.sqlite.conversation._store.messages import append_message
 from persistence.sqlite.conversation._store.sessions import (
-    create_session, end_session, get_session, set_session_pinned,
+    create_session, end_session, get_session, set_session_hidden, set_session_pinned,
 )
 from persistence_assembly import open_persistence_reader
 from session_retention import archive_sessions, run_auto_archive
@@ -73,3 +73,12 @@ def test_orphan_sweep_spares_the_open_tip_of_a_chat_pinned_before_it_rotated(db,
     assert store.maintenance.sweep_orphaned_sessions(exclude_pinned=True, **sweep) == ()
     assert get_session(db, "keep-2")["ended_at"] is None
     assert store.maintenance.sweep_orphaned_sessions(exclude_pinned=False, **sweep) == ("keep-2",)
+
+
+def test_a_hidden_chat_stays_hidden_after_compression(db):
+    create_session(db, "bot", source="desktop")
+    set_session_hidden(db, "bot", True)
+    publish_compression_child(db, parent_session_id="bot", child_session_id="bot-2", source="desktop",
+                              messages=[{"role": "user", "content": "summary"}], require_compression_lease=False)
+
+    assert get_session(db, "bot-2")["hidden"]
