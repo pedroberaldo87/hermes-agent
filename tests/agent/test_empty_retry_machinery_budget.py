@@ -103,3 +103,19 @@ class TestMachineryKindsMirrorGateway:
         # marker; both are mirrored on the agent side because agent/ cannot import gateway/.
         assert ter.NOTIFICATION_NO_REPLY_EXIT == gateway_filters.NOTIFICATION_NO_REPLY_EXIT
         assert ter.MACHINERY_NO_REPLY_ROW in gateway_filters.LIVE_GATEWAY_SILENT_MARKERS
+
+
+class TestThinkingOnlyReply:
+    def test_completion_request_turns_reasoning_off(self):
+        agent = _agent()
+        agent._thinking_prefill_retries = 0
+        agent._ephemeral_reasoning_off = False
+        message = SimpleNamespace(reasoning="long thought", reasoning_content=None, reasoning_details=None)
+        verdict = ter.recover_empty_response(
+            agent, message, None, "stop", final_response="",
+            messages=[{"role": "user", "content": "Return the result."}], api_messages=[],
+            conversation_history=[], active_system_prompt="sys", api_call_count=1,
+            turn_exit_reason=None, preflight_compression_blocked=False,
+        )
+        assert verdict.action == "continue"
+        assert agent._ephemeral_reasoning_off is True

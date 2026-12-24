@@ -352,6 +352,8 @@ def recover_empty_response(
             f"↻ Thinking-only response — requesting completion ({agent._thinking_prefill_retries}/2)"
         )
         agent._empty_response_retry_hint = _CODEX_INCOMPLETE_NUDGE
+        # Thinking used up the reply: ask once without it, as the length-continuation path does.
+        agent._ephemeral_reasoning_off = True
         final_response = None
         return _verdict("continue")
 
