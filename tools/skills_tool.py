@@ -880,6 +880,11 @@ def locate_skill(name: str, local_category_name: Optional[str], roots):
                 "`hermes skills untrust`."), None, None
     if not skill_md or not skill_md.exists():
         available = [s["name"] for s in sort_skills(find_all_skills())[:20]]
+        from tools.skill_usage import list_archived_skill_names
+        if name in list_archived_skill_names():
+            return _fail(
+                f"Skill '{name}' is archived, so it cannot be loaded.", available_skills=available,
+                hint=f"It was retired, not deleted: `hermes curator restore {name}` brings it back."), None, None
         return _fail(f"Skill '{name}' not found.", available_skills=available,
                      hint="Use skills_list to see all available skills"), None, None
     return None, skill_dir, skill_md

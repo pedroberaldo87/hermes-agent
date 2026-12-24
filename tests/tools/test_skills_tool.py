@@ -459,6 +459,18 @@ class TestSkillView:
         assert result["name"] == "knowledge-brain"
 
 
+class TestSkillViewArchived:
+    def test_archived_skill_is_reported_as_archived_with_restore_command(self, tmp_path, monkeypatch):
+        (tmp_path / ".archive" / "old-skill").mkdir(parents=True)
+        monkeypatch.setattr("tools.skill_usage._archive_dir", lambda: tmp_path / ".archive")
+        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+            result = json.loads(skill_view("old-skill"))
+
+        assert result["success"] is False
+        assert "archived" in result["error"]
+        assert "hermes curator restore old-skill" in result["hint"]
+
+
 class TestSkillViewSecureSetupOnLoad:
     def test_requests_missing_required_env_and_continues(self, tmp_path, monkeypatch):
         monkeypatch.delenv("TENOR_API_KEY", raising=False)
