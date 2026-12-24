@@ -197,7 +197,9 @@ class BrowserProfileLoginBackend(LoginBackend):
         from browser.session_real_profile import real_profile_cdp
         cdp_url, err = real_profile_cdp()
         if cdp_url is None:
-            raise RuntimeError(err or "real-profile browsing is off; cannot resolve the saved password")
+            # Typed refusal (``backend_unavailable``): the rest of the vault and browser_exec still work.
+            from agent.vault_backends.plugin import PluginBackendError
+            raise PluginBackendError(err or "real-profile browsing is off; cannot resolve the saved password")
         from browser.real_profile_logins import resolve_login_password
         # nav_url opens the exact saved sign-in page (path preserved); origin is the origin the final
         # page must still be on after any redirect before the autofilled value is accepted.

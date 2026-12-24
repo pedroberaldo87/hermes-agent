@@ -7,7 +7,8 @@ backend's manager session or lock. Inside the context a backend with its own ``f
 item re-read, so the origins checked and the secret resolved come from one snapshot.
 
 A plugin backend's failure arrives as ``PluginBackendError`` (fixed text, see
-``agent/vault_backends/plugin.py``) and becomes a typed refusal; built-in backends behave as before.
+``agent/vault_backends/plugin.py``) and becomes a typed refusal. The browser-profile source raises it too,
+with the launch error, when it cannot start the profile copy; other built-in failures behave as before.
 """
 import json
 from functools import wraps

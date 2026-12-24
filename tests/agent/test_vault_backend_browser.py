@@ -745,3 +745,21 @@ def test_list_never_returns_a_copy_replaced_while_it_is_checked(tmp_path, monkey
          _set_consent(True):
         items = Backend().list_items()
     assert replaced and "other@example.com" not in str(items)
+
+
+def test_fill_reports_an_unusable_profile_copy_as_a_typed_refusal(real_profile):
+    from tools import browser_vault_tool
+
+    with _set_consent(True):
+        backend = next(b for b in enabled_backends() if b.name == "browser")
+        handle = backend.list_items()[0].id
+
+    with _set_consent(True), \
+         patch("browser.session_real_profile.real_profile_cdp", return_value=(None, "the copy was purged")), \
+         patch("tools.browser_vault_tool._bound_page_origin",
+               return_value=browser_vault_tool._CheckedPage("https://example.com")), \
+         patch("tools.browser_vault_tool._eval_js", return_value={"success": True, "result": json.dumps(
+             [{"index": 0, "tag": "input", "type": "password", "name": "password", "autocomplete": "current-password"}])}):
+        result = json.loads(browser_vault_tool.browser_vault_fill(handle, task_id="t"))
+
+    assert result == {"success": False, "error_type": "backend_unavailable", "error": "the copy was purged"}
