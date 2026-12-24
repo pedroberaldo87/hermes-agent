@@ -77,6 +77,18 @@ def test_unreachable_failure_pulls_next_run_earlier_then_ladder_exhausts(
     assert weekly["id"] not in {due["id"] for due in get_due_jobs()}
 
 
+def test_schedule_edit_resets_the_retry_ladder(tmp_cron_home):
+    from cron.jobs import update_job
+
+    job = create_job("nightly report", "every 24h")
+    assert mark_job_run(job["id"], False, "ConnectError: dns", model_unreachable=True)
+    assert get_job(job["id"])[ur.STATE_KEY]["attempt"] == 1
+
+    update_job(job["id"], {"schedule": "every 12h"})
+
+    assert get_job(job["id"]).get(ur.STATE_KEY) is None
+
+
 def test_will_retry_mirrors_plan_retry_yield(tmp_cron_home):
     """``will_retry`` answers True only when ``plan_retry`` would park a re-run. Called after
     ``mark_job_run`` — valid, the predictor reads only persisted job state."""
