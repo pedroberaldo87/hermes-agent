@@ -124,12 +124,6 @@ def web_build_limits(env: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def apply_web_build_limits(env: dict[str, str]) -> dict[str, str]:
-    """Apply :func:`web_build_limits` into *env* (in place) and return it."""
-    env.update(web_build_limits(env))
-    return env
-
-
 def light_build_requested(env: dict[str, str] | None = None) -> bool:
     """True when the caller asked for the minimal-footprint web build.
 

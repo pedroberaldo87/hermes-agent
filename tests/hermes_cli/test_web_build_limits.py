@@ -90,3 +90,5 @@ class TestBuildSourceWebPropagatesLimits:
         assert captured["env"]["RAYON_NUM_THREADS"].isdigit()
         # original env keys untouched
         assert captured["env"]["PATH"] == "/bin"
+        # the caps stay out of the env the desktop build is handed next
+        assert env == {"PATH": "/bin"}

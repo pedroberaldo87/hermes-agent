@@ -17,6 +17,45 @@ function put(path, text) {
   writeFileSync(path, text)
 }
 
+test('the compiler gets a heap above the V8 default', () => {
+  const root = mkdtempSync(join(tmpdir(), 'desktop-build-heap-'))
+  roots.push(root)
+
+  let options
+  buildSourceDesktop({
+    source: root,
+    run: (_command, [script], { env }) => {
+      if (basename(script) === 'desktop.mjs') options = env.NODE_OPTIONS
+    }
+  })
+
+  assert.match(options, /--max-old-space-size=\d+/)
+})
+
+test('a heap size the caller chose is left alone, in either spelling', () => {
+  const root = mkdtempSync(join(tmpdir(), 'desktop-build-heap-'))
+  roots.push(root)
+  const saved = process.env.NODE_OPTIONS
+
+  try {
+    for (const chosen of ['--max-old-space-size=6144', '--max_old_space_size=6144']) {
+      process.env.NODE_OPTIONS = chosen
+      let options
+      buildSourceDesktop({
+        source: root,
+        run: (_command, [script], { env }) => {
+          if (basename(script) === 'desktop.mjs') options = env.NODE_OPTIONS
+        }
+      })
+
+      assert.equal(options, chosen)
+    }
+  } finally {
+    if (saved === undefined) delete process.env.NODE_OPTIONS
+    else process.env.NODE_OPTIONS = saved
+  }
+})
+
 test('the install stamp is written while the committed assets are still in place', () => {
   const root = mkdtempSync(join(tmpdir(), 'desktop-build-order-'))
   roots.push(root)

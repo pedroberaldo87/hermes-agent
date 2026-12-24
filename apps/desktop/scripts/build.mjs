@@ -6,10 +6,20 @@ import { parseArgs } from 'node:util'
 import { isMain, repoRoot } from '../../../scripts/build/frontend-common.mjs'
 import { nativeInputsComplete } from './prepared-native-deps.mjs'
 
+// The renderer's vite pass outgrows the default V8 heap (at most about 4 GB).
+const HEAP_FLAG = '--max-old-space-size=8192'
+
+/** A heap size the caller already chose wins. */
+function buildNodeOptions(inherited = process.env.NODE_OPTIONS ?? '') {
+  // Node reads `_` and `-` alike in option names, and the last flag wins.
+  return /--max[-_]old[-_]space[-_]size/.test(inherited) ? inherited : `${inherited} ${HEAP_FLAG}`.trim()
+}
+
 export function buildSourceDesktop({ source = repoRoot, icons, run = execFileSync } = {}) {
   source = resolve(source)
   const app = join(source, 'apps/desktop')
-  const step = (script, args = []) => run(process.execPath, [join(source, script), ...args], { cwd: app, stdio: 'inherit' })
+  const env = { ...process.env, NODE_OPTIONS: buildNodeOptions() }
+  const step = (script, args = []) => run(process.execPath, [join(source, script), ...args], { cwd: app, env, stdio: 'inherit' })
   step('apps/desktop/scripts/assert-root-install.mjs')
   // Stamp before the flavored icons land: they overwrite committed files, and
   // the stamp's git check would then call the checkout dirty.
