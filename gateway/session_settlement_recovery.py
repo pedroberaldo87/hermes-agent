@@ -2,6 +2,7 @@
 import asyncio
 import logging
 
+from agent.conversation_loop import INTERRUPT_WAITING_FOR_MODEL_PREFIX
 from gateway.session_persistence import authority_persistence
 from gateway.session_producer_lifecycle import drop_producer_turn
 from persistence.authority.admissions import SteerTransfers
@@ -106,6 +107,11 @@ def completion_payload(row, settled, response, captured):
             complete['failure_reason'] = captured_result['failure_reason']
         if isinstance(captured_result.get('last_reasoning'), str) and captured_result['last_reasoning'].strip():
             complete['reasoning'] = captured_result['last_reasoning'].strip()
+    # "Operation interrupted: waiting for model response (…)" is cancellation metadata, not assistant
+    # prose (the TUI turn path drops it too, #7921): a viewer would append it to the reply it painted.
+    if ((complete['status'] == 'interrupted' or captured_result.get('interrupted'))
+            and str(complete.get('text') or '').strip().startswith(INTERRUPT_WAITING_FOR_MODEL_PREFIX)):
+        complete['text'] = complete['content'] = ''
     if complete.get('text') and captured_result.get('response_reused'):
         complete['response_reused'] = True
     # The committed row addresses of the turn: a viewer binds the streamed reply to
