@@ -24,6 +24,9 @@ _PDF_ATTACH_MAX_BYTES = 50 * 1024 * 1024
 # (~86 MiB) fits the Desktop/web WebSocket frame cap (384 MiB, web_server_boundary.py).
 _MEDIA_ATTACH_BYTES_MAX_BYTES = 64 * 1024 * 1024
 _PDF_ATTACH_MAX_PAGES = 25
+# Rendered long edge in pixels (A4 at 150 dpi). Phone scans often declare pixels as points (a 35x48 in page),
+# which a fixed dpi upscales to ~40 MP per page and minutes of poppler CPU.
+_PDF_ATTACH_MAX_EDGE_PX = 1754
 
 
 class AttachmentReadPermissionError(PermissionError):

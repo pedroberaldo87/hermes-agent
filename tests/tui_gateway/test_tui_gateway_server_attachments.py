@@ -165,9 +165,9 @@ def test_pdf_attach_rejects_non_pdf_bytes(monkeypatch, tmp_path):
     assert resp["error"]["code"] == 4017
 
 
-def _pdf_bytes(pages: int) -> bytes:
+def _pdf_bytes(pages: int, box: str = "0 0 20 20") -> bytes:
     kids = " ".join(f"{n + 3} 0 R" for n in range(pages))
-    page = "<</Type/Page/Parent 2 0 R/MediaBox[0 0 20 20]>>"
+    page = f"<</Type/Page/Parent 2 0 R/MediaBox[{box}]>>"
     objects = ["<</Type/Catalog/Pages 2 0 R>>", f"<</Type/Pages/Count {pages}/Kids[{kids}]>>", *[page] * pages]
     body, offsets = "%PDF-1.4\n", []
     for number, obj in enumerate(objects, 1):
@@ -195,6 +195,22 @@ def test_pdf_attach_says_which_pages_were_left_out_and_where_the_file_is(monkeyp
     assert "pages 1-25 of 30 attached" in text
     (stored,) = (tmp_path / "attachments").iterdir()
     assert str(stored) in text and stored.read_bytes() == _pdf_bytes(30)
+
+
+@pytest.mark.skipif(not (shutil.which("pdftoppm") and shutil.which("pdfinfo")), reason="needs poppler")
+def test_pdf_attach_bounds_the_render_of_an_oversized_page(monkeypatch, tmp_path):
+    import base64 as _b64
+
+    monkeypatch.setattr(server, "_hermes_home", tmp_path)
+    server._sessions["pdf5"] = _session()
+    # A phone scan that declares pixels as points: 2.08x larger still at a fixed 150 dpi.
+    scan = _pdf_bytes(1, box="0 0 2497 3467")
+
+    result = server.handle_request({"id": "1", "method": "pdf.attach", "params": {
+        "session_id": "pdf5", "content_base64": _b64.b64encode(scan).decode("ascii")}})["result"]
+
+    (page,) = result["pages"]
+    assert max(page["width"], page["height"]) <= 1754
 
 
 def test_pdf_attach_requires_path_or_bytes(monkeypatch, tmp_path):
