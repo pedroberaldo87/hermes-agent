@@ -2631,3 +2631,21 @@ def _count_rows(db_path: Path) -> tuple[int, int]:
         )
     finally:
         conn.close()
+
+
+def test_backup_keeps_a_file_dated_before_1980(tmp_path, monkeypatch):
+    """ZIP cannot store a pre-1980 date; the file is archived with a clamped one instead of dropped."""
+    from hermes_cli.backup import run_backup
+
+    home = tmp_path / ".hermes"
+    home.mkdir()
+    (home / "config.yaml").write_text("model: {}\n")
+    old = home / "old.txt"
+    old.write_text("x")
+    os.utime(old, (0, 0))
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+    assert run_backup(Namespace(output=str(tmp_path / "out.zip"))) is True
+    with zipfile.ZipFile(tmp_path / "out.zip") as zf:
+        assert "old.txt" in zf.namelist()

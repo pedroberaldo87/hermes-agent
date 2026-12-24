@@ -550,7 +550,7 @@ def _run_backup_locked(args, hermes_root: Path) -> bool:
         logger.info("backup phase=archive status=progress completed=%d total=%d", i, file_count)
 
     with _atomic_output_path(out_path) as archive_path, zipfile.ZipFile(
-            archive_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            archive_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6, strict_timestamps=False) as zf:
         jobs_files = routine_stores(files_to_add) if getattr(args, "routines_paused", False) else []
         total_bytes = _write_zip_entries(
             zf, [entry for entry in files_to_add if entry not in jobs_files], out_path, on_progress=_progress,
@@ -1969,7 +1969,7 @@ def _write_full_zip_backup_locked(out_path: Path, hermes_root: Path, extra: list
     archive_started = time.monotonic()
     try:
         with _atomic_output_path(out_path, _publish_path) as archive_path, zipfile.ZipFile(
-                archive_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+                archive_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6, strict_timestamps=False) as zf:
             _write_zip_entries(
                 zf, files_to_add, out_path, on_db_failure=_db_failure, track_bytes=False,
                 on_error=lambda rel, exc: errors.append(f"{rel}: {exc}"),
