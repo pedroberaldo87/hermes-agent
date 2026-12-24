@@ -150,7 +150,12 @@ mkdir -p "$BACKUP_DIR"
 TIMESTAMP=$(date +%Y-%m-%d_%H-%M-%S)
 BACKUP_FILE="$BACKUP_DIR/world_${TIMESTAMP}.tar.gz"
 echo "[BACKUP] Starting at $(date)"
-tar -czf "$BACKUP_FILE" -C "$SERVER_DIR" world
+# Build under a name the retention glob ignores, so a failed run never counts as a backup.
+if ! tar -czf "$BACKUP_FILE.partial" -C "$SERVER_DIR" world || ! mv -- "$BACKUP_FILE.partial" "$BACKUP_FILE"; then
+    rm -f -- "$BACKUP_FILE.partial"
+    echo "[BACKUP] FAILED: archive not created; old backups kept" >&2
+    exit 1
+fi
 SIZE=$(du -h "$BACKUP_FILE" | cut -f1)
 echo "[BACKUP] Saved: $BACKUP_FILE ($SIZE)"
 BACKUP_COUNT=$(ls -1t "$BACKUP_DIR"/world_*.tar.gz 2>/dev/null | wc -l)
