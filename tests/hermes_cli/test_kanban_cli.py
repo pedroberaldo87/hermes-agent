@@ -321,3 +321,35 @@ def test_schedule_bogus_until_exits_nonzero(kanban_home, capsys):
     assert "unparseable until" in capsys.readouterr().err
     with kbc.connect() as conn:
         assert kb.get_task(conn, tid).status == "ready"
+
+
+@pytest.mark.parametrize("command_line, event", [
+    ("block {tid} waiting", "kanban_task_blocked"),
+    ("set-model {tid} some-model", "on_kanban_task_updated"),
+])
+def test_cli_write_fires_configured_shell_hook(kanban_home, tmp_path, monkeypatch, command_line, event):
+    """``hooks:`` in config.yaml react to CLI transitions, not only to worker tool calls."""
+    import shlex
+    import sys
+
+    from hermes_cli.plugins import get_plugin_manager
+
+    marker = tmp_path / "fired.json"
+    script = tmp_path / "hook.py"
+    script.write_text(
+        f"import sys, pathlib\npathlib.Path({str(marker)!r}).write_text(sys.stdin.read())\n",
+        encoding="utf-8",
+    )
+    command = shlex.join([Path(sys.executable).as_posix(), script.as_posix()])
+    (kanban_home / "config.yaml").write_text(
+        json.dumps({"hooks_auto_accept": True, "hooks": {event: [{"command": command}]}}),
+        encoding="utf-8",
+    )
+    manager = get_plugin_manager()
+    monkeypatch.setattr(manager, "_hooks", {k: list(v) for k, v in manager._hooks.items()})
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="t", assignee="ops")
+
+    kc.run_slash(command_line.format(tid=tid))
+
+    assert json.loads(marker.read_text(encoding="utf-8"))["hook_event_name"] == event

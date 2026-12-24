@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import logging
 import os
 import shlex
 import sys
@@ -33,6 +34,8 @@ from hermes_cli.kanban_ops import (
     _cmd_daemon, _kanban_config, _cmd_dispatch, _cmd_gc, _cmd_repair, _cmd_tail, _cmd_watch,
 )
 from hermes_cli.kanban_parser import build_parser
+
+logger = logging.getLogger(__name__)
 
 
 # --- Flag parsing helpers ---
@@ -136,6 +139,24 @@ def _check_dispatcher_presence(hermes_home: Optional[Path] = None) -> tuple[bool
 
 # --- Command dispatch ---
 
+def _register_config_hooks(*, accept_hooks: bool) -> None:
+    """Wire ``hooks:`` shell hooks and ``hooks.outbound`` so CLI transitions reach them.
+
+    ``hermes kanban`` skips agent startup, which is where these are otherwise registered. Never
+    prompts: hooks not already consented are skipped. Idempotent, and best-effort so hook setup
+    cannot block a board write."""
+    try:
+        from agent.outbound_webhooks import register_from_config as register_outbound_webhooks
+        from agent.shell_hooks import register_from_config
+        from hermes_cli.config import load_config
+
+        cfg = load_config()
+        register_from_config(cfg, accept_hooks=accept_hooks, interactive=False)
+        register_outbound_webhooks(cfg)
+    except Exception:
+        logger.debug("kanban: config hook registration failed", exc_info=True)
+
+
 def kanban_command(args: argparse.Namespace) -> int:
     """Entry point from ``hermes kanban …``; returns a shell-style exit code."""
     action = getattr(args, "kanban_action", None)
@@ -191,6 +212,9 @@ def kanban_command(args: argparse.Namespace) -> int:
         handler = _HANDLERS.get(action)
         if not handler:
             return _err(f"kanban: unknown action {action!r}", 2)
+        # The writing verbs; set-model also writes (and fires on_kanban_task_updated).
+        if action in _DELEGATED_CHILD_DENIED_ACTIONS or action == "set-model":
+            _register_config_hooks(accept_hooks=bool(getattr(args, "accept_hooks", False)))
         try:
             return int(handler(args) or 0)
         except (ValueError, RuntimeError, PermissionError) as exc:
