@@ -649,3 +649,20 @@ class TestAuxInheritsCustomProviderExtraBody:
         # A custom endpoint no entry describes gets nothing.
         stray = _build_call_kwargs("custom", "some-model", msgs, base_url="https://stray.example/v1")
         assert "user" not in (stray.get("extra_body") or {})
+
+
+class TestNamedProviderCalledLocal:
+    """A ``providers.local`` entry must not be swallowed by the ``local`` -> ``custom`` alias."""
+
+    def test_provider_local_uses_the_configured_entry(self, tmp_path):
+        _write_config(tmp_path, {
+            "model": {"default": "main-model", "provider": "openrouter"},
+            "providers": {"local": {"api": "http://remote-host.invalid:11434/v1", "api_key": "entry-key"}},
+        })
+        from agent.auxiliary_client import resolve_provider_client
+
+        client, model = resolve_provider_client("local", "aux-model")
+
+        assert model == "aux-model"
+        assert str(client.base_url).rstrip("/") == "http://remote-host.invalid:11434/v1"
+        assert client.api_key == "entry-key"
