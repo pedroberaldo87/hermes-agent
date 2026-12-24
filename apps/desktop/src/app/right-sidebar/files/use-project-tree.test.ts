@@ -723,4 +723,58 @@ describe('useProjectTree', () => {
     // replaced the placeholder with a listing the new preference disagrees with.
     expect(result.current.data.find(n => n.name === 'src')?.children?.map(c => c.name)).not.toEqual(['app.ts'])
   })
+
+  it('reads the new backend when the connection changes after a reset', async () => {
+    readDir.mockResolvedValueOnce(ok([{ name: 'from-a', path: '/shared/from-a', isDirectory: false }]))
+    readDir.mockResolvedValueOnce(ok([{ name: 'after-reset', path: '/shared/after-reset', isDirectory: false }]))
+    readDir.mockResolvedValueOnce(ok([{ name: 'from-b', path: '/shared/from-b', isDirectory: false }]))
+    $connection.set({
+      baseUrl: 'https://gateway.example',
+      connectionId: 'connection-a',
+      mode: 'local',
+      profile: 'default'
+    } as never)
+
+    const { result } = renderHook(() => useProjectTree('/shared'))
+
+    await waitFor(() => expect(result.current.data.map(node => node.name)).toEqual(['from-a']))
+
+    act(() => {
+      resetProjectTreeState()
+    })
+    await waitFor(() => expect(result.current.data.map(node => node.name)).toEqual(['after-reset']))
+
+    act(() => {
+      $connection.set({
+        baseUrl: 'https://gateway.example',
+        connectionId: 'connection-b',
+        mode: 'local',
+        profile: 'default'
+      } as never)
+    })
+    await waitFor(() => expect(result.current.data.map(node => node.name)).toEqual(['from-b']))
+  })
+
+  it('re-reads after the shared tree state is cleared while a root read is in flight', async () => {
+    let resolveFirst: ((result: HermesReadDirResult) => void) | undefined
+    readDir.mockImplementationOnce(
+      () =>
+        new Promise<HermesReadDirResult>(resolve => {
+          resolveFirst = resolve
+        })
+    )
+    readDir.mockResolvedValueOnce(ok([{ name: 'fresh', path: '/shared/fresh', isDirectory: false }]))
+
+    const { result } = renderHook(() => useProjectTree('/shared'))
+
+    await waitFor(() => expect(readDir).toHaveBeenCalledTimes(1))
+
+    act(() => {
+      resetProjectTreeState()
+      resolveFirst?.(ok([{ name: 'stale', path: '/shared/stale', isDirectory: false }]))
+    })
+
+    await waitFor(() => expect(result.current.data.map(node => node.name)).toEqual(['fresh']))
+    expect(result.current.rootLoading).toBe(false)
+  })
 })

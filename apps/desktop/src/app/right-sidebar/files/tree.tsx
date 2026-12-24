@@ -263,7 +263,10 @@ export function projectTreeViewportSize(
   element: HTMLElement
 ): { height: number; width: number } {
   const entry = entries.find(item => item.target === element)
-  const box = entry?.contentRect ?? element.getBoundingClientRect()
+  const delivered = entry?.contentRect
+  // A 0×0 delivery can be stale (captured while the pane was collapsed), and no
+  // second one is guaranteed: check the live box before keeping the skeleton.
+  const box = delivered && delivered.height > 0 && delivered.width > 0 ? delivered : element.getBoundingClientRect()
 
   return { height: box.height, width: box.width }
 }

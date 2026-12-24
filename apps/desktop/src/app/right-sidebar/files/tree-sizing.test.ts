@@ -24,4 +24,14 @@ describe('projectTreeViewportSize', () => {
     })
     expect(getBoundingClientRect).not.toHaveBeenCalled()
   })
+
+  it('measures the live box when the delivered one is 0x0', () => {
+    const element = document.createElement('div')
+    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ height: 600, width: 300 } as DOMRect)
+    const contentRect = { height: 0, width: 0 } as DOMRectReadOnly
+
+    expect(
+      projectTreeViewportSize([{ contentRect, target: element } as unknown as ResizeObserverEntry], element)
+    ).toEqual({ height: 600, width: 300 })
+  })
 })

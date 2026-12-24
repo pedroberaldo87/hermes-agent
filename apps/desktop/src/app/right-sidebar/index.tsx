@@ -213,7 +213,9 @@ function FilesystemTab({
           <Button
             aria-label={r.refreshTree}
             className={HEADER_ACTION_LABEL_REVEAL}
-            disabled={loading}
+            // Stays clickable while loading: a forced read supersedes the older
+            // one, and is the only way out if that one never settles.
+            aria-busy={loading}
             onClick={onRefresh}
             size="icon-xs"
             variant="ghost"

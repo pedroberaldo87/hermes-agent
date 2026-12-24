@@ -551,6 +551,24 @@ export function useProjectTree(cwd: string): UseProjectTreeResult {
     void loadRoot(cwd, { connectionKey })
   }, [connectionKey, cwd])
 
+  // `resetProjectTreeState` (gateway scope change / connection switch) can land
+  // right after this pane issued its read: child effects run before parent
+  // ones. The read is then dropped as stale and `[connectionKey, cwd]` never
+  // change, leaving the skeleton up for good. Re-read whenever the atom holds
+  // no tree for the cwd on screen. `requestId` is a dependency so a clear that
+  // changes nothing else observed here still re-runs this.
+  useEffect(() => {
+    if (!cwd || (state.cwd === cwd && (state.loaded || state.rootLoading))) {
+      return
+    }
+
+    // The reset also forgot which backend was on screen. A connection switch
+    // resets before the new one is active, so record the key this read uses:
+    // the load effect above then replaces it when the key changes.
+    lastConnectionKey = connectionKey
+    void loadRoot(cwd, { connectionKey })
+  }, [connectionKey, cwd, state.cwd, state.loaded, state.requestId, state.rootLoading])
+
   // Self-heal: an errored root re-probes every few seconds while the tree is
   // mounted. Each attempt bumps requestId, so a persistent error re-arms the
   // timer; a success clears rootError and stops it.
