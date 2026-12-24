@@ -315,7 +315,8 @@ function RepoFlatSection({
     }
   }
 
-  if (!showHeader) {
+  // A folder with no lanes yet keeps its header: it holds the only "+" button.
+  if (!showHeader && ordered.length > 0) {
     return (
       <>
         {body}
