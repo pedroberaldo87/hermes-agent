@@ -29,6 +29,10 @@ def test_launch_ticket_is_spent_only_over_the_server_users_own_connection(monkey
     monkeypatch.setattr(webapp, "loopback_peer_uid", lambda client, server: own_uid + 1)
     stolen = client.post("/webapp/window-session", headers=headers)
     assert stolen.status_code == 403 and "a" * 43 not in stolen.text
+    # A peer refusal is told apart from a spent or stale ticket, which the page words differently.
+    assert stolen.headers["X-Hermes-Launch-Refused"] == "peer"
+    stale = client.post("/webapp/window-session", headers={**headers, "X-Hermes-Window-Ticket": "b" * 43})
+    assert stale.status_code == 403 and "X-Hermes-Launch-Refused" not in stale.headers
     monkeypatch.setattr(webapp, "loopback_peer_uid", lambda client, server: own_uid)
     granted = client.post("/webapp/window-session", headers=headers)
     assert granted.status_code == 200 and granted.json()["token"] == "a" * 43

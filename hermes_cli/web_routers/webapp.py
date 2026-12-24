@@ -30,6 +30,8 @@ WINDOW_TICKET_TTL_SECONDS = 30
 #: A sandboxed (snap/Flatpak) browser's cold start can take several seconds to reach the page.
 LAUNCH_TICKET_TTL_SECONDS = 60
 _MAX_WINDOW_TICKETS = 128
+#: Set on the 403 for a launch ticket refused by the peer check (the launch page reads it).
+_LAUNCH_REFUSED_HEADER = "X-Hermes-Launch-Refused"
 _ticket_lock = threading.Lock()
 #: Who a socket opened with the loopback session token is (``chat_ws.gateway_ws`` gives a
 #: ``?token=`` socket the same identity, and REST mutations are forwarded as it).
@@ -430,10 +432,15 @@ async def redeem_window_ticket(request: Request):
         entry = tickets.get(ticket)
         # A launch ticket crossed a browser launcher's argv: only a connection owned by this
         # server's user may spend it, and a refused attempt must not burn it for the real browser.
-        if entry is not None and entry[2] and not _peer_is_server_user(request):
+        refused = entry is not None and entry[2] and not _peer_is_server_user(request)
+        if refused:
             entry = None
         elif entry is not None:
             del tickets[ticket]
+    if refused:
+        # Not expired and not spent: the launch page must not tell the user that a new link will help.
+        raise HTTPException(403, "Webapp launch link refused for this browser's connection",
+                            headers={_LAUNCH_REFUSED_HEADER: "peer"})
     token = browser_credential.current_if(entry[1]) if entry is not None and entry[0] > time.monotonic() else None
     if token is None:
         raise HTTPException(403, "Webapp window link expired or was already used; open a new window")
@@ -454,7 +461,8 @@ if (!/^[A-Za-z0-9_-]{43}$/.test(ticket)) {
 } else {
   fetch(`${basePath}/webapp/window-session`, {
     method: 'POST', credentials: 'same-origin', headers: {'X-Hermes-Window-Ticket': ticket}
-  }).then(response => response.ok ? response.json() : Promise.reject()).then(({token}) => {
+  }).then(response => response.ok ? response.json()
+    : Promise.reject(response.headers.get('X-Hermes-Launch-Refused'))).then(({token}) => {
     // Any value the backend accepts: a provisioned token (HERMES_DASHBOARD_SESSION_TOKEN) has no fixed form.
     if (typeof token !== 'string' || !token) throw new Error();
     try {
@@ -467,7 +475,11 @@ if (!/^[A-Za-z0-9_-]{43}$/.test(ticket)) {
     const target = new URL(`${basePath}/`, location.origin);
     target.search = params.get('query') || '';
     location.replace(target.href);
-  }).catch(fail);
+  }).catch(refused => {
+    if (refused !== 'peer') return fail();
+    show('Sign-in was refused for this browser: its connection could not be matched to the user running '
+      + 'Hermes. Open the link from a browser running as that same user.');
+  });
 }
 """
 
