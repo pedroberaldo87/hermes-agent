@@ -500,6 +500,23 @@ def test_stage2_drop_helpers_run_a_command_whose_path_contains_an_equals_sign(tm
 
 
 @pytest.mark.platforms("posix")
+def test_stage2_drop_hands_the_hermes_home_to_the_child(tmp_path: Path) -> None:
+    """with-contenv leaves HOME=/root, which hermes cannot read: a dropped command gets /opt/data."""
+    h = _Harness(tmp_path)
+    _forwarding_drop(h.fake)
+    text = redirect_root_tools((DOCKER / "stage2-hook.sh").read_text(encoding="utf-8"), h.fake)
+    helpers_end = text.index("\n", text.index("\nas_hermes() ") + 1)
+    script = tmp_path / "helpers.sh"
+    script.write_text(f'{text[:helpers_end]}\ndrop_to_hermes /bin/sh -c \'printf %s "$HOME"\'\n', encoding="utf-8")
+
+    proc = subprocess.run([_sh(), str(script)], capture_output=True, text=True, timeout=30, check=False,
+                          env={"PATH": h.inherited, "HOME": "/root"})
+
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == "/opt/data", proc.stdout
+
+
+@pytest.mark.platforms("posix")
 def test_main_wrapper_runs_a_cmd_only_the_hermes_path_lists_directly(tmp_path: Path) -> None:
     """A CMD named only on the image or hermes dirs (``python3``, a profile alias) is looked up on
     the PATH it runs with, not the pinned root PATH, so it is not re-routed as a hermes subcommand."""

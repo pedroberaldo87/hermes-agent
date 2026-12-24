@@ -38,7 +38,9 @@ INSTALL_DIR="/opt/hermes"
 
 # Run "$@" as hermes: the drop tool by absolute path, the command looked up after the drop
 # and run by /bin/sh as given (env alone would read a leading word containing "=" as a variable).
-drop_to_hermes() { /command/s6-setuidgid hermes /usr/bin/env PATH="$hermes_path" /bin/sh -c 'exec "$@"' sh "$@"; }
+# HOME too: with-contenv leaves /root there and s6-setuidgid keeps it, so libraries would look for
+# user config in a directory hermes cannot read (as main-wrapper.sh and dashboard/run already do).
+drop_to_hermes() { /command/s6-setuidgid hermes /usr/bin/env HOME=/opt/data PATH="$hermes_path" /bin/sh -c 'exec "$@"' sh "$@"; }
 # drop_to_hermes, but skip the drop when already non-root.
 as_hermes() { [ "$(/usr/bin/id -u)" = 0 ] || { (PATH="$hermes_path"; exec "$@"); return; }; drop_to_hermes "$@"; }
 
