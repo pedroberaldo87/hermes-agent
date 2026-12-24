@@ -67,6 +67,20 @@ export function buildCronJobPayload(form: CronJobFormState): CronJobMutation {
   };
 }
 
+/** The fields of `edited` that differ from `loaded`, both built by the same form (`loaded` from the
+ * job as the form opened it). Sending every field would put the loaded values back over any change
+ * made since (CLI, agent tool, another tab). */
+export function changedCronJobFields(
+  loaded: CronJobMutation,
+  edited: CronJobMutation,
+): CronJobMutation {
+  const changed = Object.entries(edited).filter(
+    ([key, value]) =>
+      JSON.stringify(value) !== JSON.stringify(loaded[key as keyof CronJobMutation]),
+  );
+  return Object.fromEntries(changed) as unknown as CronJobMutation;
+}
+
 export function cronJobHasExecutionContent(
   job: Pick<CronJobMutation, "prompt" | "skills" | "script">,
 ): boolean {

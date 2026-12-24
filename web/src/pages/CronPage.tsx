@@ -20,6 +20,7 @@ import type {
 } from "@/lib/api";
 import {
   buildCronJobPayload,
+  changedCronJobFields,
   cronJobHasExecutionContent,
   cronAgoLabel,
   cronNextRunOverdueMs,
@@ -765,7 +766,7 @@ export default function CronPage() {
     try {
       await api.updateCronJob(
         editJob.id,
-        payload,
+        changedCronJobFields(buildCronJobPayloadFromEditor(editorFormFromJob(editJob)), payload),
         getJobProfile(editJob),
       );
       showToast("Saved changes ✓", "success");

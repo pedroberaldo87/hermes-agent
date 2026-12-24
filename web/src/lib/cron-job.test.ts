@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildCronJobPayload,
+  changedCronJobFields,
   cronJobHasExecutionContent,
   cronJobFormFromJob,
   cronLastResult,
@@ -40,6 +41,18 @@ describe("splitCronList", () => {
       "terminal",
       "file",
     ]);
+  });
+});
+
+describe("changedCronJobFields", () => {
+  it("sends only what the user changed, so a concurrent edit is not reverted", () => {
+    const loaded = buildCronJobPayload(form({ prompt: "old", skills: ["a"] }));
+    const edited = buildCronJobPayload(
+      form({ prompt: "old", skills: ["a"], schedule: "every 2h" }),
+    );
+
+    expect(changedCronJobFields(loaded, edited)).toEqual({ schedule: "every 2h" });
+    expect(changedCronJobFields(loaded, loaded)).toEqual({});
   });
 });
 
