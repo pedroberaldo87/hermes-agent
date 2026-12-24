@@ -35,6 +35,12 @@ class TestNestedLists:
 
 class TestInlineFormatting:
 
+    def test_unmatched_bracket_does_not_start_a_later_link_label(self):
+        blocks = render_blocks("- say [Image: strip here ([Image block](https://example.com/d))")
+        rich = next(b for b in blocks if b["type"] == "rich_text")
+        els = rich["elements"][0]["elements"][0]["elements"]
+        assert [e["text"] for e in els if e["type"] == "link"] == ["Image block"]
+
     def test_slack_mrkdwn_link_in_bullet_becomes_link_element(self):
         """rich_text lists must parse Slack <url|label>, not emit it as text.
 
