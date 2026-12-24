@@ -683,6 +683,21 @@ class TestReadLoggingConfig:
         assert max_size == 10
         assert backup == 5
 
+    @pytest.mark.parametrize("max_size_mb, backup_count", [(1, 7), ("1", "7")])
+    def test_rotation_settings_apply_to_every_log_file(self, hermes_home, max_size_mb, backup_count):
+        import hermes_yaml as yaml
+        config = {"logging": {"max_size_mb": max_size_mb, "backup_count": backup_count}}
+        (hermes_home / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+
+        hermes_logging.setup_logging(hermes_home=hermes_home, mode="gateway", force=True)
+
+        # File handlers sit behind the queue listener, not on the root logger.
+        added = {Path(h.baseFilename).name: (h.maxBytes, h.backupCount)
+                 for h in hermes_logging._queued_file_handlers if hasattr(h, "baseFilename")}
+        # Windows without a safe rotating handler disables rollover as (0, 0).
+        assert {"agent.log", "errors.log", "gateway.log"} <= set(added)
+        assert set(added.values()) <= {(1024 * 1024, 7), (0, 0)}
+
 
 
 class TestExternalRotationRecovery:

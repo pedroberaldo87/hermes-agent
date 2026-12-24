@@ -19,7 +19,7 @@ import threading
 from logging.handlers import QueueHandler, QueueListener
 from pathlib import Path
 from time import monotonic as _monotonic
-from typing import Optional, Sequence
+from typing import Any, Optional, Sequence
 
 from hermes_constants import (
     get_config_path, get_hermes_home, mkdir_under_hermes_home, named_profile_is_deleted,
@@ -382,6 +382,16 @@ def _adopt_secondary_home(home: Path) -> bool:
     return enable_profile_log_routing([*sorted(known), resolved])
 
 
+def _rotation_setting(value: Any) -> float:
+    """``logging.max_size_mb`` / ``backup_count`` as a positive number, else 0 (each file keeps its
+    default). Values arrive as written, so a quoted or ``${VAR}`` number is a string here."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return number if 0 < number < float("inf") else 0
+
+
 def setup_logging(
     *,
     hermes_home: Optional[Path] = None,
@@ -418,8 +428,8 @@ def setup_logging(
     cfg_level, cfg_max_size, cfg_backup = _read_logging_config()
     level_name = (log_level or cfg_level or "INFO").upper()
     level = getattr(logging, level_name, logging.INFO)
-    max_bytes = (max_size_mb or cfg_max_size or 5) * 1024 * 1024
-    backups = backup_count or cfg_backup or 3
+    size_mb = _rotation_setting(max_size_mb or cfg_max_size)
+    set_backups = int(_rotation_setting(backup_count or cfg_backup))
 
     from agent.redact import RedactingFormatter  # lazy: circular at module load
 
@@ -427,8 +437,9 @@ def setup_logging(
 
     # (filename, level, max_bytes, backup_count, component) — a component gates
     # the file on ``mode`` and restricts it to that component's logger prefixes.
+    # The size and count here are each file's own default; a set ``logging.*`` wins for all of them.
     handler_specs = (
-        ("agent.log", level, max_bytes, backups, None),
+        ("agent.log", level, 5 * 1024 * 1024, 3, None),
         ("errors.log", logging.WARNING, 2 * 1024 * 1024, 2, None),
         ("gateway.log", logging.INFO, 5 * 1024 * 1024, 3, "gateway"),
         ("gui.log", logging.INFO, 10 * 1024 * 1024, 5, "gui"),
@@ -437,7 +448,8 @@ def setup_logging(
         if component is not None and mode != component:
             continue
         _add_rotating_handler(
-            log_dir / filename, level=lvl, max_bytes=size, backup_count=count,
+            log_dir / filename, level=lvl,
+            max_bytes=int(size_mb * 1024 * 1024) if size_mb else size, backup_count=set_backups or count,
             formatter=RedactingFormatter(_LOG_FORMAT),
             log_filter=_ComponentFilter(COMPONENT_PREFIXES[component]) if component else None,
         )
