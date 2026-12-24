@@ -775,3 +775,23 @@ class TestScriptTimeoutTreeKill:
                     psutil.Process(gpid).kill()
                 except psutil.NoSuchProcess:
                     pass
+
+
+@pytest.mark.platforms("posix")
+def test_finished_script_is_not_held_open_by_a_leftover_child(cron_env, monkeypatch):
+    """A backgrounded child that inherited stdout must not turn a clean exit into a timeout."""
+    from cron import scheduler_script
+
+    monkeypatch.setattr(scheduler_script, "_ORPHAN_PIPE_GRACE_SECONDS", 0.5)
+    monkeypatch.setattr(scheduler_script, "_get_script_timeout", lambda: 20)
+    script = cron_env / "scripts" / "leftover.py"
+    script.write_text(
+        "import subprocess, sys\n"
+        "print('parent-done', flush=True)\n"
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+    )
+
+    success, output = scheduler_script._run_job_script(str(script))
+
+    assert success is True, output
+    assert output == "parent-done"

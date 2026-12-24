@@ -307,6 +307,27 @@ def _drain_script_pipes(proc: subprocess.Popen) -> None:
         proc.wait(timeout=5.0)
 
 
+# How long a finished script's leftover children may keep its pipes open before being killed.
+_ORPHAN_PIPE_GRACE_SECONDS = 5.0
+
+
+def _collect_orphaned_script_output(proc: subprocess.Popen) -> tuple[str, str]:
+    """The script exited but descendants still hold stdout/stderr: kill its process group (POSIX)
+    and return what was captured. A ``setsid`` descendant survives that; its pipes are abandoned."""
+    with contextlib.suppress(OSError):
+        os.killpg(proc.pid, signal.SIGKILL)  # windows-footgun: ok — caller is POSIX-only
+    try:
+        return proc.communicate(timeout=1.0)
+    except subprocess.TimeoutExpired as exc:
+        for stream in (proc.stdout, proc.stderr):
+            with contextlib.suppress(OSError):
+                if stream is not None:
+                    stream.close()
+        # Partial output on the exception is bytes even in text mode.
+        out, err = ((data or b"").decode("utf-8", "replace") for data in (exc.output, exc.stderr))
+        return out, err
+
+
 def _windows_cron_bootstrap_argv(
     python_exe: str, env_overlay: dict[str, str], script_path: str) -> list[str]:
     """Bootstrap a cron script under the base interpreter with ``.pth`` support. Overlay mode puts
@@ -512,6 +533,7 @@ def _run_job_script(
             [*agent_job_prefix(program=argv[0]), *argv], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             cwd=workdir or str(path.parent), env=env, **popen_kwargs)
         deadline = time.monotonic() + script_timeout
+        exited_at: Optional[float] = None
         while True:
             # Tree-kill on cancel AND timeout: killpg misses setsid grandchildren (watchdogs,
             # backgrounded shell jobs); kill_process_tree snapshots descendants BEFORE signalling.
@@ -521,7 +543,8 @@ def _run_job_script(
                 from cron.cancellation import cancel_reason
                 return False, f"Script cancelled: {cancel_reason(cancel_event)}"
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            # A script that already exited did not time out, whatever its leftovers still hold.
+            if remaining <= 0 and exited_at is None:
                 _terminate_cron_script_tree(proc)
                 _drain_script_pipes(proc)
                 # Phase 4a (#85125): a script timeout must leave ZERO living descendants. killpg only
@@ -532,10 +555,16 @@ def _run_job_script(
                 # tree-kill (#85147, d6a5cb9725).
                 return False, f"Script timed out after {script_timeout}s: {path}"
             try:
-                stdout_raw, stderr_raw = proc.communicate(timeout=min(0.1, remaining))
+                stdout_raw, stderr_raw = proc.communicate(
+                    timeout=min(0.1, remaining) if exited_at is None else 0.1)
                 break
             except subprocess.TimeoutExpired:
-                continue
+                if sys.platform == "win32" or proc.poll() is None:
+                    continue
+                exited_at = exited_at or time.monotonic()
+                if time.monotonic() - exited_at >= _ORPHAN_PIPE_GRACE_SECONDS:
+                    stdout_raw, stderr_raw = _collect_orphaned_script_output(proc)
+                    break
 
         stdout = (stdout_raw or "").strip()
         stderr = (stderr_raw or "").strip()
