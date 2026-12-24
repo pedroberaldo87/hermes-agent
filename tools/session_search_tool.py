@@ -68,6 +68,11 @@ _RESUME_HINT = ("To resume one: `hermes --resume <session_id>`; it opens the lat
 _DISCOVER_SCAN_LIMIT = 300
 # exclude_session_ids: ids already inspected this task; capped so a runaway list can't fan out lineage walks.
 _EXCLUDE_SESSION_IDS_CAP = 20
+# Japanese and Chinese attach particles and request endings with no space, so a whole phrase is one term.
+# A CJK query that finds nothing is retried with its tail trimmed, at most this many times.
+_CJK_SHORTEN_CAP = 10
+_CJK_CHAR = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+_CJK_TRAILING_PUNCT = "？?。.！!、，,…～~"
 # Relative time bounds: "7d" / "24h" / "2w" = now minus N hours/days/weeks.
 _RELATIVE_BOUND_RE = re.compile(r"^(\d+)\s*(h|d|w)$", re.IGNORECASE)
 _RELATIVE_UNIT_SECONDS = {"h": 3600, "d": 86400, "w": 604800}
@@ -644,13 +649,31 @@ def _search_rows(persistence, query: str, role_filter: Optional[list[str]], scan
     return list(islice(merged, scan_limit))
 
 
+def _shorten_cjk_query(query: str) -> Optional[str]:
+    """``query`` with trailing punctuation, else one trailing CJK character, dropped from each CJK term
+    (never below two characters); ``None`` when nothing can be trimmed or the query uses explicit syntax."""
+    terms = query.split()
+    if '"' in query or any(term in ("AND", "OR", "NOT") for term in terms):
+        return None
+    shortened = []
+    for term in terms:
+        if _CJK_CHAR.search(term):
+            bare = term.rstrip(_CJK_TRAILING_PUNCT)
+            if bare == term and len(term) > 2 and _CJK_CHAR.match(term[-1]):
+                term = term[:-1]
+            elif len(bare) >= 2:  # "猫？" must not become a one-character search
+                term = bare
+        shortened.append(term)
+    return " ".join(shortened) if shortened != terms else None
+
+
 def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: int, sort: Optional[str],
               detail: str, current_session_id: str | None = None, link_profile: str | None = None,
               after_ts: Optional[int] = None, before_ts: Optional[int] = None,
               exclude_session_ids: Optional[list[str]] = None, relaxed_from: Optional[str] = None,
-              scope: Optional[SenderScope] = None) -> str:
-    """Discovery shape: FTS5 plus adaptive or full result hydration. ``relaxed_from`` is set on the
-    one any-term retry and names the query that matched only rows already in context."""
+              scope: Optional[SenderScope] = None, cjk_trims: int = 0) -> str:
+    """Discovery shape: FTS5 plus adaptive or full result hydration. ``relaxed_from`` is set on a
+    retry (any-term, or a trimmed CJK query) and names the query that was asked."""
     current_lineage_root = _resolve_lineage(persistence, current_session_id) if current_session_id else None
     excluded_roots = _excluded_lineage_roots(persistence, exclude_session_ids or [])
     title_result = _title_match_result(persistence, query, current_lineage_root, scope)
@@ -671,8 +694,17 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
     # can't starve the user's own sessions out of the top `limit`; stable sort keeps BM25
     # order within each class.
     raw_results = sorted(raw_results, key=lambda r: (r.source or "") in _DEMOTED_SESSION_SOURCES)
+    def _retry_trimmed() -> Optional[str]:
+        if cjk_trims >= _CJK_SHORTEN_CAP or not (shorter := _shorten_cjk_query(query)):
+            return None
+        return _discover(persistence, shorter, role_filter, limit, sort, detail, current_session_id,
+                         link_profile, after_ts, before_ts, exclude_session_ids,
+                         relaxed_from=relaxed_from or query, scope=scope, cjk_trims=cjk_trims + 1)
+
     # See #19434.
     if not raw_results and not title_result:
+        if (retried := _retry_trimmed()) is not None:
+            return retried
         return _discover_payload(persistence, query, detail, [], message=(
             "No matching sessions found. FTS5 ANDs all terms by default — "
             "broaden with OR (`alpha OR beta`), exact-match with quoted "
@@ -742,6 +774,9 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
             any_term := _quiet(lambda: persistence.search.any_term_query(query), None, "any-term rewrite failed")):
         return _discover(persistence, any_term, role_filter, limit, sort, detail, current_session_id,
                          link_profile, after_ts, before_ts, exclude_session_ids, relaxed_from=query, scope=scope)
+    # Same trim when the only matches were rows skipped above (this session's own prompt).
+    if not seen_sessions and not title_result and not hidden_rows and (retried := _retry_trimmed()) is not None:
+        return retried
     for lineage_root, hit in seen_sessions.items():
         if hit is None:
             continue
@@ -753,7 +788,8 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
         entry["link"] = _session_link(entry["session_id"], link_profile)
     return _discover_payload(persistence, query, detail, results, sessions_searched=len(seen_sessions),
         **({"relaxed_from": relaxed_from, "message": (
-            "No other session matched every term; showing sessions that match any term.")}
+            "No session matched the query as written; showing matches for a shortened form of it."
+            if cjk_trims else "No other session matched every term; showing sessions that match any term.")}
            if relaxed_from is not None else {}),
         **({"hidden_same_lineage": {"count": hidden_rows, "sessions": list(hidden_sessions.values()),
             "note": f"{hidden_rows} matching message(s) in {len(hidden_sessions)} same-lineage session(s) "

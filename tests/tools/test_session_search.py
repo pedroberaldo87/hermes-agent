@@ -1889,3 +1889,13 @@ class TestOwnEchoRetryEdges:
         result = json.loads(session_search(query=query, db=db, persistence=persistence, current_session_id="s_cur"))
         assert [r["session_id"] for r in result["results"]] == ["s_past"], result
         assert "hidden_same_lineage" not in result, result
+
+
+@pytest.mark.parametrize("query", ["明日の天気は？", "明日の天気を教えてください"])
+def test_cjk_query_with_trailing_particle_or_request_still_recalls(db, persistence, query):
+    seed_session(db, "s_weather", "cli")
+    seed_messages(db, "s_weather", {"role": "assistant", "content": "明日の天気は晴れの予報です。"})
+    db.sessions.end("s_weather", "user_exit")
+    result = json.loads(session_search(query=query, db=db, persistence=persistence))
+    assert [r["session_id"] for r in result["results"]] == ["s_weather"], result
+    assert result["relaxed_from"] == query, result
