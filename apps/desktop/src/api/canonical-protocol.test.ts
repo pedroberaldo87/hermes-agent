@@ -149,6 +149,21 @@ test('a stored-parent branch travels as the canonical branch mutation on the par
   expect(child).toMatchObject({ session_id: 'c', stored_session_id: 'c', parent_session_id: 'p', message_count: 4 })
 })
 
+test('a fresh branch child can switch model before its first turn', async () => {
+  const protocol = new CanonicalDesktopProtocol()
+  protocol.result('session.resume', { session_id: 's' }, { session_id: 's', revision: 4, execution_generation: 9 })
+  const branch = protocol.prepare('session.branch', { session_id: 's' })
+  const receipt = protocol.result('session.branch', branch, { session_id: 's', revision: 5, operation: 'branch', branched_session_id: 'child', copied_messages: 2 })
+
+  const settled = await protocol.settle('session.branch', branch, receipt, async (method, params) =>
+    protocol.result(method, params, { session_id: params.session_id, revision: 1, execution_generation: 1 })
+  )
+
+  expect(settled).toBe(receipt)
+  expect(protocol.prepare('session.model', { session_id: 'child', payload: { model: 'm' } }))
+    .toMatchObject({ session_id: 'child', expected_revision: 1, expected_generation: 1 })
+})
+
 test('composer branch and model switch become canonical prepared mutations with identity retained', () => {
   const protocol = new CanonicalDesktopProtocol()
   protocol.result('session.resume', { session_id: 's' }, { session_id: 's', revision: 4, execution_generation: 9 })

@@ -898,6 +898,19 @@ export class CanonicalDesktopProtocol {
   // the compress action repaints only from `messages`, so resume the session
   // through the normal request path (which also re-primes revision/generation).
   async settle(method: string, params: Record<string, unknown>, value: any, request: (method: string, params: Record<string, unknown>) => Promise<any>): Promise<any> {
+    // A branch receipt carries the parent's revision only. Resume the child so it can be edited before
+    // its first turn; a failed resume must not turn a committed branch into a failed one.
+    if (BRANCH_METHODS.has(method)) {
+      try {
+        // Only the fences are needed: the view already holds the copied transcript.
+        await request('session.resume', { session_id: value.session_id, omit_messages: true, ...(params.profile !== undefined ? { profile: params.profile } : {}) })
+      } catch {
+        // The child exists; the view's own resume primes it later.
+      }
+
+      return value
+    }
+
     if (method !== 'session.compress' && !(method === 'slash.exec' && params.operation === 'compress')) { return value }
 
     // `--preview` in the focus argument is a read-only report: no transcript changed.
