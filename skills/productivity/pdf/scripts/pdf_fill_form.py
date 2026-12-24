@@ -27,7 +27,7 @@ def main() -> int:
     parser.add_argument("--fields-json", required=True, help="UTF-8 JSON file of field values")
     parser.add_argument("-o", "--output", required=True, help="Output PDF path")
     parser.add_argument("--flatten", action="store_true",
-                        help="Make fields read-only and burn appearances into the page")
+                        help="Burn appearances into the page and remove the form fields")
     parser.add_argument("--password", help="Password if the input is encrypted")
     args = parser.parse_args()
 
@@ -73,10 +73,12 @@ def main() -> int:
         to_write = {name: info["/V"] for name, info in field_info.items()
                     if info.get("/V") not in (None, "")}
         to_write.update(fill)
+    # No ``flags``: pypdf replaces the field's /Ff with a nonzero value, which drops the
+    # Combo bit and draws a dropdown as a list of all its options. Flattening removes the
+    # widgets below, so nothing needs to be made read-only.
     for page in writer.pages:
         writer.update_page_form_field_values(
-            page, to_write, flags=1 if args.flatten else 0,
-            auto_regenerate=False, flatten=args.flatten)
+            page, to_write, auto_regenerate=False, flatten=args.flatten)
 
     root = writer._root_object
     flattened = args.flatten

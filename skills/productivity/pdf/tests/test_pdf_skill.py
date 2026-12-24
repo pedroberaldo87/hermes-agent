@@ -155,6 +155,19 @@ def test_form_fill_flatten_keeps_fields_left_out_of_the_json(form_pdf: Path, wor
     assert "KEEPME" in (PdfReader(str(flattened)).pages[0].extract_text() or "")
 
 
+def test_form_fill_flatten_draws_only_the_selected_dropdown_value(form_pdf: Path, workdir: Path):
+    values = workdir / "combo_values.json"
+    values.write_text(json.dumps({"size": "large"}), encoding="utf-8")
+    flattened = workdir / "combo_flat.pdf"
+    run("pdf_fill_form.py", str(form_pdf), "--fields-json", str(values),
+        "-o", str(flattened), "--flatten")
+
+    from pypdf import PdfReader
+    text = PdfReader(str(flattened)).pages[0].extract_text() or ""
+    assert "large" in text
+    assert "small" not in text
+
+
 def test_merge_split_rotate(report_pdf: Path, workdir: Path):
     merged = workdir / "merged.pdf"
     out = json.loads(run("pdf_merge.py", str(report_pdf), str(report_pdf),
