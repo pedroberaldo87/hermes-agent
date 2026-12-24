@@ -208,7 +208,11 @@ export async function desktopSessionCreateParams(
     normalizeProfileKey($activeGatewayProfile.get())
 
   if (capturedRoute) {
-    await ensureGatewayAgent(capturedRoute.connectionId, profile)
+    // A Bot Mode tab (no composer selection) is created on the bot's own route. Switching the window
+    // to it first makes the whole window refetch its catalogs ahead of session.create.
+    if (includeComposerSelection) {
+      await ensureGatewayAgent(capturedRoute.connectionId, profile)
+    }
   } else if (legacyProfileIntent) {
     await ensureGatewayProfile(profile, { forceLegacyRoute: true })
   } else {

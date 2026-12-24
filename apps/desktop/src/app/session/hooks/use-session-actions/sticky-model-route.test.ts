@@ -4,7 +4,7 @@ import { cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setPrimaryGatewayConnection } from '@/store/gateway'
-import { $activeGatewayProfile } from '@/store/profile'
+import { $activeGatewayProfile, ensureGatewayAgent } from '@/store/profile'
 import {
   $activeSessionId,
   $currentProvider,
@@ -95,6 +95,15 @@ afterEach(() => {
 })
 
 describe('new chats launch on the picked route', () => {
+  it('does not switch the window to create a Bot Mode tab', async () => {
+    vi.mocked(ensureGatewayAgent).mockClear()
+
+    const params = await desktopSessionCreateParams('/bot', { connectionId: 'studio', profile: 'bot' }, 'bot', false, false)
+
+    expect(params).toMatchObject({ profile: 'bot' })
+    expect(ensureGatewayAgent).not.toHaveBeenCalled()
+  })
+
   it('does not leak a multiplexed secondary profile’s manual pick onto the primary profile', async () => {
     setPrimaryGatewayConnection({ connectionId: 'local', mode: 'local' }, 'default')
     $activeGatewayProfile.set('work')
