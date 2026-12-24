@@ -271,6 +271,11 @@ class GatewaySessionAgentMixin:
             _refresh_local_compaction(agent)
         self._displaced_agent = found.evicted  # the turn runner's notice dedupe reads it
         if found.evicted is not None:
+            # This turn supersedes the evicted agent's background review, which the fresh agent
+            # cannot see; cancel it before its clients are retired and the new turn starts.
+            from agent.background_review import cancel_background_review_for_live_turn
+            with suppress(Exception):  # a failed cancel must not block the user's turn
+                cancel_background_review_for_live_turn(found.evicted)
             self._release_evicted_agent(found.evicted)
         if agent is None:
             from agent.subagents.config import gateway_delegation_inline, gateway_delegation_inline_scope
