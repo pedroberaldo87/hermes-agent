@@ -52,6 +52,15 @@ def test_cli_gate_transport_failure_fails_open_but_genuine_verdict_rejects():
             "continue", "goal not met yet")
 
 
+def test_unparseable_judge_reply_fails_open_on_both_gates():
+    parse_failed = ("continue", "judge reply was not JSON: '{'", True, None, False)
+    with _aux_client(), patch("hermes_cli.goals.judge_goal", return_value=parse_failed):
+        assert kanban_cli._goal_mode_handoff_rejection(_task(), "evidence") == ("done", None)
+    with patch.object(kanban_tools, "_goal_judge_available", return_value=True):
+        with patch.object(kanban_tools, "judge_goal", return_value=parse_failed):
+            kanban_tools._goal_gate("kanban_complete", _task(), "task-1", "ev")  # no raise
+
+
 def test_tool_gate_transport_failure_fails_open_but_genuine_verdict_rejects():
     with patch.object(kanban_tools, "_goal_judge_available", return_value=True):
         with patch.object(kanban_tools, "judge_goal", return_value=_TRANSPORT_FAILED):
