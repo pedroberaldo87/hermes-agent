@@ -6,7 +6,7 @@
 #
 # After sourcing, these variables are set:
 #   GH_AUTH_METHOD  - "gh", "curl", or "none"
-#   GITHUB_TOKEN    - personal access token (set if method is "curl")
+#   GITHUB_TOKEN    - access token ("gh": taken from `gh auth token` if unset)
 #   GH_USER         - GitHub username
 #   GH_OWNER        - repo owner  (only if inside a git repo with a github remote)
 #   GH_REPO         - repo name   (only if inside a git repo with a github remote)
@@ -21,6 +21,8 @@ GH_USER=""
 if command -v gh &>/dev/null && gh auth status &>/dev/null 2>&1; then
     GH_AUTH_METHOD="gh"
     GH_USER=$(gh api user --jq '.login' 2>/dev/null)
+    # The curl recipes in the references send $GITHUB_TOKEN on either route.
+    [ -n "$GITHUB_TOKEN" ] || GITHUB_TOKEN=$(gh auth token 2>/dev/null)
 elif [ -n "$GITHUB_TOKEN" ]; then
     GH_AUTH_METHOD="curl"
 elif _hermes_env="${HERMES_HOME:-$HOME/.hermes}/.env"; [ -f "$_hermes_env" ] && grep -q "^GITHUB_TOKEN=" "$_hermes_env" 2>/dev/null; then

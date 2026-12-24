@@ -281,21 +281,26 @@ gh pr merge --auto --squash --delete-branch
 PR_NUMBER=<number>
 
 # Merge the PR via API (squash)
-curl -s -X PUT \
+MERGE_RESPONSE=$(curl -s -X PUT \
   -H "Authorization: token $GITHUB_TOKEN" \
   https://api.github.com/repos/$OWNER/$REPO/pulls/$PR_NUMBER/merge \
   -d "{
     \"merge_method\": \"squash\",
     \"commit_title\": \"feat: add user authentication (#$PR_NUMBER)\"
-  }"
+  }")
 
-# Delete the remote branch after merge
-BRANCH=$(git branch --show-current)
-git push origin --delete $BRANCH
+# Clean up only if GitHub says it merged: deleting the head branch of an
+# unmerged PR closes it.
+if printf '%s' "$MERGE_RESPONSE" | python3 -c 'import sys,json; sys.exit(0 if json.load(sys.stdin).get("merged") else 1)'; then
+  BRANCH=$(git branch --show-current)
+  git push origin --delete $BRANCH
 
-# Switch back to main locally
-git checkout main && git pull origin main
-git branch -d $BRANCH
+  # Switch back to main locally
+  git checkout main && git pull origin main
+  git branch -d $BRANCH
+else
+  echo "Not merged, branch kept: $MERGE_RESPONSE"
+fi
 ```
 
 Merge methods: `"merge"` (merge commit), `"squash"`, `"rebase"`

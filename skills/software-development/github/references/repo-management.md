@@ -91,7 +91,7 @@ gh repo create my-project --source . --public --push
 **With git + curl:**
 
 ```bash
-# Create the remote repo via API
+# Create the remote repo via API, with an initial commit to clone
 curl -s -X POST \
   -H "Authorization: token $GITHUB_TOKEN" \
   https://api.github.com/user/repos \
@@ -107,7 +107,14 @@ curl -s -X POST \
 git clone https://github.com/$GH_USER/my-new-project.git
 cd my-new-project
 
-# -- OR -- push an existing local directory to the new repo
+# -- OR -- push an existing local directory. Create the repo WITHOUT "auto_init"
+# and "license_template" for this: either one adds a commit on the remote, and
+# the push below is then rejected.
+curl -s -X POST \
+  -H "Authorization: token $GITHUB_TOKEN" \
+  https://api.github.com/user/repos \
+  -d '{"name": "my-new-project", "private": false}'
+
 cd /path/to/existing/project
 git init
 git add .
