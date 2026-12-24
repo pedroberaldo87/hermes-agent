@@ -359,6 +359,10 @@ wedging desktop input). Linux Wayland and Windows keep the overlay. Set
 `computer_use.no_overlay: false` in `config.yaml` to force the cursor on
 (or `true` to force it off) on any platform.
 
+On your own computer driven from a remote host (`device="user"`), the host
+cannot inspect your display, so the overlay stays on only for Windows. The
+host's `computer_use.no_overlay`, when set, overrides that.
+
 Tune the cursor with `cua-driver`'s CLI flags or the runtime
 `set_agent_cursor_style` MCP tool — see
 [cua.ai/docs/how-to-guides/driver/personalize-cursor](https://cua.ai/docs/how-to-guides/driver/personalize-cursor)

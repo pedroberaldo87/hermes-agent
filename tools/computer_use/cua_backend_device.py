@@ -31,7 +31,7 @@ from typing import Any, Callable
 
 from tools.user_device.routes import without_asking_user
 from terminal_backends.environment import FileFetchError
-from tools.computer_use.cua_backend import CuaDriverBackend
+from tools.computer_use.cua_backend import CuaDriverBackend, _computer_use_cfg
 from tools.computer_use.cua_backend_session import (
     _NO_JSON, _AsyncBridge, _CuaDriverSession, _cli_result, _outcome_unknown, cli_json)
 from tools.builtin.files.tool import _get_file_ops
@@ -53,6 +53,13 @@ _MCP_LIST_TOOLS = "\n".join(json.dumps(m) for m in (
      "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "hermes", "version": "1"}}},
     {"jsonrpc": "2.0", "method": "notifications/initialized"},
     {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})) + "\n"
+
+
+def _device_no_overlay(windows: bool) -> bool:
+    """Overlay policy for the user's computer, whose display this host cannot inspect: the
+    ``computer_use.no_overlay`` override, else on only for Windows (on X11 it can wedge the desktop)."""
+    val = _computer_use_cfg().get("no_overlay")
+    return bool(val) if val is not None else not windows
 
 
 class _ReplyLost(RuntimeError):
@@ -89,7 +96,8 @@ class _DeviceCuaSession(_CuaDriverSession):
         """The daemon, under a watchdog that stops it once no call touched its heartbeat for
         ``_IDLE_EXIT_MIN`` minutes: nothing on this side can reach it after the app quits, the chat's
         grant ended or the gateway went away, so it must not outlive its use on the user's computer."""
-        serve = self._driver("serve", "--no-permissions-gate", "--permission-mode", self._permission_mode)
+        overlay = ("--no-overlay",) if _device_no_overlay(self._windows) else ()
+        serve = self._driver("serve", *overlay, "--no-permissions-gate", "--permission-mode", self._permission_mode)
         return (f"{serve} & d=$!; while kill -0 $d 2>/dev/null; do sleep 30; "
                 f"if [ ! -e {self._heartbeat} ] || [ -n \"$(find {self._heartbeat} -mmin +{_IDLE_EXIT_MIN} 2>/dev/null)\" ]; "
                 f"then {self._driver('stop')} >/dev/null 2>&1; kill $d 2>/dev/null; fi; done; rm -f {self._heartbeat}")
@@ -218,6 +226,9 @@ class DeviceCuaBackend(CuaDriverBackend):
 
     def _prepare_runtime(self) -> None:
         """The driver is the user's: the Desktop app declared it (``computer_use`` in its descriptor)."""
+
+    def _overlay_off(self) -> bool:
+        return _device_no_overlay(self._session._windows)
 
     def _open_transport(self) -> None:
         self._session.start()

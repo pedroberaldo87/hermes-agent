@@ -226,3 +226,13 @@ class TestEmbeddedDaemonOverlayFlag:
         command = popen.call_args.args[0]
         assert command[:2] == ["/usr/bin/cua-driver", "serve"]
         assert "--no-overlay" in command
+
+
+@pytest.mark.parametrize("windows,expected", [(False, True), (True, False)])
+def test_device_daemon_overlay_follows_the_users_computer(monkeypatch, windows, expected):
+    from tools.computer_use import cua_backend_device as device
+
+    monkeypatch.setattr("hermes_cli.config.load_config", lambda: {})
+    session = device._DeviceCuaSession(lambda: None, "/tmp", "standard", windows=windows)
+
+    assert ("--no-overlay" in session._watched_serve()) is expected
