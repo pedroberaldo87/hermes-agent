@@ -531,3 +531,17 @@ def test_pending_record_must_match_filename(hermes_home, kind, verb):
 def test_pending_path_requires_eight_lowercase_hex_digits(hermes_home, key):
     with pytest.raises(ValueError):
         wa._pending_path(wa.MEMORY, key)
+
+
+def test_skill_write_with_an_unusable_name_is_refused_instead_of_staged(hermes_home):
+    """A plugin-qualified name can never be replayed, so it must not reach the approval queue."""
+    from tools.skill_manager_tool import skill_manage
+
+    _set_approval("skills", True)
+    for result in (
+        skill_manage("patch", "plugin:skill", old_string="a", new_string="b"),
+        skill_manage("patch", "", operations=[
+            {"action": "patch", "name": "plugin:skill", "old_string": "a", "new_string": "b"}]),
+    ):
+        assert json.loads(result)["success"] is False
+    assert wa.pending_count("skills") == 0

@@ -913,14 +913,14 @@ def skill_manage(
     args = dict(content=content, category=category, file_path=file_path, file_content=file_content,
                 old_string=old_string, new_string=new_string, replace_all=replace_all,
                 absorbed_into=absorbed_into)
+    # A name no replay could accept must fail now, not sit in the approval queue forever.
+    checked = name if action == "create" or not name else Path(name).name
+    if (name_err := _validate_name(checked)) is not None:
+        return json.dumps(_err(name_err), ensure_ascii=False)
     if (gate_result := _apply_skill_write_gate(action, name, **args)) is not None:
         return gate_result
     if (shape_err := _op_shape_error(action, args)) is not None:
         return tool_error(shape_err, success=False)
-    # Validate before the lock is keyed on the name, so a rejected name never touches .locks/
-    # (create takes a bare name; the other actions also accept ``category/name``).
-    if (name_err := _validate_name(name if action == "create" or not name else Path(name).name)) is not None:
-        return json.dumps(_err(name_err), ensure_ascii=False)
     # A mutation is read-modify-write even when its action eventually delegates
     # to a helper: guards, ledger capture, patch matching, validation, rollback,
     # and the atomic replacement all belong to the same ownership window.

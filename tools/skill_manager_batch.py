@@ -129,6 +129,9 @@ def _validate_batch_ops(operations, default_name, tool_error, smt):
         nm = op.get("name") or default_name
         if not nm:
             return fail(i, " needs a 'name' (the skill it targets).")
+        # Checked here too so an unapplicable batch is never staged for approval.
+        if (name_err := smt._validate_name(nm if act == "create" else Path(nm).name)) is not None:
+            return fail(i, f" ({act} on '{nm}'): {name_err}")
         # Reject a misfiled op here, before any sibling is applied: a runtime failure on
         # op[1] would first apply op[0] and then roll the whole batch back.
         if (shape_err := _op_shape_error(act, op)) is not None:
