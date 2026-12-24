@@ -118,6 +118,7 @@ def _header_auth_park_key(identity: Optional[str], config: dict) -> str:
 class MCPServerTask:
     _MCP_CONTENT_TYPES = _MCP_CONTENT_TYPES
     _REMOTE_REBIND_KEYS = ("url", "auth", "oauth", "headers", "transport", "client_cert", "client_key")
+    _STDIO_REBIND_KEYS = ("command", "args", "env", "cwd")
 
     def __init__(self, name: str):
         self.name = name
@@ -668,19 +669,26 @@ class MCPServerTask:
         self._error = exc
         self._ready.set()
 
-    def _refresh_remote_config(self, config: dict) -> dict:
-        if not self._is_http():
-            return config
+    def _refresh_config(self, config: dict) -> dict:
+        """*config*, or the current ``mcp_servers`` entry when what the transport connects with was
+        edited. A transport switch (``url`` <-> ``command``) is not adopted here."""
+        if self._is_http():
+            required, keys = "url", self._REMOTE_REBIND_KEYS
+        else:
+            required, keys = "command", self._STDIO_REBIND_KEYS
         fresh = (_mcp_config._load_mcp_config() or {}).get(self.name)
-        if not isinstance(fresh, dict) or "url" not in fresh or all(
-            fresh.get(k) == config.get(k) for k in self._REMOTE_REBIND_KEYS
+        if (
+            not isinstance(fresh, dict)
+            or required not in fresh
+            or (required == "command" and "url" in fresh)
+            or all(fresh.get(k) == config.get(k) for k in keys)
         ):
             return config
+        # Key names only: args and env routinely carry secrets.
         logger.info(
-            "MCP server '%s': definition changed in config.yaml (%s -> %s); rebuilding with the new one",
+            "MCP server '%s': definition changed in config.yaml (%s); rebuilding with the new one",
             self.name,
-            config.get("url"),
-            fresh.get("url"),
+            ", ".join(k for k in keys if fresh.get(k) != config.get(k)),
         )
         self._config = fresh
         self._auth_type = (fresh.get("auth") or "").lower().strip()
@@ -705,7 +713,7 @@ class MCPServerTask:
                 if rebuild:
                     scope_token = await _manager._install_owner_secret_scope()
                     try:
-                        config = _mcp_config._require_rendered_remote(self.name, self._refresh_remote_config(config))
+                        config = _mcp_config._require_rendered_remote(self.name, self._refresh_config(config))
                     finally:
                         if scope_token is not None:
                             reset_secret_scope(scope_token)
@@ -1246,7 +1254,7 @@ class MCPServerTask:
             raise ValueError(f"MCP server '{self.name}' has no 'command' in config")
         inputs, _ = _connect_inputs(self.name, config)
         self._resolved_identity = _registration._identity_digest(inputs)
-        command, safe_env, stdio_cwd = inputs
+        command, safe_env, stdio_cwd, _ = inputs
         command, args = await _preflight_stdio_command(self.name, command, config.get("args", []))
         server_params = StdioServerParameters(
             command=command, args=args, env=safe_env or None, cwd=stdio_cwd, encoding_error_handler="replace",

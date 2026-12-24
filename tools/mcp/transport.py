@@ -216,7 +216,7 @@ def _stdio_launch(config: dict) -> tuple:
 
 def _connect_inputs(server_name: str, config: dict) -> tuple[list, set]:
     """What a connection is opened with, resolved in the current profile's scope: stdio
-    ``[command, env, cwd]``; HTTP ``[url, headers]`` after the live endpoint and the identity
+    ``[command, env, cwd, args]``; HTTP ``[url, headers]`` after the live endpoint and the identity
     header. The owner hashes this very list and an adopter recomputes it, so both digests are
     built from one code path. Also returns the configured header names (HTTP only), captured
     before the identity header is merged in, for the strict-redirect boundary."""
@@ -224,7 +224,8 @@ def _connect_inputs(server_name: str, config: dict) -> tuple[list, set]:
         url, headers = _http_endpoint(server_name, config)
         configured_header_names = {key.lower() for key in headers}
         return [url, _apply_identity_header(server_name, config, headers)], configured_header_names
-    return list(_stdio_launch(config)), set()
+    # args too: a rebuild can adopt edited ones, and an adopting profile must then be turned away.
+    return [*_stdio_launch(config), config.get("args") or []], set()
 
 
 def _track_spawned_children(server_name: str, new_pids: set[int]) -> None:
