@@ -945,6 +945,8 @@ def _same_model_parity_kwargs(agent: Any, voice: Optional[dict[str, Any]] = None
         # ``voice``: a same-runtime voice turn's effort (``review_reasoning``); the session's is restored by now.
         "reasoning_config": copy.deepcopy(voice["reasoning_config"]) if voice else getattr(agent, "reasoning_config", None),
         "ephemeral_system_prompt": getattr(agent, "ephemeral_system_prompt", None),
+        # Omitted, AIAgent takes the resolved label for the user's choice, which opens the reasoning gate.
+        "requested_provider": getattr(agent, "requested_provider", None),
         **{attr: val for attr in _PROVIDER_PIN_ATTRS if (val := getattr(agent, attr, None))},
     }
     # Prefill sits right after the system message, so a parent with prefill would diverge at

@@ -106,7 +106,10 @@ class ReasoningParamsMixin:
         if base_url_host_matches(url, "ollama.com"):
             # Ollama Cloud: /api/show capabilities are authoritative.
             return self._ollama_supports_thinking_cached()
-        if not self._is_openrouter_url() or base_url_host_matches(url, "api.mistral.ai"):
+        # A user who names OpenRouter and points it at a proxy still speaks its API; a custom endpoint
+        # merely labelled ``openrouter`` by the resolver (requested ``auto``) stays host-gated.
+        named = self.provider == "openrouter" and getattr(self, "requested_provider", None) == "openrouter"
+        if not (named or self._is_openrouter_url()) or base_url_host_matches(url, "api.mistral.ai"):
             return False
         # Live-catalog metadata first (OpenRouter /v1/models supported_parameters) — the static prefix
         # allowlist repeatedly went stale one vendor at a time. Unknown falls back to the static list.
