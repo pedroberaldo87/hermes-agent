@@ -681,6 +681,13 @@ class TestEscapeNormalizedNewString:
         # \n preserved as literal backslash-n
         assert "\\n" in new
 
+    def test_tab_indentation_does_not_unescape_a_deliberate_literal_tab(self):
+        """A tab-indented file is no evidence that ``\\t`` inside a literal is serialization drift."""
+        content = "switch r {\n\tcase ' ':\n\t\treturn true\n}\n"
+        new, count, _, err = fuzzy_find_and_replace(content, "\tcase ' ':", "\tcase ' ', '\\t':")
+        assert err is None and count == 1
+        assert "\tcase ' ', '\\t':" in new
+
     def test_exact_match_preserves_literal_backslash_t_in_string_literal(self):
         """If the matched region of the file does NOT contain a real tab,
         new_string's literal ``\\t`` is preserved — the file genuinely uses

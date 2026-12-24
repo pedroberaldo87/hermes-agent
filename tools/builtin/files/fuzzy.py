@@ -687,7 +687,8 @@ def _maybe_unescape_new_string(new_string: str, content: str, matches: list[Span
                                old_string: str) -> str:
     """Convert literal ``\\t``/``\\r`` in new_string to control chars, per sequence, only when
     the matched region holds the real char AND old_string carries it (real, or as the same
-    literal escape). Serialization drift hits both strings alike, so a region char old_string
+    literal escape), and new_string does not already write that char for real (tab indentation
+    beside a ``'\\t'`` literal means the literal is deliberate). Serialization drift hits both strings alike, so a region char old_string
     never mentioned -- a tab or CR the fuzzy match absorbed as wrap whitespace or a line
     ending -- leaves new_string's ``C:\\reports`` verbatim. ``sep = "\\t"`` files are left
     alone (no real tab in the region); ``\\n`` is excluded: it would mangle source literals."""
@@ -695,7 +696,7 @@ def _maybe_unescape_new_string(new_string: str, content: str, matches: list[Span
         return new_string
     matched_regions = _matched_regions(content, matches)
     for literal, control, typed in _UNESCAPABLE:
-        if (literal in new_string and control in matched_regions
+        if (literal in new_string and control in matched_regions and not typed.search(new_string)
                 and (literal in old_string or typed.search(old_string))):
             new_string = new_string.replace(literal, control)
     return new_string
