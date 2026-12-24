@@ -41,6 +41,15 @@ _PIP_TO_UV = (
 TIMEOUT_HINT = ("uv timed out. If your network needs a package mirror, set index-url in "
                 "pip.conf (bridged to uv automatically) or UV_INDEX_URL. On a slow link, lower "
                 "UV_CONCURRENT_DOWNLOADS (e.g. 1) or raise UV_HTTP_TIMEOUT.")
+# An isolated operation drops every index setting (INDEX_REDIRECT_SETTINGS), so a mirror is no remedy there.
+ISOLATED_TIMEOUT_HINT = ("uv timed out. This locked install downloads from the URLs in uv.lock and ignores "
+                         "package mirror settings (pip.conf, UV_INDEX_URL). Check that those hosts are "
+                         "reachable; on a slow link, lower UV_CONCURRENT_DOWNLOADS (e.g. 1) or raise "
+                         "UV_HTTP_TIMEOUT.")
+
+
+def timeout_hint(isolated: bool) -> str:
+    return ISOLATED_TIMEOUT_HINT if isolated else TIMEOUT_HINT
 
 
 def is_forwarded(key: str) -> bool:

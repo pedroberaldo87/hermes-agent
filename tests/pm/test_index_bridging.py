@@ -146,3 +146,17 @@ def test_uv_own_download_timeout_names_the_concurrency_knob():
     assert "UV_CONCURRENT_DOWNLOADS" in classify_uv_failure("sync", 1, output).remedy
     local_write = "error: Failed to write to the cache\n  Caused by: operation timed out\n"
     assert "UV_CONCURRENT_DOWNLOADS" not in classify_uv_failure("sync", 1, local_write).remedy
+
+
+@pytest.mark.parametrize("no_config", [False, True])
+def test_uv_timeout_offers_a_mirror_only_when_the_run_would_use_it(tmp_path, monkeypatch, no_config):
+    def stall(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", stall)
+    environment = PythonEnvironment(uv=tmp_path / "uv", python=tmp_path / "python", destination=tmp_path / "venv",
+                                    cache=tmp_path / "cache", env={}, no_config=no_config)
+    with pytest.raises(InstallError) as info:
+        environment._run(["sync"], cwd=tmp_path, timeout=7)
+    assert ("set index-url" in info.value.remedy) is not no_config
+    assert ("ignores package mirror settings" in info.value.remedy) is no_config

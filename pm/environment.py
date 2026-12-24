@@ -21,7 +21,7 @@ import time
 from typing import TextIO
 
 from pm.filesystem import long_root, native
-from pm.index_config import TIMEOUT_HINT, bridged_index_settings, is_forwarded, is_index_redirect
+from pm.index_config import bridged_index_settings, is_forwarded, is_index_redirect, timeout_hint
 from pm.package import InstallError
 from pm.progress import LiveTail, TextSink, verbose_output
 from pm.store import current_target
@@ -194,7 +194,7 @@ def _git_fetch_error(output: str, returncode: int, repository: str) -> InstallEr
     )
 
 
-def classify_uv_failure(stage: str, returncode: int, output: str) -> InstallError:
+def classify_uv_failure(stage: str, returncode: int, output: str, *, isolated: bool = False) -> InstallError:
     """Turn a failed `uv <stage>` into the right classified error.
 
     Resolver-conflict output → ResolutionConflict; a build backend that ran and
@@ -213,7 +213,7 @@ def classify_uv_failure(stage: str, returncode: int, output: str) -> InstallErro
         return BuildFailure("venv", cause, missing_compiler_remedy(output))
     if "operation timed out" in lowered and any(marker in lowered for marker in _HTTP_FAILURE_MARKERS):
         # uv gave up on its own HTTP timeout/retries before PM's deadline (#148262).
-        return InstallError("venv", cause, TIMEOUT_HINT)
+        return InstallError("venv", cause, timeout_hint(isolated))
     return InstallError("venv", cause)
 
 
@@ -585,7 +585,8 @@ class PythonEnvironment:
             except subprocess.TimeoutExpired as exc:
                 # A silent stall against an unreachable index is the #95608 shape;
                 # name the mirror knobs instead of surfacing a raw TimeoutExpired.
-                raise InstallError("venv", f"uv {args[0]} timed out after {timeout}s", TIMEOUT_HINT) from exc
+                raise InstallError("venv", f"uv {args[0]} timed out after {timeout}s",
+                                   timeout_hint(self.no_config)) from exc
 
     def create(self) -> None:
         """Create at the final destination; callers must not move a live venv."""
@@ -616,7 +617,7 @@ class PythonEnvironment:
             output = result.stderr or result.stdout or ""
             repository = git_fetch_failure(output)
             if repository is None:
-                raise classify_uv_failure("lock", result.returncode, output)
+                raise classify_uv_failure("lock", result.returncode, output, isolated=self.no_config)
             if attempt == GIT_FETCH_ATTEMPTS:
                 raise _git_fetch_error(output, result.returncode, repository)
             time.sleep(2 * attempt)  # a reset connection usually clears in seconds
@@ -632,7 +633,8 @@ class PythonEnvironment:
             return
         result = self._run(command, cwd=source, timeout=1800)
         if result.returncode:
-            raise classify_uv_failure("lock", result.returncode, result.stderr or result.stdout)
+            raise classify_uv_failure("lock", result.returncode, result.stderr or result.stdout,
+                                      isolated=self.no_config)
 
     def sync(self, source: Path, *, extras: Sequence[str] = (), groups: Sequence[str] = (),
              timeout: int = 1800, frozen: bool = True, all_extras: bool = False,
@@ -696,9 +698,10 @@ class PythonEnvironment:
             result = self._with_cache_recovery("sync", attempt)
             if result.returncode and (package := download_timed_out(result.stderr or result.stdout)):
                 raise InstallError("venv", f"downloading {package} kept timing out, also when waiting up to {wait}s "
-                                           "(a slow or unstable connection)", TIMEOUT_HINT)
+                                           "(a slow or unstable connection)", timeout_hint(self.no_config))
         if result.returncode:
-            raise classify_uv_failure("sync", result.returncode, result.stderr or result.stdout)
+            raise classify_uv_failure("sync", result.returncode, result.stderr or result.stdout,
+                                      isolated=self.no_config)
 
     def _retry_with_full_seed(self, command: list[str], original: subprocess.CompletedProcess,
                               *, cwd: Path, timeout: int) -> subprocess.CompletedProcess:
@@ -824,7 +827,8 @@ class PythonEnvironment:
             command += ["--extra", extra]
         result = self._run(command, cwd=source, timeout=timeout)
         if result.returncode:
-            raise classify_uv_failure("export", result.returncode, result.stderr or result.stdout)
+            raise classify_uv_failure("export", result.returncode, result.stderr or result.stdout,
+                                      isolated=self.no_config)
 
     def install_requirements(self, requirements: Sequence[str], *, wheelhouse: Path | None = None,
                              lock: Path | None = None) -> None:
@@ -859,7 +863,8 @@ class PythonEnvironment:
         result = self._with_cache_recovery(
             "pip", lambda: self._run(command, cwd=requirements.parent, timeout=timeout))
         if result.returncode:
-            raise classify_uv_failure("pip", result.returncode, result.stderr or result.stdout)
+            raise classify_uv_failure("pip", result.returncode, result.stderr or result.stdout,
+                                      isolated=self.no_config)
 
     def install_wheelhouse(self, source: Path, wheelhouse: Path, *, timeout: int = 1800) -> None:
         """Install rebuilt wheels whose hashes the bundle manifest owns, not uv.lock."""
