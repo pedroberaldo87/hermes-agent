@@ -753,6 +753,10 @@ large wheels at once, set `UV_CONCURRENT_DOWNLOADS=1` before raising
 `UV_HTTP_TIMEOUT`. An update started from an older Hermes may drop both while
 it hands off; if that update times out, run `hermes update` again.
 
+`UV_LINK_MODE` is kept too. On a filesystem that refuses reflinks (some ZFS bind
+mounts and NAS shares), where an install fails with `Failed to clone` and
+`Operation not supported`, set `UV_LINK_MODE=copy`.
+
 `hermes pm lock` is the one step that applies the check. Run against a mirror
 without upload times, it stops with `has no publish time`; use
 `https://pypi.org/simple` for that step.
