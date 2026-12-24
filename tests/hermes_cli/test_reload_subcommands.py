@@ -55,3 +55,23 @@ def test_always_is_saved_once_the_reload_has_run(typed, modal):
         _make_cli().process_command(typed)
     assert gate_at_reload == [True]
     assert load_config()["approvals"]["mcp_reload_confirm"] is False
+
+
+def test_gateway_reload_mcp_outwaits_the_default_rpc_budget():
+    from hermes_cli.gateway_client import DEFAULT_RPC_TIMEOUT
+
+    calls = {}
+
+    class _Connection:
+        def call(self, method, *, timeout=None, **params):
+            calls[method] = timeout
+            return {}
+
+        def state(self, session_id):
+            return type("S", (), {"adopt_snapshot": lambda self, snapshot: None})()
+
+    cli = _make_cli()
+    cli.session_id, cli._command_running = "s1", False
+    cli._reload_gateway_mcp(_Connection())
+
+    assert calls["reload.mcp"] > DEFAULT_RPC_TIMEOUT

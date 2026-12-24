@@ -94,6 +94,10 @@ def _skill_line(item: dict) -> str:
     return f"    - {nm}: {desc}" if desc else f"    - {nm}"
 
 
+# Seconds ``/reload mcp`` waits for the gateway.
+_RELOAD_MCP_TIMEOUT = 180
+
+
 class BannerPlan(NamedTuple):
     """What the welcome banner draws, shared by startup (``show_banner``) and ``/clear`` so the two
     cannot drift apart."""
@@ -1068,7 +1072,10 @@ class CLIInfoMixin:
         if not self._command_running:
             print(t("cli.reload_mcp.reloading"))
         try:
-            result = connection.call("reload.mcp", session_id=self.session_id, confirm=True)
+            # Every configured server is torn down and rediscovered before the answer: a large cold fleet
+            # outlasts the default RPC budget.
+            result = connection.call("reload.mcp", timeout=_RELOAD_MCP_TIMEOUT, session_id=self.session_id,
+                                     confirm=True)
             snapshot = connection.call("session.resume", session_id=self.session_id) or {}
         except GatewayClientError as e:
             print(f"  {t('gateway.reload_mcp.failed', error=str(e))}")
