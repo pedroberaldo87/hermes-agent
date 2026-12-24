@@ -1485,6 +1485,16 @@ class TestStagedRuntimeVenv:
         assert "Runtime venv staged" not in out
         assert "Not in virtual environment" in out
 
+    def test_desktop_python_override_is_reported(self, monkeypatch, tmp_path, capsys):
+        pinned = tmp_path / "python.exe"
+        pinned.touch()
+        monkeypatch.setattr(doctor_platform, "_staged_venv_dir", lambda: None)
+        monkeypatch.setenv("HERMES_DESKTOP_PYTHON", str(pinned))
+
+        doctor_platform._check_python_environment(False)
+
+        assert f"HERMES_DESKTOP_PYTHON is set ({pinned})" in capsys.readouterr().out
+
 def test_run_doctor_reports_shadowed_lightpanda_engine(monkeypatch, tmp_path):
     helper = TestDoctorMemoryProviderSection()
 

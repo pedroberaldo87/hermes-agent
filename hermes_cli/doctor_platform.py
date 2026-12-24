@@ -479,6 +479,14 @@ def _check_python_environment(should_fix: bool, f: Finding) -> None:
     else:
         check_bool(sys.prefix != sys.base_prefix, "Virtual environment active",
                    ("Not in virtual environment", "(recommended)"))
+    # The rows above describe THIS process. A Desktop running its backend straight from a source checkout
+    # takes this override ahead of the checkout's venv (apps/desktop/electron/source-python.ts). An installed
+    # runtime goes through its launcher and ignores it, so the warning says which case applies.
+    desktop_python = os.environ.get("HERMES_DESKTOP_PYTHON")
+    if desktop_python and os.path.isfile(desktop_python):
+        check_warn(f"HERMES_DESKTOP_PYTHON is set ({desktop_python})",
+                   "(Desktop runs a source-checkout backend with it, in a dev run or with HERMES_DESKTOP_HERMES_ROOT; "
+                   f"this report describes {sys.executable}; unset it if the pin is stale)")
     # macOS TCC interpreter anchor (#95596): dylib-complete re-land of the mechanism reverted in #95563.
     # Silent on non-macOS.
     check_macos_tcc_anchor(should_fix=should_fix)
