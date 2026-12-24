@@ -258,6 +258,22 @@ class TestMattermostSend:
 # WebSocket event parsing
 # ---------------------------------------------------------------------------
 
+class TestMattermostTypingThread:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("reply_mode, expected", [
+        ("thread", {"channel_id": "chan", "parent_id": "root_post"}),
+        ("off", {"channel_id": "chan"}),
+    ])
+    async def test_typing_follows_the_thread_only_in_thread_mode(self, reply_mode, expected):
+        adapter = _make_adapter()
+        adapter._reply_mode = reply_mode
+        adapter._api_post = AsyncMock(return_value={})
+
+        await adapter.send_typing("chan", metadata={"thread_id": "root_post"})
+
+        assert adapter._api_post.await_args.args[1] == expected
+
+
 class TestMattermostWebSocketParsing:
     def setup_method(self):
         self.adapter = _make_adapter()
