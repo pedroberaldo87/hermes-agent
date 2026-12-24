@@ -97,7 +97,12 @@ def _free_plan_fields(agent: Any) -> dict:
 
 
 def _parse_reset_seconds(headers: Optional[Mapping[str, str]]) -> Optional[float]:
-    """Best reset estimate (seconds from now) from hourly, per-minute, then retry-after headers."""
+    """Best reset estimate (seconds from now): the latest exhausted bucket's reset, else the
+    hourly, per-minute, then retry-after headers."""
+    exhausted = [reset for remaining, reset in _parse_buckets_from_headers(headers).values()
+                 if reset is not None and _is_exhausted(remaining, reset)]
+    if exhausted:
+        return max(exhausted)
     lowered = lower_headers(headers)
     for key in ("x-ratelimit-reset-requests-1h", "x-ratelimit-reset-requests"):
         val = _safe_float(lowered.get(key), 0.0)
@@ -116,15 +121,14 @@ def record_turn_rate_limit(agent: Any, headers: Optional[Mapping[str, str]], con
         wait = max((reset for remaining, reset in _parse_buckets_from_headers(headers).values()
                     if _is_exhausted(remaining, reset)), default=None)
         if wait:
-            reset_at = time.time() + wait
+            # ``context`` may carry a healthy bucket's x-ratelimit-reset-requests. The classifier
+            # reads a Retry-After/body wait, not unrelated per-bucket headers.
+            explicit = _safe_float(classified.error_context.get("reset_at"), 0.0)
+            context = {**context, "reset_at": max(time.time() + wait, explicit)}
             try:
                 plan = _free_plan_fields(agent)
             except Exception:
                 logger.debug("Free subscription lookup unavailable", exc_info=True)
-            if plan:
-                # The classifier reads a Retry-After/body wait, not unrelated per-bucket headers.
-                explicit = _safe_float(classified.error_context.get("reset_at"), 0.0)
-                context = {**context, "reset_at": max(reset_at, explicit)}
     record_nous_rate_limit(headers=headers, error_context=context, anonymous=anonymous, free_plan=plan)
 
 
@@ -283,6 +287,10 @@ def _has_exhausted_bucket(buckets: Mapping[str, tuple[Optional[int], Optional[fl
 
 def _has_exhausted_bucket_in_object(state: Any) -> bool:
     """Check a RateLimitState-like object (duck-typed; missing attrs are skipped)."""
+    # The agent keeps the last captured state across provider switches: another provider's
+    # exhausted bucket says nothing about the Nous quota.
+    if (getattr(state, "provider", "") or "nous").strip().lower() != "nous":
+        return False
     for attr, _tag in _BUCKET_TAGS:
         bucket = getattr(state, attr, None)
         if bucket is None or (getattr(bucket, "limit", 0) or 0) <= 0:

@@ -199,6 +199,47 @@ class TestIsGenuineNousRateLimit:
         }
         assert is_genuine_nous_rate_limit(headers=headers) is True
 
+    def test_another_providers_last_state_does_not_prove_a_nous_quota(self):
+        from agent.nous_rate_guard import is_genuine_nous_rate_limit
+        from agent.rate_limit_tracker import parse_rate_limit_headers
+
+        stale = parse_rate_limit_headers({
+            "x-ratelimit-limit-requests-1h": "800",
+            "x-ratelimit-remaining-requests-1h": "0",
+            "x-ratelimit-reset-requests-1h": "3100",
+        }, provider="openrouter")
+        assert is_genuine_nous_rate_limit(headers=None, last_known_state=stale) is False
+
+    def test_reset_comes_from_the_exhausted_bucket(self):
+        from agent.nous_rate_guard import _parse_reset_seconds
+
+        headers = {
+            "x-ratelimit-remaining-requests-1h": "500",
+            "x-ratelimit-reset-requests-1h": "200",
+            "x-ratelimit-remaining-tokens-1h": "0",
+            "x-ratelimit-reset-tokens-1h": "2900",
+        }
+        assert _parse_reset_seconds(headers) == 2900.0
+
+    def test_a_healthy_buckets_reset_does_not_shorten_the_empty_ones(self, rate_guard_env):
+        from types import SimpleNamespace
+
+        from agent.agent_runtime_helpers import extract_api_error_context
+        from agent.nous_rate_guard import nous_rate_limit_remaining, record_turn_rate_limit
+
+        headers = {
+            "x-ratelimit-remaining-requests": "80",
+            "x-ratelimit-reset-requests": "12",
+            "x-ratelimit-remaining-tokens-1h": "0",
+            "x-ratelimit-reset-tokens-1h": "600",
+        }
+        error = Exception("rate limit")
+        error.response = SimpleNamespace(headers=headers)
+        record_turn_rate_limit(
+            SimpleNamespace(api_key="opaque-key", model="m"), headers, extract_api_error_context(error),
+            SimpleNamespace(status_code=429, error_context={}), False)
+        assert nous_rate_limit_remaining() == pytest.approx(600, abs=2)
+
     def test_bare_429_with_no_headers_is_upstream(self):
         from agent.nous_rate_guard import is_genuine_nous_rate_limit
 
