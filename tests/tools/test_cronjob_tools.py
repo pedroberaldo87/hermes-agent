@@ -427,6 +427,12 @@ class TestAgentCannotSetModelPin:
         assert "base_url" not in props
 
 
+    def test_schema_is_closed_to_undeclared_params(self):
+        from tools.cronjob_tools import CRONJOB_SCHEMA
+
+        assert CRONJOB_SCHEMA["parameters"]["additionalProperties"] is False
+
+
     def test_handler_update_leaves_user_pin_untouched(self):
         """An update through the agent handler must not clear or change a
         user-set pin (grandfathered agent-era pins included)."""
