@@ -54,6 +54,9 @@ def write_source_stamp(root: Path, *, adopted: bool = False) -> dict | None:
             handle.write(json.dumps(stamp, indent=2) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
+        # mkstemp creates 0600; a root-run update must leave the identity readable by the
+        # non-root service users who launch from this install.
+        os.chmod(tmp_name, 0o644)
         os.replace(tmp_name, stamp_path)
         with suppress(OSError):
             directory_fd = os.open(root, os.O_RDONLY)
@@ -104,6 +107,7 @@ def refresh_bootstrap_receipt(root: Path, stamp: dict) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(json.dumps(receipt, indent=2) + "\n")
+        os.chmod(tmp_name, 0o644)  # as the installer wrote it, not mkstemp's 0600
         os.replace(tmp_name, receipt_path)
     finally:
         with suppress(OSError):

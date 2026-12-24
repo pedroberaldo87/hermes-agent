@@ -288,6 +288,7 @@ def step_adopt_blessed_checkout(project_root: Path | None = None) -> dict:
             )
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(json.dumps(stamp, indent=2) + "\n")
+            os.chmod(tmp_name, 0o644)  # mkstemp's 0600 would hide it from non-owner launches
             os.replace(tmp_name, stamp_path)
         except OSError as exc:
             logger.debug("blessed-checkout adoption skipped (unwritable): %s", exc)

@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import subprocess
 
+import pytest
+
 
 def _git(repo: Path, *args: str) -> str:
     result = subprocess.run(
@@ -40,6 +42,24 @@ def test_write_source_stamp_records_live_checkout_identity_atomically(tmp_path):
     assert stored["distribution"] is None
     assert stored["updateMechanism"] == "self"
     assert not list(repo.glob(".install-stamp.*.tmp"))
+
+
+@pytest.mark.platforms("posix")
+def test_source_stamp_is_readable_by_non_owners(tmp_path):
+    from hermes_cli.source_stamp import write_source_stamp
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Hermes Test")
+    _git(repo, "config", "user.email", "hermes@example.invalid")
+    (repo / "tracked").write_text("release\n", encoding="utf-8")
+    _git(repo, "add", "tracked")
+    _git(repo, "commit", "-qm", "release")
+
+    write_source_stamp(repo)
+
+    assert (repo / "install-stamp.json").stat().st_mode & 0o777 == 0o644
 
 
 def test_stale_source_stamp_defers_to_live_checkout(tmp_path, monkeypatch):
