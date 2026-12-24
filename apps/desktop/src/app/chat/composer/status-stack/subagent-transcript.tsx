@@ -24,7 +24,6 @@ export function SubagentTranscript({ sessionId, subagentId }: { sessionId: strin
 
     let cancelled = false
     let pending = false
-    const owner = JSON.stringify(knownOwnerForSession(sessionId))
 
     const refresh = async () => {
       if (pending || document.visibilityState === 'hidden') {
@@ -32,6 +31,8 @@ export function SubagentTranscript({ sessionId, subagentId }: { sessionId: strin
       }
 
       pending = true
+      // Read per request: the owner route can change while the panel stays open.
+      const owner = JSON.stringify(knownOwnerForSession(sessionId))
 
       try {
         const result = await requestForOwnedSession<Tail>(sessionId, rejectUnownedSubagentRequest, 'subagent.tail', {

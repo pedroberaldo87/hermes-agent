@@ -72,6 +72,31 @@ it('hydrates the empty owner composer and exposes an extended owner-routed trans
   expect(document.querySelector('[data-slot="subagent-transcript"]')).toBeNull()
 })
 
+it('keeps updating the transcript after the session owner changes', async () => {
+  vi.spyOn(gateway, 'requestGatewayForAgent').mockImplementation(async (connection, _p, method) => {
+    if (method === 'subagent.list') {
+      return { subagents: [{ subagent_id: 'worker', goal: 'Moving work', status: 'running' }], delegations: [] } as never
+    }
+
+    return method === 'subagent.tail'
+      ? ({ available: true, text: `from ${connection}` } as never)
+      : ({} as never)
+  })
+  setSessionOwnerHint('parent', { connectionId: 'first-owner', profile: 'research' })
+  render(
+    <MemoryRouter initialEntries={['/settings']}>
+      <ComposerStatusStack queue={null} sessionId="parent" />
+    </MemoryRouter>
+  )
+  fireEvent.click(await screen.findByRole('button', { name: /1 Subagent/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /Moving work/ }))
+  await screen.findByText('from first-owner')
+
+  act(() => setSessionOwnerHint('parent', { connectionId: 'second-owner', profile: 'research' }))
+
+  await screen.findByText('from second-owner', {}, { timeout: 4_000 })
+})
+
 it('records only terminal subagent.list outcomes, under the session that was asked', async () => {
   vi.spyOn(gateway, 'requestGatewayForAgent').mockImplementation(async (_c, _p, method) =>
     method === 'subagent.list'
