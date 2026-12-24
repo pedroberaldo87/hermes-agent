@@ -114,6 +114,16 @@ class TestGoalManager:
         assert prompt is not None
         assert "port goal command to hermes" in prompt
 
+    def test_judge_rejection_reaches_the_next_worker_turn(self, hermes_home):
+        from hermes_cli.goals import GoalManager
+
+        mgr = GoalManager(session_id="feedback-sid")
+        mgr.set("ship the release")
+        with patch("hermes_cli.goals.manager.judge_goal",
+                   return_value=("continue", "MISSING_ARTIFACT_A", False, None, False)):
+            decision = mgr.evaluate_after_turn("The release is complete.")
+        assert "MISSING_ARTIFACT_A" in decision["continuation_prompt"]
+
 
 # ──────────────────────────────────────────────────────────────────────
 # Smoke: CommandDef is wired

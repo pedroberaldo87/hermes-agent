@@ -1345,6 +1345,8 @@ class GoalManager:
             raise ValueError("goal text is empty")
         def apply(goal: GoalState) -> None:
             goal.edited_round_key, goal.goal = goal_round_key(goal), text.strip()
+            if goal.last_verdict == "continue":
+                goal.last_verdict = None  # that objection was about the old objective
         return self._mutate(state, apply)
 
     def _mutate(self, state: GoalState, apply: Callable[[GoalState], None], *, guarded: bool = True) -> GoalState:
@@ -1951,6 +1953,16 @@ class GoalManager:
         if queued.startswith(CONTINUATION_PROMPT_GATE_FAILED_TEMPLATE.partition("{goal}")[0]):
             if failed := next((gate for gate in s.gates if gate.attempts), None):
                 return failed.failure_prompt(s.goal)
+        # By class name: ``gateway_automation.GatewayGoalManager`` borrows this method alone.
+        prompt = GoalManager._standing_prompt(s)
+        # The status line shows the judge's objection to the user; the worker has to get it too.
+        judge_answered = not (s.consecutive_parse_failures or s.consecutive_transport_failures)
+        if s.last_verdict == "continue" and s.last_reason and judge_answered:
+            prompt += f"\n\nThe goal judge did not accept the previous turn as complete: {s.last_reason}"
+        return prompt
+
+    @staticmethod
+    def _standing_prompt(s: GoalState) -> str:
         if s.has_contract():
             contract_block = s.contract.render_block()
             if s.subgoals:
