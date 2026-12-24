@@ -98,16 +98,25 @@ def pip_config_candidates(env: Mapping[str, str]) -> list[Path]:
     return global_files + user_files + [Path(sys.prefix) / name] + explicit_files
 
 
-def pip_conf_index_url(env: Mapping[str, str]) -> str | None:
+def _pip_conf_global(env: Mapping[str, str], option: str) -> str | None:
     # Raw: pip does not interpolate, and mirror URLs carry percent-encoded credentials.
     parser = configparser.RawConfigParser()
     try:
         parser.read(str(path) for path in pip_config_candidates(env))
         if not parser.has_section("global"):
             return None
-        return parser.get("global", "index-url", fallback="").strip() or None
+        return parser.get("global", option, fallback="").strip() or None
     except configparser.Error:
         return None
+
+
+def pip_conf_index_url(env: Mapping[str, str]) -> str | None:
+    return _pip_conf_global(env, "index-url")
+
+
+def pip_conf_extra_index_urls(env: Mapping[str, str]) -> str | None:
+    """pip.conf's ``extra-index-url`` entries (one per line or space-separated), as uv lists them."""
+    return " ".join((_pip_conf_global(env, "extra-index-url") or "").split()) or None
 
 
 NPM_PUBLIC_REGISTRY = "https://registry.npmjs.org/"
@@ -248,9 +257,11 @@ def bridged_index_settings(ambient: Mapping[str, str]) -> dict[str, str]:
     """The uv index/transport settings *ambient* asks for, pip knobs translated.
 
     ``PIP_INDEX_URL`` beats pip.conf, as in pip; any explicit uv index knob beats both.
+    pip.conf's extra indexes travel with it, unless a pip or uv variable names its own.
     """
     settings = {key: value for key, value in ambient.items() if is_forwarded(key)}
-    if not any(settings.get(key) for key in _UV_INDEX_KNOBS):
+    conf_applies = not any(settings.get(key) for key in _UV_INDEX_KNOBS)
+    if conf_applies:
         index_url = (ambient.get("PIP_INDEX_URL") or "").strip() or pip_conf_index_url(ambient)
         if index_url:
             settings["UV_INDEX_URL"] = index_url
@@ -258,4 +269,8 @@ def bridged_index_settings(ambient: Mapping[str, str]) -> dict[str, str]:
         value = (ambient.get(pip_key) or "").strip()
         if value and not settings.get(uv_key):
             settings[uv_key] = value
+    if conf_applies and not settings.get("UV_EXTRA_INDEX_URL"):
+        extra = pip_conf_extra_index_urls(ambient)
+        if extra:
+            settings["UV_EXTRA_INDEX_URL"] = extra
     return settings
