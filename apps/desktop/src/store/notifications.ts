@@ -337,6 +337,14 @@ const GATEWAY_FAILURE_COPY = {
   unreachable: 'gatewayUnreachable'
 } as const satisfies Record<GatewayFailureKind, string>
 
+// git's own reason: its first `error:` / `fatal:` line, plus the tab-indented file list under it.
+function gitFailureReason(message: string): string | undefined {
+  const match = message.match(/^(?:error|fatal): (.+(?:\n\t.+)*)/m)
+  const reason = match?.[1].replace(/\n\t/g, ' ').trim()
+
+  return reason && reason.length > 180 ? `${reason.slice(0, 179)}…` : reason
+}
+
 function summarizeErrorMessage(message: string, fallback: string) {
   const rule = ERROR_SUMMARIES.find(r => r.test(message))
 
@@ -347,7 +355,7 @@ function summarizeErrorMessage(message: string, fallback: string) {
   return {
     action: undefined,
     category: 'unclassified' as const,
-    message: message.length > 180 ? fallback : message || fallback
+    message: message.length > 180 ? (gitFailureReason(message) ?? fallback) : message || fallback
   }
 }
 
@@ -474,7 +482,7 @@ export function readableError(
     return { message: sshAttachMessage(message), category: 'other' }
   }
 
-  const unwrapped = raw.match(/Error invoking remote method '[^']+': Error: (.+)$/)?.[1] ?? raw
+  const unwrapped = raw.match(/Error invoking remote method '[^']+': Error: (.+)$/s)?.[1] ?? raw
   const cleaned = cleanErrorText(unwrapped)
   const transport = gatewayFailureKind(error)
 

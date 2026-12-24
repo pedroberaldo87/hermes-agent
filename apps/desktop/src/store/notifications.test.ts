@@ -459,3 +459,17 @@ test.each([
     expect(toast.action).toBeUndefined()
   }
 })
+
+test('a long multi-line git failure names git\'s reason, not the title again', () => {
+  const stderr = [
+    'error: Your local changes to the following files would be overwritten by checkout:',
+    '\tREADME.md',
+    'Please commit your changes or stash them before you switch branches. Stash them with git stash.',
+    'Aborting',
+    ''
+  ].join('\n')
+
+  notifyError(new Error(`Error invoking remote method 'hermes:git:branchSwitch': Error: ${stderr}`), 'Could not switch to main')
+
+  expect(lastMessage()).toBe('Your local changes to the following files would be overwritten by checkout: README.md')
+})
