@@ -30,14 +30,28 @@ def compress_request(payload):
     return request
 
 
-def compress_preview_fields(messages, request) -> dict:
+async def preview_request_tokens(runner, store, session_key, session_id, messages) -> int:
+    """The context figure a ``--preview`` reports: messages plus system prompt and tool schemas, from the
+    resident agent, else from what the session row stores."""
+    from gateway.run import _AGENT_PENDING_SENTINEL
+    cached = getattr(runner, '_cached_agent_for', None)
+    resident = cached(session_key, lockless_fallback=True) if callable(cached) else None
+    if resident is _AGENT_PENDING_SENTINEL:
+        resident = None
+    row = None
+    if resident is None and store is not None:
+        record = await asyncio.to_thread(store.sessions.get, session_id)
+        if record is not None:
+            row = {'system_prompt': record.system_prompt, 'tool_names': json.dumps(record.tool_pin)}
+    return _request_tokens(resident, messages, row)
+
+
+def compress_preview_fields(messages, request, tokens) -> dict:
     """Read-only ``--preview`` report fields shared by LOCAL and messaging viewer ``/compress``."""
-    from agent.model_metadata import estimate_request_tokens_rough
     from hermes_cli.partial_compress import summarize_compress_preview
 
     report = summarize_compress_preview(
-        messages, request.partial, request.keep_last, request.focus_topic,
-        estimate_request_tokens_rough(messages),
+        messages, request.partial, request.keep_last, request.focus_topic, tokens,
     )
     return {
         'status': 'preview',
@@ -77,7 +91,8 @@ async def prepare_compress(authority, live, payload, prepared):
             head = messages
     if request.preview:
         # Read-only: the report is the whole result; the caller commits nothing.
-        return compress_preview_fields(messages, request)
+        tokens = await preview_request_tokens(authority.runner, store, live.route, snapshot['target'], messages)
+        return compress_preview_fields(messages, request, tokens)
     # The session's resident agent owns its memory providers; give them the same pre-compress
     # turn (and the same best-effort contract) the in-process compressor does. No resident agent
     # (cold session, or a managed worker that runs out of process) means no provider to call.

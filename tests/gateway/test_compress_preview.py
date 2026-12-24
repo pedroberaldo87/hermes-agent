@@ -75,6 +75,31 @@ async def test_preview_with_here_boundary():
 
 
 @pytest.mark.asyncio
+async def test_preview_counts_tool_rows_system_prompt_and_tools():
+    from types import SimpleNamespace
+
+    from agent.model_metadata import estimate_request_tokens_rough
+
+    history = [
+        {"role": "user", "content": "read it"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "terminal", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "content": "X" * 4000},
+        {"role": "assistant", "content": "done"},
+    ]
+    tools = [{"type": "function", "function": {"name": "t", "description": "D" * 400, "parameters": {}}}]
+    runner = _make_runner(history)
+    agent = SimpleNamespace(_cached_system_prompt="S" * 8000, tools=tools)
+    runner._cached_agent_for = lambda *_a, **_k: agent
+
+    result = await runner._handle_compress_command(_make_event("/compress --preview"))
+
+    expected = estimate_request_tokens_rough(history, system_prompt="S" * 8000, tools=tools)
+    assert "4 of 4" in result
+    assert f"~{expected:,} tokens" in result
+
+
+@pytest.mark.asyncio
 async def test_aggressive_dry_run_shows_preview_plus_note():
     runner = _make_runner(_make_history(3))
     result = await runner._handle_compress_command(

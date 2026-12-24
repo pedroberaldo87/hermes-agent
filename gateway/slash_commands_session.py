@@ -106,15 +106,11 @@ def _manual_compression_reply_lines(summary: dict, compressor, focus_topic) -> l
     return lines
 
 
-def _compress_preview_reply(history, partial: bool, keep_last, focus_topic, agg_note: str) -> str:
+def _compress_preview_reply(messages, tokens: int, partial: bool, keep_last, focus_topic, agg_note: str) -> str:
     """``/compress --preview``: report what WOULD be compressed — no agent, no writes."""
-    from agent.model_metadata import estimate_request_tokens_rough
     from hermes_cli.partial_compress import summarize_compress_preview
 
-    pv_msgs = [{"role": m.get("role"), "content": m.get("content")} for m in history
-               if m.get("role") in {"user", "assistant"} and m.get("content")]
-    report = summarize_compress_preview(pv_msgs, partial, keep_last, focus_topic,
-                                        estimate_request_tokens_rough(pv_msgs))
+    report = summarize_compress_preview(messages, partial, keep_last, focus_topic, tokens)
     lines = [f"🗜️ {line}" for line in report["lines"]]
     if agg_note:
         lines.append(agg_note)
@@ -879,7 +875,13 @@ class GatewaySessionCommandsMixin:
         if request.aggressive and not request.preview:
             return _agg_note
         if request.preview:
-            return _compress_preview_reply(history, request.partial, request.keep_last, request.focus_topic, _agg_note)
+            from gateway.session_mutation_compress import preview_request_tokens
+            msgs = [m for m in history if m.get("role") in {"user", "assistant", "tool"}]
+            tokens = await preview_request_tokens(
+                self, getattr(self, "persistence", None), self._session_key_for_source(source),  # ty: ignore[missing-attribute]  # GatewayRunner mixin
+                session_entry.session_id, msgs)
+            return _compress_preview_reply(
+                msgs, tokens, request.partial, request.keep_last, request.focus_topic, _agg_note)
         try:
             return await self._run_manual_compression(source, session_entry, history, request)
         except Exception as e:

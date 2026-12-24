@@ -69,7 +69,8 @@ async def apply_chat_compress(authority, ref, owner, live, params, *, principal_
     from agent.conversation_compression_manual import MIN_MESSAGES
     from agent.i18n import t
     from gateway.run import _async_profile_runtime_scope
-    from gateway.session_mutation_compress import compress_preview_fields, compress_request
+    from gateway.session_mutation_compress import (
+        compress_preview_fields, compress_request, preview_request_tokens)
     from gateway.session_persistence import authority_persistence
     from persistence.authority.runtime import (
         ChatPickParams, SessionRuntimeState, chat_pick_key, parse_mutation)
@@ -111,10 +112,13 @@ async def apply_chat_compress(authority, ref, owner, live, params, *, principal_
                 return row  # exact retry's stored receipt
             session_entry = await _lookup_session_entry(authority, owner, live)
             history = await _load_history(runner, session_entry.session_id)
+            messages = _countable_messages(history)
+            tokens = await preview_request_tokens(
+                runner, persistence, session_entry.session_key, session_entry.session_id, messages)
             return {
                 'session_id': ref.session_id,
                 'operation': operation,
-                **compress_preview_fields(_countable_messages(history), request),
+                **compress_preview_fields(messages, request, tokens),
             }
 
         # Deliberately differs from LOCAL compress: messaging /compress rewrites/rotates the
