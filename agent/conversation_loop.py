@@ -783,7 +783,7 @@ def _refresh_bot_chat_tools(agent) -> None:
     from gateway.session_policy import active_policy
     policy = active_policy()
     platform = getattr(agent, "platform", None)
-    if policy is None and platform not in ("desktop", "tui"):
+    if policy is None and platform not in ("desktop", "gui", "tui"):
         return
     try:
         from agent.tool_snapshot import refresh_agent_mcp_tools

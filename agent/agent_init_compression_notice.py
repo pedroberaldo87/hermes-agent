@@ -17,7 +17,7 @@ def offer_codex_native_compaction(agent: Any) -> None:
         or not is_codex_compaction_route(agent)
         or not getattr(agent, "compression_enabled", False)
         or getattr(agent, "compression_checkpoint_required", False)
-        or getattr(agent, "platform", None) not in ("cli", "tui", "desktop")
+        or getattr(agent, "platform", None) not in ("cli", "tui", "desktop", "gui")
         or agent_is_oneshot(agent)
     ):
         return

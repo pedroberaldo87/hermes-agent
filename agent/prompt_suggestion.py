@@ -29,7 +29,7 @@ TASK = "prompt_suggestion"
 _ATTR = "_prompt_suggestion_capture"
 # The surfaces whose viewers have a composer to put the suggestion in (the agent's ``platform`` on
 # a local session is the surface that started it).
-_COMPOSER_PLATFORMS = frozenset({"cli", "tui", "desktop"})
+_COMPOSER_PLATFORMS = frozenset({"cli", "tui", "desktop", "gui"})
 _TIMEOUT_SECONDS = 15.0
 _MAX_CHARS = 120
 _MAX_WORDS = 14
