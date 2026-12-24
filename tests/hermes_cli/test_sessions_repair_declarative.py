@@ -153,3 +153,16 @@ def test_explicit_repair_restores_readonly_history(tmp_path, monkeypatch, backup
     with closing(sqlite3.connect(path)) as conn:
         assert conn.execute('SELECT version FROM schema_version').fetchone()[0] == schema_version()
     assert sessions_cmd._cmd_repair(SimpleNamespace(check_only=True)) in (None, 0)
+
+
+def test_check_only_does_not_call_an_older_schema_damaged_on_either_surface(tmp_path, monkeypatch, capsys):
+    from hermes_cli.console_engine import HermesConsoleEngine
+
+    _legacy_store(tmp_path, monkeypatch)
+    sessions_cmd._cmd_repair(SimpleNamespace(check_only=True))
+    cli = capsys.readouterr().out
+    console = HermesConsoleEngine().execute('sessions repair --check-only', confirmed=True).output
+
+    for text in (cli, console):
+        assert 'not damaged' in text
+        assert 'does not open cleanly' not in text

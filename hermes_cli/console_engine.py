@@ -738,13 +738,26 @@ def _sessions_repair(_engine: HermesConsoleEngine, args: list[str]) -> int | Non
     reason = None if isinstance(admin, AdminUnsupported) else admin.opens_cleanly()
     if isinstance(reason, HealthCheckUnavailable):
         raise ConsoleCommandError(f"Could not check {db_path}: {reason}")
+    # Same split as `hermes sessions repair`: additive schema lag is not damage.
+    drift_only = reason is None and not isinstance(admin, AdminUnsupported)
+    if drift_only:
+        from persistence.core.errors import PersistenceError
+        try:
+            reason = admin.schema_drift_reason()
+        except (PersistenceError, OSError) as exc:
+            raise ConsoleCommandError(f"Could not check session schema: {exc}") from exc
     if reason is None:
         print(f"{db_path} opens cleanly; no repair needed.")
         return
-    print(f"{db_path} does not open cleanly: {reason}")
+    if drift_only:
+        print(f"{db_path} opens, but its schema is older than this build (not damaged): {reason}")
+    else:
+        print(f"{db_path} does not open cleanly: {reason}")
     if ns.check_only:
         return 1  # _capture_output turns a non-zero status into a ConsoleCommandError carrying the printed reason
-    report = open_store_admin(db_path, read_only=False).repair_schema(backup=not ns.no_backup)
+    writer = open_store_admin(db_path, read_only=False)
+    repair = writer.repair_declarative_schema if drift_only else writer.repair_schema
+    report = repair(backup=not ns.no_backup)
     if not report.get("repaired"):
         raise ConsoleCommandError(f"Repair failed: {report.get('error')}")
     if report.get("backup_path"):
