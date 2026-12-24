@@ -183,6 +183,9 @@ def test_screen_start_and_stop_reach_the_models_turn_notes(tmp_path, monkeypatch
         server._poll_runtime_files()
         note = getattr(agent, "_gateway_turn_context_notes", "")
         assert "Bot Screen" in note and "display :77" in note and "RUNNING" in note, note
+        # Framed as status, so the model does not take it for the user's words.
+        assert note.startswith("[System note:") and note.endswith("]"), note
+        assert "not a message from the user" in note, note
         assert not getattr(other, "_gateway_turn_context_notes", ""), "another profile's session was told"
 
         (home / "bot-desktop" / "env").unlink()  # stop() from another process

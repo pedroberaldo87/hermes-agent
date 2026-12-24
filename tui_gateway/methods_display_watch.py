@@ -66,6 +66,9 @@ def _notify_agents_of_screen_change(profile_key: str, payload: dict) -> None:
         return
     if not line:
         return
+    # It shares the user message with what was typed: unframed, the model answers it and drops its task.
+    line = (f"[System note: {line} This is an automatic environment status update, not a message from "
+            f"the user. Do not reply to it; carry on with the current task.]")
     with _sessions_lock:
         sids = [sid for sid, sess in _sessions.items() if isinstance(sess, dict) and sess.get("agent") is not None
                 and hermes_home_key(sess.get("profile_home") or get_process_hermes_home()) == profile_key]
