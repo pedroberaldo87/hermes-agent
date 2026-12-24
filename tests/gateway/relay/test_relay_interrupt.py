@@ -8,6 +8,9 @@ a sibling's. Mirrors the isolation discipline of test_stop_thread_sibling.py.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -52,3 +55,26 @@ async def test_interrupt_sets_only_target_session_event(adapter):
     assert ev_b.is_set() is False, "sibling session must be untouched"
 
 
+@pytest.mark.asyncio
+async def test_interrupt_stops_the_running_turn_like_stop(adapter):
+    key = "agent:main:discord:group:chanA:userX"
+    source = SimpleNamespace()
+    state = SimpleNamespace(turn=SimpleNamespace(agent=object(), event=SimpleNamespace(source=source)))
+    calls: list[str] = []
+    stop = AsyncMock(side_effect=lambda *a, **k: calls.append("interrupt"))
+    owner_stop = AsyncMock(side_effect=lambda *a, **k: calls.append("owner"))
+    adapter.gateway_runner = SimpleNamespace(
+        _peek_session_state=lambda k: state if k == key else None,
+        _delivery_adapter_for=lambda _source: adapter,
+        _profile_scope_for_source=lambda _source: contextlib.nullcontext(),
+        _hm_stop_owner_turn=owner_stop,
+        _interrupt_and_clear_session=stop,
+    )
+
+    await adapter.on_interrupt(key, chat_id="chanA")
+    await asyncio.gather(*adapter._background_tasks)
+
+    stop.assert_awaited_once()
+    assert stop.await_args.args == (key, source)
+    assert calls == ["owner", "interrupt"], "queued input is cancelled before the running turn is stopped"
+    assert owner_stop.await_args.args == (key,)
