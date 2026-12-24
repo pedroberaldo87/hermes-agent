@@ -75,6 +75,12 @@ def resumable(runner: Any, entry: Any, window: float, *, recheck: bool = False) 
         logger.debug("Skipping auto-resume for %s: adapter not ready for %s", entry.session_key,
                      getattr(source.platform, "value", source.platform))
         return None
+    # The LOCAL session adapter is built outside ``_create_adapter`` and normally has no inbound handler:
+    # ``handle_message`` would drop the resume turn, so leave the entry ``resume_pending`` and claim no
+    # slot (#150582).
+    if getattr(adapter, "platform", None) is Platform.LOCAL and getattr(adapter, "_message_handler", None) is None:
+        logger.debug("Skipping auto-resume for %s: adapter takes no inbound turns", entry.session_key)
+        return None
     return source, adapter
 
 

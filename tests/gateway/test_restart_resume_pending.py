@@ -599,6 +599,41 @@ async def test_drain_timeout_marks_resume_pending():
 
 
 @pytest.mark.asyncio
+async def test_startup_auto_resume_skips_local_adapter_without_inbound_handler():
+    """A LOCAL adapter with no handler drops inbound turns, so no slot is claimed for it (#150582)."""
+    runner, adapter = make_restart_runner()
+    runner._persist_active_agents = MagicMock()
+    adapter.platform = Platform.LOCAL
+    adapter.set_message_handler(None)
+    runner.adapters = {Platform.LOCAL: adapter}
+    source = SessionSource(platform=Platform.LOCAL, chat_id="local-1", chat_type="dm", user_id="u1")
+    entry = SessionEntry(
+        session_key="agent:main:local:dm:local-1",
+        session_id="sid",
+        created_at=datetime.now(),
+        updated_at=datetime.now(),
+        origin=source,
+        platform=Platform.LOCAL,
+        chat_type="dm",
+        resume_pending=True,
+        resume_reason="restart_timeout",
+        last_resume_marked_at=datetime.now(),
+    )
+    runner.session_store._entries = {entry.session_key: entry}
+    adapter.handle_message = AsyncMock()
+
+    assert runner._schedule_resume_pending_sessions() == 0
+    assert entry.session_key not in runner._running_agents
+    assert entry.resume_pending
+
+    # Same entry, once the adapter takes inbound turns: it is resumed.
+    adapter.set_message_handler(AsyncMock())
+    assert runner._schedule_resume_pending_sessions() == 1
+    await asyncio.gather(*list(runner._background_tasks))
+    adapter.handle_message.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_startup_auto_resume_skips_unauthorized_owner():
     """A resume-pending session whose owner is no longer authorized under the
     current allowlist must not receive a synthesized agent turn on restart.
