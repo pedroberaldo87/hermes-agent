@@ -698,7 +698,12 @@ def _launch_owned(key: str, executable: str, udd: str, *, ephemeral: bool, packa
         _prepare_dir(udd, ephemeral)
     except OSError as exc:
         return None, f"Could not create the browser profile directory {udd}: {exc}"
-    argv = build_chromium_argv(executable, udd, packaged=packaged, headed=_resolve_headed(headed, env),
+    headed = _resolve_headed(headed, env)
+    if headed and sys.platform.startswith("linux") and env.get("WAYLAND_DISPLAY") and not env.get("DISPLAY"):
+        # On a Wayland-only env Chromium can still pick X11 and exit "Missing X server or $DISPLAY".
+        # ``browser.chromium_args`` comes later in the argv, so a user's own platform choice still wins.
+        extra_args = (*extra_args, "--ozone-platform=wayland")
+    argv = build_chromium_argv(executable, udd, packaged=packaged, headed=headed,
                                sandbox_bypass=sandbox_bypass, extra_args=extra_args)
     try:
         proc = _spawn(argv, env, udd)

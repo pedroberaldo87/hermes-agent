@@ -510,6 +510,24 @@ def test_headed_only_when_configured_and_a_display_exists(headed, display, expec
     assert launcher._resolve_headed(headed, env) is (not expect_headless)
 
 
+@pytest.mark.platforms("linux")
+@pytest.mark.parametrize("env,wayland_flag", [
+    ({"WAYLAND_DISPLAY": "wayland-0"}, True),
+    ({"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}, False),
+])
+def test_headed_launch_without_an_x_display_asks_for_the_wayland_platform(monkeypatch, tmp_path, env, wayland_flag):
+    spawned = []
+
+    def _record(argv, env, user_data_dir):
+        spawned.extend(argv)
+        raise OSError("not starting a browser")
+
+    monkeypatch.setattr(launcher, "_spawn", _record)
+    launcher._launch_owned("k", "/c", str(tmp_path / "profile"), ephemeral=True, packaged=False, headed=True,
+                           extra_args=(), env=env, timeout=1.0, home_key="h", sandbox_bypass=False)
+    assert ("--ozone-platform=wayland" in spawned) is wayland_flag
+
+
 @pytest.mark.platforms("posix")
 def test_packaged_only_flags_never_reach_an_explicit_binary(monkeypatch):
     monkeypatch.setattr(launcher, "needs_chromium_sandbox_bypass", lambda: True)
