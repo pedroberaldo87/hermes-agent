@@ -851,3 +851,24 @@ def test_peer_default_does_not_claim_local_hermes_or_default_aliases():
     assert [m.handle for m in discussion.resolve_mentions(("@hermes summarize the deploy",), roster)] == ["spark"]
     assert [m.handle for m in discussion.resolve_mentions(("@default summarize",), roster)] == ["spark"]
     assert [m.handle for m in discussion.resolve_mentions(("@hermes summarize",), roster, default_all=False)] == ["spark"]
+
+
+def test_a_unique_display_name_is_a_mention_and_a_handle_wins_over_it():
+    roster = discussion.validate_roster(
+        [
+            {"member_id": "m-lead", "profile": "research", "handle": "lead", "display_name": "小满"},
+            {"member_id": "m-build", "profile": "build", "handle": "build", "display_name": "Lead"},
+            {"member_id": "m-review", "profile": "review", "handle": "review", "display_name": "Twin"},
+            {"member_id": "m-ops", "profile": "ops", "handle": "ops", "display_name": "Twin"},
+        ],
+        local_profiles=LOCAL_PROFILES,
+    )
+    lead = roster[0]
+
+    def named(text):
+        return discussion.resolve_mentions((text,), roster, default_all=False)
+
+    assert named("@小满 看一下") == (lead,)
+    assert named("@小满（@lead）") == (lead,)
+    assert named("@lead你好") == (lead,)
+    assert named("@Twin") == ()

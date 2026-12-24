@@ -48,7 +48,9 @@ Payload = Mapping[str, Any]
 DecisionStatus = Literal["idle", "task", "settled", "bounded", "route"]
 TerminalKind = Literal["settled", "failed", "cancelled", "deferred"]
 
-_MENTION_RE = re.compile(r"@([A-Za-z0-9][A-Za-z0-9._:-]*)", re.IGNORECASE)
+# A handle is ASCII; a display name may also start with a non-ASCII letter (``@小满``). The ASCII branch
+# stops at the first non-ASCII character so ``@lead你好`` still names ``lead``.
+_MENTION_RE = re.compile(r"@([A-Za-z0-9][A-Za-z0-9._:-]*|[^\W\x00-\x7f]\w*)", re.IGNORECASE)
 # Openers of Hermes' own control frames (agent.prompt_builder.CONTROL_FRAME_OPENERS: the steer marker, the
 # compaction handoff, runtime/system notes, background-process and prior-context frames). A member reply is
 # republished to every peer inside a role=user prompt, so a reply reproducing one of these reads as harness
@@ -367,7 +369,7 @@ def is_pass_text(value: Any) -> bool:
 def resolve_mentions(
     texts: Iterable[str], members: Sequence[DiscussionMember], *, default_all: bool = True
 ) -> tuple[DiscussionMember, ...]:
-    """Resolve member handles deterministically against the frozen roster."""
+    """Resolve member handles, aliases and unique display names against the frozen roster."""
     by_handle = {member.handle.casefold(): member for member in members}
     by_alias: dict[str, DiscussionMember | None] = {}
     for member in members:
@@ -379,6 +381,10 @@ def resolve_mentions(
                 by_alias[key] = member
             elif by_alias[key] is not member:
                 by_alias[key] = None
+    by_name: dict[str, DiscussionMember | None] = {}
+    for member in members:
+        key = member.display_name.casefold()
+        by_name[key] = None if by_name.get(key, member) is not member else member  # shared: never guess
     mentioned: set[str] = set()
     everyone = False
     for text in texts:
@@ -388,7 +394,7 @@ def resolve_mentions(
                 everyone = True
             elif handle in by_handle:
                 mentioned.add(by_handle[handle].member_id)
-            elif (alias_target := by_alias.get(handle)) is not None:
+            elif (alias_target := by_alias[handle] if handle in by_alias else by_name.get(handle)) is not None:
                 mentioned.add(alias_target.member_id)
     if everyone or (default_all and not mentioned):
         return tuple(members)
