@@ -163,3 +163,17 @@ def test_a_disabled_guard_turns_the_bot_mode_rules_off(bot_chain, monkeypatch):
               message=f"{NO_REPLY_MARKER} hi")
         refusal, envelope, notify_only = _send(bot_chain, beta, "bot:alpha", "same")
         assert (refusal, envelope, notify_only) == (None, {}, False)
+
+
+def test_wakes_that_add_no_hop_do_not_hold_off_the_cooldown(bot_chain, monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(bot_chain.time, "monotonic", lambda: clock[0])
+    _settings(bot_chain, monkeypatch, cooldown_seconds=600)
+    agent = _agent("s")
+    _turn(bot_chain, agent, author={"id": "bot:b", "is_bot": True, "hops": 4})
+    clock[0] = 300.0
+    _turn(bot_chain, agent, kind="process_complete")
+    clock[0] = 601.0
+    _turn(bot_chain, agent, kind="internal_notification")
+    refusal, _, _ = _send(bot_chain, agent, "bot:c", "note")
+    assert refusal is None
