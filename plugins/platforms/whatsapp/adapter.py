@@ -1244,6 +1244,8 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
                     data = await resp.json()
                     return SendResult(success=True, message_id=data.get("messageId"), raw_response=data)
                 return SendResult(success=False, error=await resp.text())
+        except TimeoutError as e:  # str() is empty, and a blank error reads as "not sent": the text would go out again
+            return SendResult(success=False, error=f"{type(e).__name__}: timed out waiting for the bridge; delivery outcome unknown")
         except Exception as e:
             return SendResult(success=False, error=str(e))
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aiohttp import web
+from aiohttp import ClientSession, web
 from tests.loopback_ports import listen_port as _free_port
 
 _TOKEN = "listener-test-token-with-plenty-of-entropy-0123"
@@ -165,3 +165,38 @@ async def test_standalone_send_names_a_bridge_timeout_as_unknown_outcome(tmp_pat
         await runner.cleanup()
 
     assert "TimeoutError" in result["error"] and "outcome unknown" in result["error"], result
+
+
+@pytest.mark.asyncio
+async def test_gateway_send_is_not_repeated_after_the_bridge_times_out(tmp_path, monkeypatch):
+    """The message may already be out, so the send must not fall through to the plain-text resend."""
+    from gateway.config import PlatformConfig
+    from plugins.platforms.whatsapp.adapter import WhatsAppAdapter
+
+    release = asyncio.Event()
+    sends: list = []
+
+    @web.middleware
+    async def stall_send(request, handler):
+        if request.path == "/send":
+            sends.append(await request.json())
+            await release.wait()
+        return await handler(request)
+
+    app = _bridge_app([], proof_for=lambda _request: _TOKEN)
+    app.middlewares.append(stall_send)
+    port = _free_port()
+    runner = await _serve(app, port)
+    adapter = WhatsAppAdapter(PlatformConfig(enabled=True, extra=_pconfig(tmp_path, port).extra))
+    adapter._running = True
+    bridge_req = adapter._bridge_req
+    monkeypatch.setattr(adapter, "_bridge_req", lambda method, path, _timeout, **kw: bridge_req(method, path, 0.3, **kw))
+    try:
+        async with ClientSession() as adapter._http_session:
+            result = await adapter._send_with_retry("12345", "hello")
+    finally:
+        release.set()
+        await runner.cleanup()
+
+    assert [sent["message"] for sent in sends] == ["hello"]
+    assert not result.success and "outcome unknown" in result.error
