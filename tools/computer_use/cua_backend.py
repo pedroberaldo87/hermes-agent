@@ -174,6 +174,10 @@ def cua_driver_child_env(base_env: Optional[dict[str, str]] = None) -> dict[str,
         env[_CUA_TELEMETRY_ENV_VAR] = "0"
     if sys.platform == "linux" and env.get("WAYLAND_DISPLAY") and bool(_computer_use_cfg().get("native_wayland", False)):
         env[_CUA_NATIVE_WAYLAND_ENV_VAR] = "1"
+    # A service started before the graphical session knows no desktop; cua-driver then claims
+    # ScreenReaderEnabled, which launches Orca on COSMIC. Advertise accessibility without that claim.
+    if sys.platform == "linux" and not env.get("XDG_CURRENT_DESKTOP"):
+        env.setdefault("CUA_DRIVER_RS_A11Y_ADVERTISE_MODE", "is_enabled_only")
     return env
 
 def sandbox_mcp_invocation() -> Optional[tuple[tuple[str, list[str]], dict[str, str]]]:

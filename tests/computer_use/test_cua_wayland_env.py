@@ -22,3 +22,10 @@ def test_configured_native_wayland_reaches_linux_wayland_child():
 def test_native_wayland_not_injected_without_wayland_display_or_opt_in():
     assert _VAR not in _child_env({"DISPLAY": ":0"}, True)
     assert _VAR not in _child_env({"WAYLAND_DISPLAY": "wayland-1"}, False)
+
+
+def test_unknown_desktop_never_lets_the_driver_claim_a_screen_reader():
+    key = "CUA_DRIVER_RS_A11Y_ADVERTISE_MODE"
+    assert _child_env({"DISPLAY": ":0"}, False)[key] == "is_enabled_only"
+    assert key not in _child_env({"XDG_CURRENT_DESKTOP": "GNOME"}, False)
+    assert _child_env({key: "all"}, False)[key] == "all"
