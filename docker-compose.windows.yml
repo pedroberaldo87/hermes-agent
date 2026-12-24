@@ -19,6 +19,13 @@ services:
     environment:
       - HERMES_UID=10000
       - HERMES_GID=10000
+      # To reach the OpenAI-compatible API server from Windows (Open WebUI,
+      # LobeChat, ...), uncomment this line AND the `ports:` block below. The
+      # server needs API_SERVER_KEY; the image generates one into
+      # %USERPROFILE%\.hermes\.env on first boot if you have not set it.
+      # - API_SERVER_HOST=0.0.0.0
+    # ports:
+    #   - "127.0.0.1:8642:8642"
     command: ["gateway", "run"]
 
   dashboard:
