@@ -404,6 +404,31 @@ describe('useStatusSnapshot', () => {
     expect(result.current.inferenceStatus).toMatchObject({ ready: true, source: 'runtime_check' })
   })
 
+  it('re-reads a "not ready" verdict on the tick, so a silent recovery reaches the chip', async () => {
+    let healthy = false
+
+    const requestGateway = vi.fn(
+      async (method: string) =>
+        (method === 'setup.runtime_check'
+          ? healthy
+            ? { ok: true }
+            : { error: 'No usable credentials found for nous.', ok: false }
+          : { provider_configured: true }) as never
+    ) as unknown as GatewayRequester
+
+    const { result } = renderHook(() => useStatusSnapshot('open', requestGateway))
+    await flushAsync()
+    expect(result.current.inferenceStatus).toMatchObject({ ready: false })
+
+    // Fixed outside this window: no setup.ready, focus change or model switch follows.
+    healthy = true
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+
+    expect(result.current.inferenceStatus).toMatchObject({ ready: true })
+  })
+
   it('clears the "Local model unavailable" notice once the local server recovers', async () => {
     // The Webapp opened while the local server was still starting: onboarding stayed exempt
     // (configured) and raised the notice. Recovery must take it down, not leave "ready" beside it.

@@ -355,12 +355,6 @@ function isLocalRuntimeDown(runtime: RuntimeReadinessResult, state: DesktopOnboa
   return runtime.source === 'runtime_check' && runtime.errorCode === LOCAL_RUNTIME_UNAVAILABLE && !state.requested
 }
 
-/** True while the verdict is "the local model server is down": a server that is starting or being
- *  switched back on announces nothing to this window, so the readiness tracker keeps re-checking. */
-export function isLocalRuntimeUnavailable(runtime: RuntimeReadinessResult | null): boolean {
-  return runtime?.ready === false && runtime.errorCode === LOCAL_RUNTIME_UNAVAILABLE
-}
-
 /** Readiness answered ready: the server came up, so the notice raised while it was down goes. The
  *  onboarding exemption means no onboarding round runs on recovery to clear it there. */
 export function settleLocalRuntimeNotice(runtime: RuntimeReadinessResult) {

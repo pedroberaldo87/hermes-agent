@@ -5,7 +5,7 @@ import { evaluateRuntimeReadiness, type RuntimeReadinessResult } from '@/lib/run
 import { isSignedOutStatus } from '@/lib/signed-out-status'
 import { refreshFreeTierStatus, resetFreeTierStatus, setFreeTierRoute } from '@/store/free-tier'
 import { $setupReadyTick } from '@/store/live-sync'
-import { $desktopOnboarding, isLocalRuntimeUnavailable, settleLocalRuntimeNotice } from '@/store/onboarding'
+import { $desktopOnboarding, settleLocalRuntimeNotice } from '@/store/onboarding'
 import { $currentModel } from '@/store/session'
 import { hasMessagingGatewayPlatform, setMessagingGatewayPlatformsEnabled } from '@/store/sidebar-messaging'
 import type { StatusResponse } from '@/types/hermes'
@@ -18,11 +18,12 @@ const REFRESH_MS = 60_000
 // within this long of a successful read reuses it instead of re-reading.
 const RETURN_FRESH_MS = 20_000
 
-// Re-check delays while the local model server stays down. Each check of an enabled server asks the
-// backend to boot it and waits up to ~8 s; a server that cannot boot (no staged model, crashing
-// engine) would pay that every tick, so the gap grows to a 5-minute cap. A model switch or a ready
-// answer resets it; focus returns and `setup.ready` still check at once.
-const LOCAL_DOWN_RECHECK_MS = [60_000, 120_000, 300_000]
+// Re-check delays while readiness stays "not ready". Recovery (a provider that answers again, a
+// credential added from a terminal, a local server that finishes starting) announces nothing to this
+// window, so the tick keeps asking. A check can be slow (an enabled local server is asked to boot
+// and waits up to ~8 s), so the gap grows to a 5-minute cap. A model switch or a ready answer resets
+// it; `setup.ready` still checks at once.
+const NOT_READY_RECHECK_MS = [60_000, 120_000, 300_000]
 
 // The scope the cached free-tier verdict was read under. Module-level because
 // $freeTierStatus is one app-wide atom, not per hook instance.
@@ -41,14 +42,14 @@ export function useStatusSnapshot(
   useEffect(() => {
     let cancelled = false
     let timer: number | undefined
-    // Whether this run has published an authoritative readiness verdict. The
+    // Whether this run has published an authoritative "ready" verdict. The
     // tick's callback cannot read the state it belongs to, and the flag's
     // lifetime is exactly this run's — the same run that clears the status on
     // entry — so the two can never disagree.
     let readinessAnswered = false
-    // Consecutive "local model server down" verdicts, and when the next re-check is due.
-    let localDownStreak = 0
-    let localRecheckAt = 0
+    // Consecutive "not ready" verdicts, and when the next re-check is due.
+    let notReadyStreak = 0
+    let notReadyRecheckAt = 0
     let statusReadAt = -Infinity
     let statusReading = false
     // Readiness keeps its own clock and one shared in-flight round: a fresh
@@ -57,28 +58,28 @@ export function useStatusSnapshot(
     let readinessReading: Promise<void> | null = null
     let readinessRerun = false
 
-    const resetLocalBackoff = () => {
-      localDownStreak = 0
-      localRecheckAt = 0
+    const resetNotReadyBackoff = () => {
+      notReadyStreak = 0
+      notReadyRecheckAt = 0
     }
 
     const publishInferenceStatus = (next: RuntimeReadinessResult | null): void => {
-      // A down local model server is not settled: it may be starting, so the tick keeps checking,
-      // on a growing gap.
-      const localDown = next !== null && isLocalRuntimeUnavailable(next)
-      readinessAnswered = next !== null && !localDown
+      // Only "ready" is settled. A "not ready" verdict can stop being true with no announcement, so
+      // the tick keeps checking, on a growing gap.
+      const notReady = next !== null && !next.ready
+      readinessAnswered = next?.ready === true
 
-      if (localDown) {
-        localRecheckAt = Date.now() + LOCAL_DOWN_RECHECK_MS[Math.min(localDownStreak, LOCAL_DOWN_RECHECK_MS.length - 1)]
-        localDownStreak += 1
+      if (notReady) {
+        notReadyRecheckAt = Date.now() + NOT_READY_RECHECK_MS[Math.min(notReadyStreak, NOT_READY_RECHECK_MS.length - 1)]
+        notReadyStreak += 1
       } else {
-        resetLocalBackoff()
+        resetNotReadyBackoff()
       }
 
       setInferenceStatus(next)
     }
 
-    const readinessDue = () => !readinessAnswered && Date.now() >= localRecheckAt
+    const readinessDue = () => !readinessAnswered && Date.now() >= notReadyRecheckAt
 
     // Status and inference readiness belong to one backend. A source switch
     // can keep gatewayState="open" throughout, so clear the previous source's
@@ -104,12 +105,12 @@ export function useStatusSnapshot(
 
     const scheduleRefresh = () => {
       if (!cancelled) {
-        // Readiness rides the tick only while there is still no authoritative
-        // answer to show. A round that came back a transport fallback leaves a
-        // null status, which reads as "checking" — and the only other triggers
-        // are seams this window may never cross again, so a gateway flap
-        // outliving one seam would pin the chip for good. Once a verdict
-        // exists the tick stays status-only, keeping the ambient poll cheap.
+        // Readiness rides the tick only until a "ready" verdict lands. A round
+        // that came back a transport fallback leaves a null status, which reads
+        // as "checking", and a "not ready" one can go stale — and the only other
+        // triggers are seams this window may never cross again, so either would
+        // pin the chip for good. Once ready, the tick stays status-only, keeping
+        // the ambient poll cheap.
         timer = window.setTimeout(() => void refresh({ readiness: readinessDue() }), REFRESH_MS)
       }
     }
@@ -253,7 +254,7 @@ export function useStatusSnapshot(
     // outside the status tick so it neither resets nor waits on the timer.
     const unsubscribeSetupReady = $setupReadyTick.listen(() => void refreshReadiness(true))
     // Another model may not be local at all: the next tick asks again instead of waiting out the gap.
-    const unsubscribeModel = $currentModel.listen(resetLocalBackoff)
+    const unsubscribeModel = $currentModel.listen(resetNotReadyBackoff)
 
     // An OAuth sign-in updates backend readiness, but ambient polling is
     // skipped while the window is unfocused — so a stale credential failure can
