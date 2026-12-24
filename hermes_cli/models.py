@@ -1831,6 +1831,30 @@ def _provider_models_cache_path() -> Path:
     return get_hermes_home() / "provider_models_cache.json"
 
 
+# What the credential pool rewrites in auth.json on ordinary requests: not part of a credential's identity.
+_AUTH_BOOKKEEPING_KEYS = frozenset({
+    "updated_at", "request_count", "last_status", "last_status_at", "last_error_code", "last_error_reason",
+    "last_error_message", "last_error_reset_at", "status_cleared_at", "model_cooldowns", "model_cooldown_kinds",
+    "failure_reason", "cooldown_kind", "transient_strikes", "transient_at",
+})
+
+
+def _auth_store_identity(path) -> Optional[str]:
+    """Digest of auth.json without the pool's bookkeeping; None when it cannot be read as JSON."""
+    import hashlib
+
+    def _strip(node):
+        if isinstance(node, dict):
+            return {k: _strip(v) for k, v in node.items() if k not in _AUTH_BOOKKEEPING_KEYS}
+        return [_strip(v) for v in node] if isinstance(node, list) else node
+
+    try:
+        stable = json.dumps(_strip(json.loads(path.read_text(encoding="utf-8"))), sort_keys=True)
+    except (OSError, ValueError):
+        return None
+    return hashlib.blake2b(stable.encode("utf-8", errors="replace"), digest_size=8).hexdigest()
+
+
 def _credential_fingerprint(provider: str) -> str:
     """Short hash of the credentials and plugin settings ``provider_model_ids(provider)`` would see right now.
 
@@ -1915,8 +1939,14 @@ def _credential_fingerprint(provider: str) -> str:
     else:
         try:
             from hermes_constants import get_hermes_home
-            for rel in ("auth.json", "credentials.json"):
-                _mtime_part(rel, get_hermes_home() / rel)
+            # auth.json by identity: the pool stamps it every turn, which would expire every cached
+            # catalog and leave non-blocking pickers on the curated list.
+            identity = _auth_store_identity(get_hermes_home() / "auth.json")
+            if identity is None:
+                _mtime_part("auth.json", get_hermes_home() / "auth.json")
+            else:
+                parts.append(f"auth.json@{identity}")
+            _mtime_part("credentials.json", get_hermes_home() / "credentials.json")
         except Exception:
             pass
         from providers import list_providers

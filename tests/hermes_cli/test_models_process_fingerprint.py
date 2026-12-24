@@ -70,3 +70,22 @@ def test_retargeting_an_override_symlink_invalidates(process_provider, monkeypat
     link.symlink_to(process_provider / "versions" / "2" / "fp")
 
     assert _credential_fingerprint("fp-process") != before
+
+
+def test_pool_bookkeeping_in_auth_json_keeps_the_catalog_fingerprint(tmp_path, monkeypatch):
+    import json
+
+    from hermes_cli.models import _credential_fingerprint
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / ".hermes"))
+
+    def write(token, count):
+        entry = {"access_token": token, "request_count": count, "last_status_at": count, "transient_at": count}
+        _write(tmp_path / ".hermes" / "auth.json",
+               json.dumps({"updated_at": str(count), "credential_pool": {"copilot": [entry]}}))
+        return _credential_fingerprint("copilot")
+
+    before = write("a", 1)
+    assert write("a", 2) == before
+    assert write("b", 2) != before
