@@ -1899,3 +1899,13 @@ class TestStreamingRenderFormatError:
         e = MockAPIError("Error rendering prompt with jinja template: ...", status_code=500)
         result = classify_api_error(e, provider="lm-studio", model="x")
         assert result.reason != FailoverReason.format_error
+
+
+def test_undersized_image_400_is_recovered_by_leaving_the_image_out():
+    error = Exception(
+        "Error code: 400 - {'code': 'invalid_image', 'error': 'Image has 140 total pixels (14x10), "
+        "which is below the minimum of 512 pixels.'}"
+    )
+    error.status_code = 400
+
+    assert classify_api_error(error, provider="xai-oauth", model="grok-4.6").reason == FailoverReason.image_corrupt

@@ -276,6 +276,10 @@ _IMAGE_TOO_LARGE_PATTERNS = (
 _IMAGE_CORRUPT_PATTERNS = (
     "invalid png image", "invalid jpeg image", "base64 string of provided image cannot be decoded",
     "downloaded response does not contain a valid jpg, png, webp, or ico image",
+    # xAI's total-pixel floor ("Image has 140 total pixels (14x10), which is below the minimum of 512
+    # pixels"): no retry can fix the bytes, so the part is left out like any other unusable image.
+    # Matched on the floor itself: "total pixels" alone would also claim a pixel cap, which needs a shrink.
+    "below the minimum of 512 pixels",
 )
 
 # 400s rejecting list-type ``content`` in tool messages (Xiaomi MiMo "text is
