@@ -225,8 +225,14 @@ function displayContentForMessage(role: SessionMessage['role'], content: unknown
 
   const marker = textContent.match(ATTACHED_CONTEXT_MARKER_RE)
 
+  // The persisted image markers follow the context sections; the attachment
+  // row is built from them, so they survive both trims.
+  const imageSuffix = PERSISTED_IMAGE_SUFFIX_RE.exec(textContent)?.[0] ?? ''
+
   if (!marker || marker.index === undefined) {
-    return textContent.replace(CONTEXT_WARNINGS_MARKER_RE, '').trim()
+    const unwarned = textContent.replace(CONTEXT_WARNINGS_MARKER_RE, '')
+
+    return (unwarned === textContent ? textContent : unwarned.trim() + imageSuffix).trim()
   }
 
   const visibleText = textContent.slice(0, marker.index).replace(CONTEXT_WARNINGS_MARKER_RE, '').trim()
@@ -237,10 +243,6 @@ function displayContentForMessage(role: SessionMessage['role'], content: unknown
   // place. Only hoist a ref the prose is missing — a turn persisted by an older
   // backend that stripped the tokens. Re-listing an inline ref would chip twice.
   const missing = refs.filter(ref => !visibleText.includes(ref))
-
-  // The persisted image markers follow the context block; the attachment row
-  // is built from them, so they survive the trim.
-  const imageSuffix = PERSISTED_IMAGE_SUFFIX_RE.exec(attachedContext)?.[0] ?? ''
 
   return ([missing.join('\n'), visibleText].filter(Boolean).join('\n\n') || visibleText) + imageSuffix
 }
