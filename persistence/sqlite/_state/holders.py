@@ -29,8 +29,11 @@ logger = logging.getLogger("hermes_state_holders")
 
 _IS_WINDOWS = sys.platform == "win32"
 _HERMES_EXECUTABLES = frozenset({"hermes", "hermes-agent", "hermes-acp"})
-_HERMES_PYTHON_MODULES = frozenset({"acp_adapter", "hermes_cli.main"})
-_HERMES_PYTHON_SCRIPTS = frozenset({"hermes_cli/main.py", "run_agent.py"})
+_HERMES_PYTHON_MODULES = frozenset({
+    "acp_adapter", "acp_adapter.entry", "cron.scheduler", "gateway.run", "hermes_cli.main", "run_agent",
+    "tui_gateway.compute_host", "tui_gateway.entry", "tui_gateway.slash_worker",
+})
+_HERMES_PYTHON_SCRIPTS = frozenset({"gateway/run.py", "hermes_cli/main.py", "run_agent.py"})
 _PYTHON_SHORT_OPTIONS_WITH_OPERANDS = frozenset({"Q", "W", "X"})
 _PYTHON_LONG_OPTIONS_WITH_OPERANDS = frozenset(
     {"--check-hash-based-pycs", "--jit"}
@@ -124,6 +127,13 @@ def _looks_like_hermes(argv: Sequence[str]) -> bool:
     if not _looks_like_python_executable(program):
         return False
     target = _python_execution_target(argv)
+    if target is None:
+        # Store launchers run the entry point from ``-c`` source; map Hermes' own bootstraps back
+        # to ``-m <module>``. Lazy: the store must not load gateway/ at import time.
+        from gateway.status_inline_source import inline_bootstrap_argv
+
+        entry = inline_bootstrap_argv(list(argv))
+        target = _python_execution_target(entry) if entry is not None else None
     if target is None:
         return False
     kind, value = target

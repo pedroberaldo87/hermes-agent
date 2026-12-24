@@ -182,6 +182,17 @@ class TestRuntimeFtsRebuild:
             ),
             ("python.exe", "--", "hermes_cli/main.py", "gateway"),
             ("python3", "/opt/hermes-agent/run_agent.py", "--query", "hello"),
+            ("/usr/bin/python3", "-m", "acp_adapter.entry"),
+            ("/usr/bin/python3", "-m", "tui_gateway.entry"),
+            ("/usr/bin/python3", "-m", "gateway.run"),
+            ("/usr/bin/python3", "-m", "run_agent"),
+            ("/usr/bin/python3", "-m", "cron.scheduler", "--external-worker-file", "job.json"),
+            (
+                "/usr/bin/python3", "-I", "-c",
+                "import os, sys, runpy; import hermes_bootstrap; "
+                "runpy.run_module('hermes_cli.main', run_name='__main__', alter_sys=True)",
+                "gateway", "run",
+            ),
         ),
     )
     def test_uninspectable_hermes_process_remains_a_holder(self, argv):
