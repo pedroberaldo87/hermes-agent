@@ -535,3 +535,14 @@ def test_anthropic_usage_never_disables_a_credential_it_cannot_refresh(tmp_path,
     assert seen == ["sk-ant-oat01-stale", "sk-ant-oat01-explicit"]
     assert posts == []
     assert _stored_anthropic_entry(auth_path) == before
+
+
+@pytest.mark.parametrize("percent", [0.5, 1.0, 3.0])
+def test_anthropic_usage_windows_are_already_percentages(monkeypatch, percent):
+    """The OAuth usage endpoint answers in percent: a 1 % window must not read as exhausted."""
+    monkeypatch.setattr(account_usage, "_get_anthropic_usage_payload",
+                        lambda token: {"seven_day": {"utilization": percent}})
+
+    snapshot = account_usage.fetch_account_usage("anthropic", api_key="sk-ant-oat01-percent-probe")
+
+    assert snapshot is not None and [w.used_percent for w in snapshot.windows] == [percent]
