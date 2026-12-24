@@ -74,6 +74,14 @@ _GIT_PERMANENT_MARKERS = ("does not appear to be a git repository", "repository 
                           "http 403", "http 404", "certificate")
 GIT_FETCH_ATTEMPTS = 3
 
+# schannel (Git for Windows) hard-fails when it cannot reach the certificate's revocation endpoints,
+# typically behind TLS interception or a firewall. Turning that check off is the user's decision.
+_SCHANNEL_REVOCATION_MARKERS = ("crypt_e_no_revocation_check", "crypt_e_revocation_offline")
+SCHANNEL_REVOCATION_HINT = ("Git for Windows could not check the server certificate's revocation status (a proxy or "
+                            "firewall may be blocking it). If you trust this network, run `git config --global "
+                            "http.schannelCheckRevoke false` and retry; certificates are still verified, only the "
+                            "revocation check is skipped.")
+
 # The index omitted upload times (no PEP 700 metadata), so the release-age cutoff
 # cannot date the file. uv words it as "no solution", but the index is at fault,
 # not the requested set, so it must never read as a dependency conflict (#135589).
@@ -97,7 +105,8 @@ _BYTECODE_COMPILE_MARKER = "failed to bytecode-compile"
 # The download markers ride it too: an online Windows sync promotes its seed
 # only on a download failure, and only when no resolver or build marker shows.
 _STREAM_TAIL_MARKERS = _RESOLVER_MARKERS + (_BYTECODE_COMPILE_MARKER, *_BUILD_MARKERS, *_HTTP_FAILURE_MARKERS,
-                                          *_GIT_FETCH_MARKERS, *_GIT_NETWORK_MARKERS, *_GIT_PERMANENT_MARKERS)
+                                          *_GIT_FETCH_MARKERS, *_GIT_NETWORK_MARKERS, *_GIT_PERMANENT_MARKERS,
+                                          *_SCHANNEL_REVOCATION_MARKERS)
 
 # Retries after purging corrupt cached packages. Each round must name a package
 # not purged before, so this bounds a cache with several damaged entries, never
@@ -211,6 +220,8 @@ def classify_uv_failure(stage: str, returncode: int, output: str) -> InstallErro
         from pm.build_compilers import missing_compiler_remedy
 
         return BuildFailure("venv", cause, missing_compiler_remedy(output))
+    if any(marker in lowered for marker in _SCHANNEL_REVOCATION_MARKERS):
+        return InstallError("venv", cause, SCHANNEL_REVOCATION_HINT)
     if "operation timed out" in lowered and any(marker in lowered for marker in _HTTP_FAILURE_MARKERS):
         # uv gave up on its own HTTP timeout/retries before PM's deadline (#148262).
         return InstallError("venv", cause, TIMEOUT_HINT)
