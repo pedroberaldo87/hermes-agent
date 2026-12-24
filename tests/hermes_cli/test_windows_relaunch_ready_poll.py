@@ -81,3 +81,22 @@ def test_one_gateway_never_retires_two_unmapped_debts(running, monkeypatch, tmp_
     finally:
         child.kill()
         child.wait(timeout=10)
+
+
+def test_an_unverified_relaunch_is_retried_once_before_it_is_left_owed(running, monkeypatch):
+    """Regression for #175725: the profile that did not come up is relaunched again in the same run."""
+    monkeypatch.setattr(update_cmd_windows, "_RELAUNCH_VERIFY_TIMEOUT_S", 3.0)
+    running["up"] = lambda: 50001
+    relaunches: list = []
+
+    def relaunch(profiles, unmapped):
+        relaunches.append(sorted(profiles))
+        running["late"] = lambda: 50002
+        return dict(profiles), list(unmapped)
+
+    monkeypatch.setattr(update_cmd_windows, "_relaunch_paused_gateways", relaunch)
+    profiles = {"up": 40001, "late": 40002}
+    token = {"profiles": dict(profiles), "unmapped": []}
+    update_cmd_windows._verify_relaunch_with_one_retry(token, profiles, [])
+    assert relaunches == [["late"]]
+    assert token["relaunched_profiles"] == ["late", "up"] and token["profiles"] == {}

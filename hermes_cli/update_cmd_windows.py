@@ -1806,6 +1806,31 @@ def _verify_relaunched_gateways_alive(token: dict, profiles: dict, unmapped: lis
         raise RuntimeError("Windows gateway relaunch after update was not verified alive: " + ", ".join(unready))
 
 
+def _verify_relaunch_with_one_retry(token: dict, profiles: dict, unmapped: list) -> None:
+    """:func:`_verify_relaunched_gateways_alive`, with one more relaunch for whatever did not verify
+    before the restart is left owed: a respawn killed in its first seconds is often transient. A
+    recovering launch skips the retry so it never stalls an unrelated command twice."""
+    try:
+        _verify_relaunched_gateways_alive(token, profiles, unmapped)
+        return
+    except RuntimeError as exc:
+        if token.get("recovery"):
+            raise
+        first_failure = exc
+    verified = list(token.get("relaunched_profiles") or [])
+    pending = {name: pid for name, pid in profiles.items() if name in (token.get("profiles") or {})}
+    pending_unmapped = [entry for entry in unmapped if entry in (token.get("unmapped") or [])]
+    print("  ↻ Retrying the Windows gateway relaunch once...")
+    again, again_unmapped = _relaunch_paused_gateways(pending, pending_unmapped)
+    if not (again or again_unmapped) or len(again) < len(pending) or len(again_unmapped) < len(pending_unmapped):
+        raise first_failure
+    try:
+        _verify_relaunched_gateways_alive(token, again, again_unmapped)
+    finally:
+        # The second pass lists only its own targets; reconciliation needs the first pass's too.
+        token["relaunched_profiles"] = sorted({*verified, *(token.get("relaunched_profiles") or [])})
+
+
 def _resume_windows_gateways_after_update(token: dict | None) -> None:
     """Restart Windows profile gateways previously paused for update."""
     from hermes_cli.update_cmd import _m
@@ -1882,7 +1907,7 @@ def _resume_paused_set(token: dict) -> None:
     if profiles or any(u.get("argv") for u in unmapped):
         launched, launched_unmapped = _relaunch_paused_gateways(profiles, unmapped)
         if launched or launched_unmapped:
-            attempt(lambda: _verify_relaunched_gateways_alive(token, launched, launched_unmapped))
+            attempt(lambda: _verify_relaunch_with_one_retry(token, launched, launched_unmapped))
         else:
             token["relaunched_profiles"] = []
         not_launched = sorted(set(profiles) - set(launched)) + [
