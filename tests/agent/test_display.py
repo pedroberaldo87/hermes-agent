@@ -493,3 +493,20 @@ class TestEditSnapshotNeedsAKnownLocalBackend:
 
         assert extract_edit_diff("write_file", '{"bytes_written": 6}', snapshot=snapshot) is None
         assert reads == []
+
+
+def test_relabelling_a_shell_command_does_not_reparse_it(monkeypatch):
+    """A transcript projection re-labels every command on every read; only the first may pay the parse."""
+    from agent import display
+
+    real, parsed = display._split_shell_compound, []
+
+    def counting(command):
+        parsed.append(command)
+        return real(command)
+
+    monkeypatch.setattr(display, "_split_shell_compound", counting)
+    command = "cd /srv/relabel-probe && make relabel-probe | tail -5"
+
+    assert display.summarize_shell_command(command) == display.summarize_shell_command(command) == "make relabel-probe"
+    assert len(parsed) == 1

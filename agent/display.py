@@ -11,6 +11,7 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 from difflib import unified_diff
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import urlsplit
@@ -300,21 +301,30 @@ def _is_shell_boundary_echo(segment: str) -> bool:
     return bool(re.search(r"-{2,}|_exit=|(?:^|\s|=)\$[?{]|PIPESTATUS", " ".join(words[1:])))
 
 
-def summarize_shell_command(command: str) -> str:
-    """Compact shell wrapper/plumbing for display while preserving raw command elsewhere."""
-    original = _oneline(command)
-    if not original:
-        return ""
+@lru_cache(maxsize=4096)
+def _shell_core_segments(original: str) -> tuple[str, ...]:
+    """The segments of a one-line command worth showing (never empty).
+
+    Cached because every transcript projection re-labels every command in the history, and the
+    character-level parse dominates it. Pure on purpose: the translated wording stays in the caller.
+    """
     segments = _split_shell_compound(original)
     if len(segments) <= 1:
-        return _clean_shell_segment(segments[0] if segments else original) or original
+        return (_clean_shell_segment(segments[0] if segments else original) or original,)
     core: list[str] = []
     for segment in segments:
         cleaned = _clean_shell_segment(segment)
         if cleaned and _shell_head_word(cleaned) not in _SHELL_SILENT_HEADS and not _is_shell_boundary_echo(cleaned):
             core.append(cleaned)
-    if not core:
-        return original
+    return tuple(core) or (original,)
+
+
+def summarize_shell_command(command: str) -> str:
+    """Compact shell wrapper/plumbing for display while preserving raw command elsewhere."""
+    original = _oneline(command)
+    if not original:
+        return ""
+    core = _shell_core_segments(original)
     count = len(core) - 1
     if not count:
         return core[0]
