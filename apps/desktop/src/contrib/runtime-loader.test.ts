@@ -215,6 +215,34 @@ describe('scanDiskPlugins (#66899)', () => {
   })
 })
 
+describe('watchRuntimePlugins when the root lookup rejects', () => {
+  it('still arms the fallback poll, which recovers on a later tick', async () => {
+    desktopPluginsRoot.mockRejectedValue(new Error('no handler'))
+    readDir.mockResolvedValue({ entries: [] })
+    watchDirectory.mockResolvedValue({ id: 'watch-1' })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    vi.resetModules()
+    const loader = await import('./runtime-loader')
+
+    try {
+      loader.watchRuntimePlugins()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(watchDirectory).not.toHaveBeenCalled()
+
+      desktopPluginsRoot.mockResolvedValue('/local/.hermes/desktop-plugins')
+      await vi.advanceTimersByTimeAsync(30_000)
+
+      expect(watchDirectory).toHaveBeenCalledWith('/local/.hermes/desktop-plugins')
+      expect(warn).toHaveBeenCalledWith('[plugins] disk plugin scan failed', expect.any(Error))
+    } finally {
+      vi.useRealTimers()
+      warn.mockRestore()
+    }
+  })
+})
+
 describe('watchRuntimePlugins dir watch (#66899)', () => {
   it('watches the Electron-resolved app root, never the backend hermes_home', async () => {
     desktopPluginsRoot.mockResolvedValue('/local/.hermes/desktop-plugins')

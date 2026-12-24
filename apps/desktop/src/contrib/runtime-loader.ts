@@ -718,6 +718,8 @@ const disk = new Map<string, DiskPlugin>()
 let watching = false
 /** The scan in flight, if any. */
 let scanInFlight: null | Promise<void> = null
+// The last scan failure reported, so a poll that keeps failing logs it once.
+let reportedScanError = ''
 
 /** Drop a folder-named error record — unless that name is the live plugin id
  *  of ANOTHER disk entry (two roots can carry same-named folders; a broken one
@@ -1047,8 +1049,14 @@ async function scanOnce(desktop: NonNullable<Window['hermesDesktop']>, reloadKno
 
       retireDiskPlugin(file, record)
     }
-  } catch {
-    // No plugin roots (or no gateway yet) — nothing to reconcile.
+
+    reportedScanError = ''
+  } catch (error) {
+    // No plugin roots (or no gateway yet) — nothing to reconcile; the next tick retries.
+    if (String(error) !== reportedScanError) {
+      reportedScanError = String(error)
+      console.warn('[plugins] disk plugin scan failed', error)
+    }
   }
 }
 
@@ -1182,7 +1190,14 @@ export function watchRuntimePlugins(): void {
       return false
     }
 
-    const roots = await diskRoots()
+    let roots: DiskRoot[]
+
+    try {
+      roots = await diskRoots()
+    } catch {
+      // A rejection here would skip arming the fallback poll; the scan reports the error.
+      return false
+    }
 
     if (roots.length === 0) {
       return false
