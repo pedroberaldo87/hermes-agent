@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -43,9 +44,25 @@ def _reset_audit_sentinel():
 def test_run_security_audit_aggregates(monkeypatch, tmp_path):
     monkeypatch.setattr(audit, "_is_root", lambda: True)
     monkeypatch.setattr(audit, "_iter_sshd_config_lines", lambda: ["PasswordAuthentication yes"])
+    monkeypatch.setattr(audit, "_sshd_definitely_inactive", lambda: False)
     monkeypatch.setattr(audit, "_in_container", lambda: False)
     findings = audit.run_security_audit(hermes_home=tmp_path, config={})
     assert len(findings) == 2  # root + ssh
+
+
+@pytest.mark.platforms("linux")
+@pytest.mark.parametrize(("states", "warns"), [
+    ("inactive\ninactive\ninactive\ninactive\n", False),
+    ("inactive\ninactive\nactive\ninactive\n", True),  # socket activation: no daemon yet, port open
+    ("", True),  # the probe told us nothing
+])
+def test_ssh_warning_follows_whether_an_ssh_server_is_up(monkeypatch, states, warns):
+    monkeypatch.setattr(audit, "_iter_sshd_config_lines", lambda: ["UsePAM yes"])
+    monkeypatch.setattr(os.path, "isdir", lambda path: True)
+    monkeypatch.setattr(Path, "glob", lambda self, pattern: iter(()))
+    monkeypatch.setattr(subprocess, "run",
+                        lambda *args, **kwargs: subprocess.CompletedProcess(args, 3, stdout=states))
+    assert (audit._ssh_password_auth_enabled() is not None) is warns
 
 
 def test_run_security_audit_clean_posture(monkeypatch, tmp_path):

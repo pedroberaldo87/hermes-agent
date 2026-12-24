@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -51,9 +53,35 @@ def _iter_sshd_config_lines() -> list[str]:
     return lines
 
 
+def _sshd_definitely_inactive() -> bool:
+    """True only when a systemd Linux host runs no SSH daemon and listens on no SSH socket.
+    Anything unknown (no systemd, a failed probe) is False, so the warning stays."""
+    if not (sys.platform.startswith("linux") and os.path.isdir("/run/systemd/system")):
+        return False
+    try:
+        probe = subprocess.run(
+            ["systemctl", "is-active", "ssh.service", "sshd.service", "ssh.socket", "sshd.socket"],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=5, check=False)
+        states = probe.stdout.split()
+        if len(states) != 4 or any(state not in ("inactive", "unknown", "failed") for state in states):
+            return False
+        # An sshd started by hand has no unit.
+        for comm in Path("/proc").glob("[0-9]*/comm"):
+            try:
+                if comm.read_text(encoding="utf-8", errors="replace").strip() == "sshd":
+                    return False
+            except (FileNotFoundError, ProcessLookupError):
+                continue  # exited during the scan
+    except (OSError, subprocess.SubprocessError):  # no systemctl, a timeout, an unreadable /proc entry
+        return False
+    return True
+
+
 def _ssh_password_auth_enabled() -> Optional[str]:
     """Warn when sshd has password auth enabled — the classic brute-force surface, which pairs
-    badly with a root-capable agent box. None when there is no sshd config to read.
+    badly with a root-capable agent box. None when there is no sshd config to read, or no
+    SSH server is running.
     """
     lines = _iter_sshd_config_lines()
     if not lines:
@@ -61,6 +89,8 @@ def _ssh_password_auth_enabled() -> Optional[str]:
     # Last directive wins in sshd_config. Default (no directive) is "yes".
     directives = [m.group(1).lower() for m in map(re.compile(r"(?i)^PasswordAuthentication\s+(\w+)").match, lines) if m]
     if directives and directives[-1] == "no":
+        return None
+    if _sshd_definitely_inactive():
         return None
     qualifier = "" if directives else " (default — no explicit directive)"
     return (f"SSH password authentication is ENABLED{qualifier}. Password auth is brute-forceable and dangerous "
