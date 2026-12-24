@@ -979,6 +979,25 @@ def test_exec_falls_back_to_running_interpreter_when_probe_fails(
     assert str(interpreter) not in exec_line
 
 
+def test_exec_uses_published_launcher_when_interpreter_cannot_import_cli(
+    tmp_path, xdg_home, monkeypatch
+):
+    """A store Python cannot import the CLI unaided: persist the install's own launcher."""
+    root = _make_project(tmp_path)
+    published = root / ".hermes" / "bin" / "hermes"
+    published.parent.mkdir(parents=True)
+    published.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    published.chmod(0o755)
+
+    monkeypatch.setattr(lde, "_resolve_hermes_bin_for_desktop_entry", lambda *a, **k: None)
+    monkeypatch.setattr(lde, "_can_import_hermes_cli", lambda p: False)
+
+    exec_line = lde.resolve_exec_command(root)
+
+    assert str(published.resolve()) in exec_line
+    assert "-m hermes_cli.main" not in exec_line
+
+
 @pytest.mark.parametrize(
     "suffix",
     ["-old", ".bak", "-copy"],

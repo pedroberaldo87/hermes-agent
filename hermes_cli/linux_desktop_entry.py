@@ -131,6 +131,13 @@ def resolve_exec_command(project_root: Optional[Path] = None) -> str:
         # lineage, commit 4150501f641) — cached here per-process so a desktop launch pays the subprocess
         # cost at most once.
         interpreter = _running_interpreter_fallback()
+        # A store Python only imports the CLI because the launcher put the checkout on sys.path,
+        # so the module form is dead there too. The install's own published launcher does that
+        # setup itself; it is inside the checkout, hence skipped by the resolver above.
+        if not bin_path and project_root is not None:
+            published = project_root / ".hermes" / "bin" / "hermes"
+            if published.is_file() and os.access(published, os.X_OK):
+                bin_path = str(published)
     argv = [interpreter, "-m", "hermes_cli.main", *_desktop_argv_tail(project_root)]
     if bin_path:
         resolved = Path(bin_path).resolve()
