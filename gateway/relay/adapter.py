@@ -261,11 +261,13 @@ class RelayAdapter(RelayAuthLifecycleMixin, RelayDiscordInteractionMixin, BasePl
         return super().warning_notifications_enabled(platform)
 
     def _descriptor_for_chat(self, chat_id: str, platform: Optional[str] = None) -> CapabilityDescriptor:
-        """The descriptor governing a specific chat (caps AND supported_ops are per platform:
-        Discord 2000 / Telegram 4096 / Slack 39000). ``platform`` is an explicit target (cron);
-        else the chat's inbound platform; else the scalar (chat never seen inbound)."""
+        """The descriptor governing a specific chat (caps AND supported_ops are per platform: Discord 2000 /
+        Telegram 4096 / Slack 39000): explicit ``platform`` (cron), else inbound platform, else the scalar."""
         per_platform = self._negotiated_descriptor(platform or self._platform_by_chat.get(str(chat_id)))
         return per_platform if per_platform is not None else self.descriptor
+
+    def message_editing_for_chat(self, chat_id: str) -> bool:
+        return bool(self._descriptor_for_chat(str(chat_id)).supports_edit)
 
     def max_message_length_for_chat(self, chat_id: str) -> int:
         return self._descriptor_for_chat(chat_id).max_message_length
@@ -279,16 +281,14 @@ class RelayAdapter(RelayAuthLifecycleMixin, RelayDiscordInteractionMixin, BasePl
         metadata: Optional[dict[str, Any]] = None,
         chat_id: Optional[str] = None,
     ) -> bool:
-        # Needs BOTH the descriptor flag and an explicit "draft" op: supported_ops is
-        # fail-open for legacy connectors, but "draft" did not exist pre-contract, so
-        # it must NOT fail open. Resolved per chat when the caller names one (a
-        # Telegram primary must not starve a Slack chat).
+        # Needs BOTH the descriptor flag and an explicit "draft" op: supported_ops is fail-open for
+        # legacy connectors, but "draft" did not exist pre-contract, so it must NOT fail open.
+        # Resolved per chat when the caller names one (a Telegram primary must not starve a Slack chat).
         desc = self._descriptor_for_chat(str(chat_id)) if chat_id is not None else self.descriptor
         if not (desc.supports_draft_streaming and "draft" in (desc.supported_ops or ())):
             return False
-        # Slack chat.*Stream has no unfurl_links / unfurl_media; like native
-        # SlackAdapter, refuse streaming when those knobs are set so chat.postMessage
-        # can carry them.
+        # Slack chat.*Stream has no unfurl_links / unfurl_media; like native SlackAdapter, refuse
+        # streaming when those knobs are set so chat.postMessage can carry them.
         platform = self._chat_platform(chat_id) if chat_id is not None else desc.platform
         return not self._slack_unfurl_hints(platform)
 

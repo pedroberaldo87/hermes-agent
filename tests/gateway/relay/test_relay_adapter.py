@@ -278,3 +278,25 @@ async def test_disconnect_tears_down_transport_when_go_idle_is_cancelled():
     assert transport.disconnect_calls == 1
     assert transport.go_idle_timeouts
     assert transport.go_idle_timeouts[0] < 5.0
+
+
+@pytest.mark.parametrize("supports_edit", [False, True])
+def test_streaming_follows_the_descriptor_edit_capability(supports_edit):
+    from types import SimpleNamespace
+
+    from gateway.run import GatewayRunner
+
+    source = SimpleNamespace(platform=Platform.RELAY, chat_id="chan-1", chat_type="dm")
+    scfg = SimpleNamespace(cursor="|", edit_interval=1.0, buffer_threshold=10, transport="edit")
+
+    def build():
+        return GatewayRunner._build_stream_consumer_config(
+            object.__new__(GatewayRunner), source, scfg, _adapter(supports_edit=supports_edit),
+            on_missing_cursor="raise",
+        )
+
+    if supports_edit:
+        assert build()[0].cursor == "|"
+    else:
+        with pytest.raises(RuntimeError):
+            build()

@@ -20,8 +20,10 @@ from types import SimpleNamespace
 import pytest
 
 from gateway import stream_consumer as stream_consumer_mod
-from gateway.config import Platform
+from gateway.config import Platform, PlatformConfig
+from gateway.relay.adapter import RelayAdapter
 from gateway.run_turn_runner import TurnRunner
+from tests.gateway.relay.test_relay_adapter import make_desc
 
 
 class _FakeConsumer:
@@ -147,3 +149,14 @@ def test_streamed_commentary_on_a_local_route_is_only_a_segment_break():
 
     assert consumer.commentary == []
     assert consumer.segment_breaks == 1
+
+
+@pytest.mark.parametrize("supports_edit", [False, True])
+def test_relay_deltas_follow_the_descriptor_edit_capability(supports_edit):
+    turn = _turn_runner(streaming_enabled=True, supports_editing=True)
+    relay = RelayAdapter(PlatformConfig(), make_desc(supports_edit=supports_edit))
+    turn._runner._delivery_adapter_for = lambda _source: relay
+
+    consumer = turn._setup_stream_consumer("telegram")[0]
+
+    assert consumer.stream_deltas_enabled is supports_edit

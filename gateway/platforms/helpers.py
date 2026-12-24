@@ -299,6 +299,15 @@ def typing_metadata_for_turn(adapter: Any, chat_id: Any, anchor: Any, metadata: 
     return hook(adapter, str(chat_id), str(anchor), metadata)
 
 
+def adapter_supports_editing(adapter: Any, chat_id: str) -> bool:
+    """Whether messages in *chat_id* can be edited. One adapter fronting several platforms (Relay)
+    answers per chat through ``message_editing_for_chat``; everyone else by class attribute."""
+    per_chat = getattr(type(adapter), "message_editing_for_chat", None)
+    if per_chat is not None:
+        return per_chat(adapter, chat_id)
+    return getattr(adapter, "SUPPORTS_MESSAGE_EDITING", True)
+
+
 def typing_refresh_wanted(adapter: Any, event: MessageEvent) -> bool:
     """Whether this turn should show a typing indicator at all: False when the adapter has it
     disabled, when the event is a scheduled heartbeat (proactive work has nothing to say yet), and
