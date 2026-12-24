@@ -84,3 +84,44 @@ async def test_claim_recorded_without_its_answer_refuses_an_exact_retry_without_
         assert retry.status == 409
         assert (await retry.json())['error']['code'] == 'unknown_execution'
     assert calls == ['work']
+
+
+@pytest.mark.asyncio
+async def test_keyed_chat_retry_that_changes_tools_or_tool_choice_conflicts(api, owner):
+    api._api_key = 'identity-fixture'
+
+    async def handle(event):
+        from gateway.session_results import execution_result
+        execution_result.get()['result'] = {'final_response': 'first answer', 'messages': []}
+        return 'first answer'
+
+    owner.runner._handle_message = handle
+    app = web.Application()
+    app.router.add_post('/v1/chat/completions', api._handle_chat_completions)
+    headers = {'Idempotency-Key': 'pay-once', 'X-Hermes-Session-Id': 'tools-identity',
+               'Authorization': 'Bearer identity-fixture'}
+    # A client that truncates text can leave half an emoji in a tool; the request must still be answered.
+    lookup = {'type': 'function', 'function': {'name': 'lookup', 'description': 'cut \ud83d',
+                                               'parameters': {'type': 'object'}}}
+    body = {'messages': [{'role': 'user', 'content': 'charge the card'}], 'tools': [lookup], 'tool_choice': 'auto'}
+    async with TestClient(TestServer(app)) as client:
+        assert (await client.post('/v1/chat/completions', json=body, headers=headers)).status == 200
+        for changed in ({**body, 'tool_choice': 'none'}, {**body, 'tools': [lookup, lookup]},
+                        {'messages': body['messages']}):
+            assert (await client.post('/v1/chat/completions', json=changed, headers=headers)).status == 409
+        assert (await client.post('/v1/chat/completions', json=body, headers=headers)).status == 200
+
+
+def test_client_tools_digest_does_not_stop_a_lossless_steer():
+    from gateway.platforms.api_server_run_busy import _steers_losslessly
+    plain = {'history': None, 'settings': {}}
+    head = {'payload': {'text': 'a', 'api_turn_v1': {**plain, 'client_tools_digest': 'digest'}}}
+    assert _steers_losslessly({'payload': {'text': 'b', 'api_turn_v1': plain}}, head)
+
+
+def test_tool_choice_is_part_of_a_responses_retry_identity():
+    from gateway.platforms.api_server import _make_request_fingerprint
+    from gateway.platforms.api_server_openai_routes import _responses_fingerprint_keys
+    auto, none = ({'input': 'charge the card', 'tool_choice': choice} for choice in ('auto', 'none'))
+    assert _make_request_fingerprint(auto, keys=_responses_fingerprint_keys(auto)) != \
+        _make_request_fingerprint(none, keys=_responses_fingerprint_keys(none))

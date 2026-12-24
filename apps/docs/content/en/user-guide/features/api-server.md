@@ -106,12 +106,14 @@ The identity fields differ by endpoint:
 
 - **Responses:** `input`, `instructions`, `previous_response_id`, `conversation`,
   `conversation_history`, `model`, `provider`, `model_options` and `tools`, plus
-  `truncation` when sent.
+  `truncation` and `tool_choice` when sent.
 - **Chat Completions:** the last user message, the earlier messages (unless
   `X-Hermes-Session-Id` is sent, in which case history comes from the session), the
   system prompt, and the turn settings such as the requested model, provider and
-  `model_options`. `tools` and `tool_choice` are not part of it: a retry that changes
-  only those replays the original answer instead of a conflict.
+  `model_options`, plus `tools` and `tool_choice` when sent.
+
+A key recorded by an older release for a request that sent `tool_choice` (either
+endpoint) or `tools` (Chat Completions) is refused as a conflict when retried.
 
 Delivery mode is not part of the identity on either endpoint: a retry may switch
 between JSON and `stream: true` and gets the same answer in the requested form.

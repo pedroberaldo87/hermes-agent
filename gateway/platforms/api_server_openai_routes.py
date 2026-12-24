@@ -106,9 +106,9 @@ def _settled(record):
 
 
 def _responses_fingerprint_keys(body):
-    """``truncation`` joins the fingerprint only when sent, so an exact retry of a request
-    recorded before it was fingerprinted keeps matching its stored key."""
-    return _RESPONSES_FINGERPRINT_KEYS + (("truncation",) if body.get("truncation") is not None else ())
+    """``truncation`` and ``tool_choice`` join the fingerprint only when sent, so an exact retry of a
+    request recorded before they were fingerprinted, and sent without them, keeps matching its stored key."""
+    return _RESPONSES_FINGERPRINT_KEYS + tuple(k for k in ("truncation", "tool_choice") if body.get(k) is not None)
 
 
 async def _response_identity(store, durable_key):
@@ -978,7 +978,7 @@ class OpenAICompatRoutesMixin:
             # id from a header-less client is NOT: delegate_task keeps its forced-sync fallback
             # there — the wake would hard-fail or land in history that client never reloads.
             session_history_delivery=("1" if provided_session_id else ""))
-        run_kwargs.update(self._authority_chat_kwargs(request, provided_session_id))
+        run_kwargs.update(self._authority_chat_kwargs(request, provided_session_id, body))
         # This is presentation only. The ordinary API-key/session authorization
         # above still applies; it grants no internal ingress or control authority.
         if provided_session_id and body.get("hermes_notification_category") == "diagnostic":
@@ -1090,12 +1090,13 @@ class OpenAICompatRoutesMixin:
         key = request.headers.get('Idempotency-Key')
         return f'chat:{self._run_idempotency_scope(request)}:{key}' if key else None
 
-    def _authority_chat_kwargs(self, request: web.Request, provided_session_id) -> dict:
+    def _authority_chat_kwargs(self, request: web.Request, provided_session_id, body: dict) -> dict:
         """Admission identity of a Chat Completions turn under session authority; none before it."""
         if getattr(self.gateway_runner, 'session_authority', None) is None:
             return {}
         return dict(request_id=self._chat_request_id(request), history_from_session=bool(provided_session_id),
-                    run_owner_scope=self._run_idempotency_scope(request))
+                    run_owner_scope=self._run_idempotency_scope(request),
+                    client_tools={key: body[key] for key in ("tools", "tool_choice") if body.get(key) is not None})
 
     async def _implicit_chat_session(self, request: web.Request, session_id: str) -> tuple:
         """A derived (header-less) id whose session was deleted names a new conversation with the

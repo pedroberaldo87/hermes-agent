@@ -30,8 +30,8 @@ logger = logging.getLogger(__name__)
 
 IF_BUSY_VALUES = ("queue", "steer", "interrupt")
 
-# ``api_turn_v1`` keys that name who owns the run, not what its turn runs with.
-_RUN_IDENTITY_KEYS = frozenset({"run_owner_scope", "durable_approvals"})
+# ``api_turn_v1`` keys that name who owns the run or identify its request, not what its turn runs with.
+_RUN_IDENTITY_KEYS = frozenset({"run_owner_scope", "durable_approvals", "client_tools_digest"})
 
 
 def parse_if_busy(body):

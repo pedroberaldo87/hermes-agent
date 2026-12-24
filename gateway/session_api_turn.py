@@ -4,6 +4,7 @@ import contextvars
 from contextvars import ContextVar
 from contextlib import contextmanager
 from functools import partial
+import hashlib
 import hmac
 import json
 import logging
@@ -62,7 +63,7 @@ def check_api_turn(authority, ref, payload):
         # 'browser_control' is accepted and ignored: admissions persisted while the removed
         # browser-extension control existed may carry it and must still recover.
         if (set(data) - {'history', 'settings', 'turn_author', 'media', 'run_owner_scope', 'browser_control',
-                         'relay_metadata', 'resume_unanswered', 'durable_approvals'}
+                         'relay_metadata', 'resume_unanswered', 'durable_approvals', 'client_tools_digest'}
                 or data.get('resume_unanswered', True) is not True
                 or data.get('durable_approvals', True) is not True
                 or not {'history', 'settings'} <= set(data)
@@ -203,6 +204,11 @@ def admit_api_steps(adapter, **kwargs):
         # The request's Relay metadata rides the admission to the turn it describes (main passed it
         # to ``run_conversation``); it is client JSON, so it is part of the exact-retry identity.
         payload['api_turn_v1']['relay_metadata'] = kwargs['relay_metadata']
+    if kwargs.get('client_tools'):
+        # A chat request's ``tools`` / ``tool_choice`` never reach the turn, but a retry that changes them
+        # is a different request. Only their digest is stored.
+        payload['api_turn_v1']['client_tools_digest'] = hashlib.sha256(
+            json.dumps(kwargs['client_tools'], sort_keys=True).encode()).hexdigest()  # escapes: never refuses
     request_id = kwargs.get('request_id') or kwargs.get('active_run_id') or uuid.uuid4().hex
     if not isinstance(kwargs['user_message'], list):
         return (yield from _admit_api_payload(authority, adapter, sid, request_id, payload, settings, declared_key, kwargs))
