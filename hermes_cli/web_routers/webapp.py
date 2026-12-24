@@ -432,9 +432,10 @@ async def redeem_window_ticket(request: Request):
         entry = tickets.get(ticket)
         # A launch ticket crossed a browser launcher's argv: only a connection owned by this
         # server's user may spend it, and a refused attempt must not burn it for the real browser.
-        refused = entry is not None and entry[2] and not _peer_is_server_user(request)
-        if refused:
-            entry = None
+        refused = False
+        if entry is not None and entry[2] and not _peer_is_server_user(request):
+            # Only a live ticket is reported as refused: an expired one is expired for every browser.
+            refused, entry = entry[0] > time.monotonic(), None
         elif entry is not None:
             del tickets[ticket]
     if refused:
