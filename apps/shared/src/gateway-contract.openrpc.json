@@ -10797,7 +10797,11 @@
           "display_kind": {
             "anyOf": [
               {
-                "const": "hidden",
+                "enum": [
+                  "hidden",
+                  "process_complete",
+                  "async_delegation_complete"
+                ],
                 "type": "string"
               },
               {

@@ -95,6 +95,29 @@ describe('createGatewayEventHandler', () => {
     patchUiState({ showReasoning: true })
   })
 
+  it('a queued background notice starts as a timeline line, not a user bubble', () => {
+    const appended: Msg[] = []
+    const onEvent = createGatewayEventHandler(buildCtx(appended))
+    patchUiState({ sid: 'focused', info: { model: 'test', skills: {}, tools: {} } as any })
+
+    const snapshot = (status: string) =>
+      onEvent({
+        type: 'session.info',
+        session_id: 'focused',
+        payload: {
+          pending_submissions: [
+            { admission_id: 'n1', input_id: 'notice-1', status, user: 'RAW NOTICE', display_kind: 'process_complete' }
+          ]
+        }
+      } as any)
+
+    snapshot('queued')
+    snapshot('started')
+
+    expect(appended).toEqual([expect.objectContaining({ kind: 'event', role: 'system' })])
+    expect(appended[0]!.text).not.toContain('RAW NOTICE')
+  })
+
   it('displays generic errors without settling versioned execution', () => {
     const ctx = buildCtx([])
     const onEvent = createGatewayEventHandler(ctx)

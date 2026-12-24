@@ -5841,7 +5841,7 @@ export interface CanonicalPendingAdmission {
   steering?: boolean | null
   client?: CanonicalClientLabel | null
   automation?: boolean | null
-  display_kind?: 'hidden' | null
+  display_kind?: 'hidden' | 'process_complete' | 'async_delegation_complete' | null
 }
 /** Epoch seconds and time left on the owner clock. Expiry ends checks, not the hold. */
 export interface CanonicalDetachedHold {

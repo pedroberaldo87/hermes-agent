@@ -254,6 +254,20 @@ async def test_pending_rows_name_the_controls_the_owner_serves(tmp_path, monkeyp
     assert not pending['head'].get('controls'), 'a started row has no queued-row controls'
 
 
+@pytest.mark.asyncio
+async def test_pending_rows_name_a_background_notice_kind(tmp_path, monkeypatch):
+    """A viewer paints a queued completion as a notice line: the row says which kind it is."""
+    db, authority = _authority(tmp_path, monkeypatch)
+    monkeypatch.setattr(authority, '_schedule', lambda ref: None)
+    with db:
+        await _submit(authority, 'notice')
+        row = authority._pending_rows(REF)[0]
+        card = {'display_kind': 'process_complete', 'display_text': 'finished'}
+        automated = {**row, 'payload': {**row['payload'], 'local_automation_v1': card}}
+        assert authority._pending_receipt(automated).display_kind == 'process_complete'
+        assert authority._pending_receipt(row).display_kind is None
+
+
 REPLY = {'author': 'assistant', 'excerpt': 'the earlier answer', 'message_id': 'assistant-3'}
 
 

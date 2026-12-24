@@ -29,6 +29,7 @@ export interface SessionInfo extends SessionLiveInfo {
     status: string
     user: string
     outcome?: string | null
+    display_kind?: string | null
   }>
 }
 

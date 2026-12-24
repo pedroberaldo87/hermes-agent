@@ -121,7 +121,8 @@ class CanonicalPendingAdmission(AdmissionStatus):
     client: CanonicalClientLabel | None = None
     automation: bool | None = None
     #: ``hidden``: model-facing text (a widget intent, a goal control) no client shows as a user bubble.
-    display_kind: Literal['hidden'] | None = None
+    #: The other kinds are a background result's notice, painted as a timeline line, not a bubble.
+    display_kind: Literal['hidden', 'process_complete', 'async_delegation_complete'] | None = None
 
 
 class CanonicalPendingPrompt(Result):
