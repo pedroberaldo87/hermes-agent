@@ -114,13 +114,15 @@ def start_gateway_job(command: list[str], *, env: dict[str, str], cwd: str | Pat
     fd = os.open(plist, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # holds the launch env
     try:
         with os.fdopen(fd, "wb") as handle:
+            # Binary, not XML: the caller's environment may hold control characters (ESC in
+            # ``LESS_TERMCAP_*``), which XML cannot carry and plistlib refuses to write.
             plistlib.dump({
                 "Label": label,
                 "ProgramArguments": launchd_program_arguments(wrapped, log_path, log_path),
                 "EnvironmentVariables": dict(env),
                 "WorkingDirectory": str(cwd),
                 "RunAtLoad": True,
-            }, handle)
+            }, handle, fmt=plistlib.FMT_BINARY)
         done = _launchctl("bootstrap", f"gui/{os.getuid()}", str(plist),  # windows-footgun: ok — macOS-only
                           timeout=_budget(deadline, 10))
     finally:

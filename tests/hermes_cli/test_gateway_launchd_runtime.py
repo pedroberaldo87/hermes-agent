@@ -65,6 +65,24 @@ def test_gateway_job_is_a_launchd_osascript_child_that_reads_as_unsupervised(tmp
     assert job.poll() == 0
 
 
+@pytest.mark.platforms("posix")
+def test_env_values_with_control_characters_reach_the_job_plist(monkeypatch, tmp_path):
+    """A shell exporting ``LESS_TERMCAP_*`` escapes must not stop the launch (#158165)."""
+    import plistlib
+    loaded = []
+
+    def launchctl(*args, timeout):
+        if args[0] == "bootstrap":
+            with open(args[2], "rb") as handle:
+                loaded.append(plistlib.load(handle))
+        return subprocess.CompletedProcess(args, 0, "", "")
+    monkeypatch.setattr(launchd_runtime, "_launchctl", launchctl)
+    env = {"LESS_TERMCAP_md": "\x1b[01;38;5;74m"}
+    assert start_gateway_job([sys.executable, "-V"], env=env, cwd=tmp_path,
+                             log_path=tmp_path / "gateway-stdio.log") is not None
+    assert loaded[0]["EnvironmentVariables"] == env
+
+
 def test_a_job_keeps_reporting_its_exit_past_the_spawn_deadline_once_the_ensure_moves_it(monkeypatch):
     """A slow start the ensure keeps waiting on must still surface the job's exit (runtime_exited)."""
     import time
