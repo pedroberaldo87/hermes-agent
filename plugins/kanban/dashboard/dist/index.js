@@ -68,6 +68,25 @@
     return str;
   }
 
+  // A hidden tab must not refetch the board on every event: hold one reload
+  // until the tab is visible again.
+  function deferWhileHidden(doc, load) {
+    let pending = false;
+    function onChange() {
+      if (doc.hidden || !pending) return;
+      pending = false;
+      load();
+    }
+    doc.addEventListener("visibilitychange", onChange);
+    return {
+      run: function () {
+        if (doc.hidden) { pending = true; return; }
+        load();
+      },
+      dispose: function () { doc.removeEventListener("visibilitychange", onChange); },
+    };
+  }
+
   // ``fetchJSON`` throws ``Error("<status>: <raw body>")`` on non-2xx, and
   // FastAPI bodies look like ``{"detail":"<message>"}``.  Pull the
   // human-readable message out so banners/toasts don't have to leak HTTP
@@ -665,6 +684,7 @@
 
     const cursorRef = useRef(0);
     const reloadTimerRef = useRef(null);
+    const reloadGateRef = useRef(null);
     const wsRef = useRef(null);
     const wsBackoffRef = useRef(1000);
     const wsClosedRef = useRef(false);
@@ -726,11 +746,17 @@
 
     useEffect(function () { loadBoardList(); }, [loadBoardList]);
 
+    useEffect(function () {
+      const gate = deferWhileHidden(document, loadBoard);
+      reloadGateRef.current = gate;
+      return gate.dispose;
+    }, [loadBoard]);
+
     const scheduleReload = useCallback(function () {
       if (reloadTimerRef.current) return;
       reloadTimerRef.current = setTimeout(function () {
         reloadTimerRef.current = null;
-        loadBoard();
+        reloadGateRef.current.run();
       }, 250);
     }, [loadBoard]);
 
