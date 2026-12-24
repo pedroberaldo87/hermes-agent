@@ -205,17 +205,17 @@ _OVERRIDE_DENIED_MSG = (
 # within a turn or two. Transient-failure suppression: a flapping probe (``docker version``
 # timing out under load) would silently strip a whole toolset from the agent being built —
 # most visibly a subagent reporting "Tool read_file does not exist" — so a failure within a
-# short grace window of the last success serves the last-good True WITHOUT caching it; a
-# failure persisting past the window is honored so a dead backend stops advertising tools.
+# short grace window of the last success serves the last-good True, cached only until the next
+# re-probe is due; a failure persisting past the window is honored so a dead backend stops
+# advertising tools.
 
 _CHECK_FN_TTL_SECONDS = 30.0
 # Grace window after a success in which a failure counts as a flake; kept short
 # so a genuinely-down backend is reflected within a couple of turns.
 _CHECK_FN_FAILURE_GRACE_SECONDS = 60.0
-# How long a list built on a grace-served True may be reused (``check_fn_verdict_window``). Inside the
-# grace window the tool is advertised whatever the re-probe returns, so reuse changes no result and only
-# bounds how often a failing probe re-runs: at most 12 per 60 s grace per memo key instead of one per
-# catalog read or tool_call, which a probe that fails by timing out would block for its full duration.
+# How long a grace-served True, and a list built on it (``check_fn_verdict_window``), may be reused.
+# This bounds how often a failing probe re-runs: at most 12 per 60 s grace instead of one per lookup,
+# which a probe that fails by timing out would block for its full duration.
 _CHECK_FN_GRACE_REUSE_SECONDS = 5.0
 _CHECK_FN_CACHE_MAX = 512
 _check_fn_cache: dict[tuple[Callable, Optional[str]], tuple[float, bool]] = {}
@@ -461,8 +461,11 @@ def _check_fn_cached(fn: Callable) -> bool:
             return True
         last_good = _check_fn_last_good.get(cache_key)
         if last_good is not None and now - last_good < _CHECK_FN_FAILURE_GRACE_SECONDS:
-            # Recent success → flake: serve last-good True, do NOT cache (next direct check re-probes).
-            _note_verdict_expiry(min(now + _CHECK_FN_GRACE_REUSE_SECONDS, last_good + _CHECK_FN_FAILURE_GRACE_SECONDS))
+            # Recent success → flake: serve last-good True until the next re-probe is due. The row's
+            # stamp is back-dated so its TTL ends then, never past the grace window.
+            retry_at = min(now + _CHECK_FN_GRACE_REUSE_SECONDS, last_good + _CHECK_FN_FAILURE_GRACE_SECONDS)
+            _check_fn_cache[cache_key] = (retry_at - _CHECK_FN_TTL_SECONDS, True)
+            _note_verdict_expiry(retry_at)
             logger.warning(
                 "check_fn %s failed (%s) within %.0fs of last success; "
                 "treating as transient and keeping tool(s) available",

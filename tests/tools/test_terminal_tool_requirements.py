@@ -95,6 +95,27 @@ class TestCheckFnTransientFailureSuppression:
         assert reg._check_fn_cached(flaky) is True
         assert calls["n"] == 2  # the probe actually ran (not just cached)
 
+    def test_failing_probe_in_the_grace_window_is_not_rerun_on_every_lookup(self, monkeypatch):
+        import tools.registry as reg
+
+        calls = []
+
+        def healthy_once():
+            calls.append(1)
+            return len(calls) == 1
+
+        t = {"now": 1000.0}
+        monkeypatch.setattr(reg.time, "monotonic", lambda: t["now"])
+        reg.invalidate_check_fn_cache()
+
+        assert reg._check_fn_cached(healthy_once) is True
+        t["now"] += reg._CHECK_FN_TTL_SECONDS + 1
+        assert [reg._check_fn_cached(healthy_once) for _ in range(10)] == [True] * 10
+        assert len(calls) == 2
+        t["now"] += reg._CHECK_FN_GRACE_REUSE_SECONDS
+        assert reg._check_fn_cached(healthy_once) is True
+        assert len(calls) == 3
+
     def test_persistent_failure_after_grace_is_honored(self, monkeypatch):
         import tools.registry as reg
 
