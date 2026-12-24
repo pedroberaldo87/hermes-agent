@@ -40,6 +40,13 @@ class TestPredicate:
 
 
 class TestEarlyRecovery:
+    def test_interrupted_pull_guard_precedes_marker_resolution(self, monkeypatch):
+        def _boom(*a, **k):
+            raise AssertionError("marker resolved for the live checkout")
+
+        monkeypatch.setattr(er, "interrupted_pull_marker", _boom)
+        assert er.restore_interrupted_pull(project_root=CHECKOUT_ROOT) is False
+
     def test_skips_live_checkout_before_any_probe_or_lock(self, monkeypatch):
         # A probe call would mean recovery is proceeding against the live
         # checkout; the guard must return before ANY side-effectful step.
