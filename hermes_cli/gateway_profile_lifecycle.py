@@ -171,7 +171,7 @@ def restart_all_verb_scope(owner):
     with host_scope_for_all_verb(owner):
         yield lambda: gateway_service_writes.skips_write(
             "the restart notice marker", "There is no safe manual equivalent: {account}'s gateway starts "
-            "without its online notice to home channels.") or write_planned_restart_marker()
+            "without its online notice to home channels.") or write_planned_restart_marker(replacement_due=True)
 
 
 def _replace_listener(args) -> None:

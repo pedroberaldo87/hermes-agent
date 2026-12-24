@@ -100,3 +100,30 @@ def test_fifo_control_pointer_is_rejected_without_a_writer(tmp_path):
         pytest.fail('discovery blocked on a FIFO instead of rejecting its file type')
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == 'inaccessible unsafe_control_pointer'
+
+
+def test_a_restarting_gateway_reads_as_starting_not_absent(tmp_path, monkeypatch):
+    """A Windows restart's replacement owns no lock while it boots; ensure must not spawn a rival."""
+    import json
+    import time
+    from hermes_cli import gateway_runtime as runtime
+
+    monkeypatch.setattr(runtime, "_NATIVE_WINDOWS", True)
+    home = tmp_path / "profile"
+    home.mkdir(mode=0o700)
+    marker = home / ".restart_pending.json"
+    due = {"requested_at": time.time(), "replacement_due": True}
+    marker.write_text(json.dumps(due), encoding="utf-8")
+    verdict = runtime._missing_owner_verdict(home)
+    assert (verdict.state, verdict.reason_code) == ("starting", "restart_in_flight")
+
+    marker.write_text(json.dumps({**due, "requested_at": time.time() - 3600}), encoding="utf-8")
+    assert runtime._missing_owner_verdict(home).state == "absent"
+
+    # A plain stop that owes the "Gateway online" notice starts nothing: ensure must still spawn.
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    from gateway.restart_notice import write_planned_restart_marker
+    write_planned_restart_marker()
+    assert runtime._missing_owner_verdict(home).state == "absent"
+    write_planned_restart_marker(replacement_due=True)
+    assert runtime._missing_owner_verdict(home).state == "starting"

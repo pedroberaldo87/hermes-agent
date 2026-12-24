@@ -1961,7 +1961,7 @@ def _mark_planned_restart() -> None:
     new process then never finds.
     """
     from gateway.restart_notice import write_planned_restart_marker
-    write_planned_restart_marker()
+    write_planned_restart_marker(replacement_due=True)
 
 
 def restart() -> None:

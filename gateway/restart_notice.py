@@ -27,11 +27,14 @@ def planned_restart_marker_path(home: Path | None = None) -> Path:
     return (home or get_process_hermes_home()) / PLANNED_RESTART_MARKER_FILENAME
 
 
-def write_planned_restart_marker(*, via_service: bool = False, detached: bool = False) -> None:
+def write_planned_restart_marker(*, via_service: bool = False, detached: bool = False,
+                                 replacement_due: bool = False) -> None:
     """Record that the running gateway is going down FOR A RESTART; never blocks the restart.
 
     One writer for both restart kinds: the gateway's own in-band shutdown (``via_service`` /
     ``detached`` from its shutdown context) and the CLI, which has no in-band path of its own.
+    ``replacement_due``: the CLI is about to start the replacement. A plain stop that owes the online
+    notice writes this file too, so discovery reads only this flag as a start in flight.
 
     Best-effort like ``gateway.status.write_planned_stop_marker``: an unwritable home costs the
     notice, not the restart. Wider than ``OSError`` on purpose — a marker write that raises for any
@@ -44,6 +47,7 @@ def write_planned_restart_marker(*, via_service: bool = False, detached: bool = 
                 "requested_at": time.time(),
                 "via_service": bool(via_service),
                 "detached": bool(detached),
+                "replacement_due": bool(replacement_due),
             },
             indent=None,
         )

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 import ipaddress
+import json
 import math
 import os
 from pathlib import Path
+import time
 from typing import TYPE_CHECKING, Callable, Literal
 from urllib.parse import urlsplit
 
@@ -352,6 +354,26 @@ def _refused(home: Path, *, windows: bool = _NATIVE_WINDOWS) -> GatewayDiscovery
     return GatewayDiscovery("inaccessible", reason_code="authorization")
 
 
+# A replacement spawned by ``hermes gateway restart`` owns no runtime lock until its profile reserve.
+_RESTART_IN_FLIGHT_GRACE_S = 60.0
+
+
+def _planned_restart_in_flight(home: Path) -> bool:
+    """True while a Windows CLI restart's fresh ``replacement_due`` marker stands and no gateway pid is live."""
+    if not _NATIVE_WINDOWS:
+        return False
+    try:
+        from gateway.restart_notice import planned_restart_marker_path
+        from gateway.status import get_running_pid
+        marker = json.loads(planned_restart_marker_path(home).read_text(encoding="utf-8-sig"))
+        if (marker["replacement_due"] is not True
+                or not 0 <= time.time() - float(marker["requested_at"]) < _RESTART_IN_FLIGHT_GRACE_S):
+            return False
+        return get_running_pid(home / "gateway.pid", cleanup_stale=False) is None
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+
+
 def _missing_owner_verdict(home: Path, *, repair: bool | None = None) -> GatewayDiscovery:
     """Discovery's verdict when no control socket answers for *home*: its lock state, plus the
     repair for a lock another user left behind. The control socket's ``resolve-profile`` verb
@@ -361,6 +383,8 @@ def _missing_owner_verdict(home: Path, *, repair: bool | None = None) -> Gateway
         from gateway.runtime_ownership import unreadable_lock_recovery
         if detail := unreadable_lock_recovery(home / "gateway.lock"):
             return GatewayDiscovery(state, reason_code="foreign_stale_lock", detail=detail)
+    if state == "absent" and _planned_restart_in_flight(home):
+        return GatewayDiscovery("starting", reason_code="restart_in_flight")
     return GatewayDiscovery(state)
 
 
