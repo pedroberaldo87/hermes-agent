@@ -10,6 +10,7 @@ import { RoomBotAvatar } from './group-room-avatar'
 import { useBots } from './i18n'
 import { displayName } from './labels'
 import { botRosterMeta } from './routing'
+import type { RosterRow } from './types'
 
 interface Candidate {
   member: CanonicalRoomMember
@@ -55,7 +56,7 @@ export function useCanonicalGroupMemberEditor({ binding, methods, onSaved, room,
 // Saved seats keep their exact wire descriptors independently of roster availability; live Bots join as
 // candidates or name conflicts.
 function memberCandidates({ bots, meta, picked, room, seatable, selected }: {
-  bots: Parameters<typeof canonicalLocalGroupMember>[0][]
+  bots: RosterRow[]
   meta: Parameters<typeof botRosterMeta>[1]
   picked: ReadonlyMap<string, Candidate>
   room: CanonicalRoom
@@ -72,7 +73,9 @@ function memberCandidates({ bots, meta, picked, room, seatable, selected }: {
   const conflicts: Candidate[] = []
 
   for (const bot of bots) {
-    const entry = canonicalLocalGroupMember(bot)
+    // A live row keeps the Bot title in its metadata, and a new seat cannot gain a name later.
+    const title = botRosterMeta(bot, meta)?.title || bot.ui_meta?.['hermes-bots']?.title || bot.title
+    const entry = canonicalLocalGroupMember({ ...bot, title })
     const seatedId = seatedLocally.get(entry.profile)
     const label = displayName(bot, botRosterMeta(bot, meta))
 

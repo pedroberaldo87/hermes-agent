@@ -58,6 +58,25 @@ it('offers a Bot that joins the roster after the dialog opened', async () => {
   expect(screen.getByRole('checkbox', { name: /@alpha/ }).getAttribute('aria-checked')).toBe('true')
 })
 
+it('sends the title of an added Bot with its new seat', async () => {
+  request.mockImplementation(async (_route, method, params) => {
+    if (method === 'groups.capabilities') {return { seatable_profiles: ['default', 'alpha', 'beta'] }}
+    if (method === 'groups.members.update') {return { ok: true, params }}
+    throw new Error(`Unexpected RPC: ${method}`)
+  })
+  $lastRoster.set([
+    { name: 'default', connectionId: 'local' },
+    { name: 'alpha', connectionId: 'local' },
+    { name: 'beta', connectionId: 'local', ui_meta: { 'hermes-bots': { title: 'Project Lead' } } }
+  ])
+  render(<CanonicalGroupMemberEditor binding={binding} onClose={vi.fn()} onSaved={async () => undefined} room={room} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /@beta/ }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save members' })) })
+
+  const update = request.mock.calls.find(call => call[1] === 'groups.members.update')
+  expect(update?.[2].members[2]).toMatchObject({ member_id: 'beta', display_name: 'Project Lead' })
+})
+
 it('keeps a picked Bot that drops out of the roster and blocks Save until it returns or is unchecked', async () => {
   const trio = { ...room, members: [...room.members, { member_id: 'gamma', profile: 'gamma', handle: 'gamma', target: { kind: 'local', profile: 'gamma' } }] } as unknown as CanonicalRoom
   const everyone = ['default', 'alpha', 'gamma', 'beta'].map(name => ({ name, connectionId: 'local' }))

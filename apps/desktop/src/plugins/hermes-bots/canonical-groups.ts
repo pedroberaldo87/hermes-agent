@@ -332,7 +332,11 @@ function rosterEntry(
     const profile = memberProfile(member)
     const handle = resolvedHandle ?? base
     // Saved on the gateway and read from any computer: "This device" would be wrong elsewhere.
-    const display = member.display_name || (mixed && profile === 'default' && handle !== 'hermes' ? botLabel(member) : undefined)
+    // The Bot's title wins over the profile's own name, as in the roster. The gateway caps the label
+    // at 200 characters and refuses the whole room past it.
+    const named = member.title?.trim() || member.display_name ||
+      (mixed && profile === 'default' && handle !== 'hermes' ? botLabel(member) : undefined)
+    const display = named && Array.from(named).slice(0, 200).join('')
 
     return { member_id: profile, profile, handle, target: { kind: 'local', profile },
       ...(display ? { display_name: display } : {}) }

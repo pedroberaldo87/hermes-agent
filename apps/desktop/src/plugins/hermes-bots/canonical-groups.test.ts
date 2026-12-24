@@ -16,7 +16,14 @@ vi.mock('@hermes/plugin-sdk', async () => {
 
 import { groupAdvertisedMethods, groupExecutionMode, offersGroupMethod } from './canonical-group-capabilities'
 import { CANONICAL_GROUP_CAPABILITIES, STANDALONE_GROUP_CAPABILITIES } from './canonical-group-contract-test-utils'
-import { actCanonicalGroup, canonicalGroupRequest, canonicalGroupRoster, createCanonicalGroup, discoverCanonicalGroups } from './canonical-groups'
+import {
+  actCanonicalGroup,
+  canonicalGroupRequest,
+  canonicalGroupRoster,
+  canonicalLocalGroupMember,
+  createCanonicalGroup,
+  discoverCanonicalGroups
+} from './canonical-groups'
 import type { CanonicalPendingAction } from './canonical-groups'
 
 beforeEach(() => {
@@ -206,4 +213,11 @@ it('disambiguates transitive 3-way local handle swaps and bounds 129-char handle
   ])
 
   expect('roster' in bounded && bounded.roster.map(member => member.handle)).toEqual(['hermes', 'research'])
+})
+
+it("seats a titled local Bot under its title, since the gateway refuses to add a name later", () => {
+  expect(canonicalLocalGroupMember({ name: 'lead', title: 'Project Lead' }).display_name).toBe('Project Lead')
+  expect(canonicalLocalGroupMember({ name: 'lead', title: 'Project Lead', display_name: 'lead' }).display_name)
+    .toBe('Project Lead')
+  expect(canonicalLocalGroupMember({ name: 'lead' })).not.toHaveProperty('display_name')
 })
