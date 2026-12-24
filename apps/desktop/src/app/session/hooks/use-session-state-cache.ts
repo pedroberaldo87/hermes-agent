@@ -20,6 +20,8 @@ import {
   $currentServiceTier,
   $messages,
   $yoloActive,
+  ownerLookupSessionRows,
+  sessionMatchesStoredId,
   setActiveSessionStoredIdRotation,
   setCurrentFastMode,
   setCurrentModelTransient,
@@ -267,7 +269,17 @@ export function useSessionStateCache({
       const existing = sessionStateCache.get(sessionId)
 
       if (existing) {
-        if (storedSessionId !== undefined && storedSessionId !== existing.storedSessionId) {
+        // A local resume/session.info names the conversation's owner (an earlier
+        // segment). When the list says the bound id is the tip of that same
+        // conversation, that is not a rotation: following it would reopen the
+        // finished segment.
+        const namesEarlierSegment =
+          Boolean(storedSessionId) &&
+          ownerLookupSessionRows().some(
+            row => row.id === existing.storedSessionId && sessionMatchesStoredId(row, storedSessionId!)
+          )
+
+        if (storedSessionId !== undefined && storedSessionId !== existing.storedSessionId && !namesEarlierSegment) {
           // Stored id changed (e.g. auto-compression rotated it). Create a NEW
           // state object rather than mutating in place — updateSessionState needs
           // the PREVIOUS state to detect transitions (busy→idle, id rotation).

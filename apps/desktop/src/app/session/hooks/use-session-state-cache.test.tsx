@@ -42,6 +42,7 @@ import {
   setZoneParkedTiles
 } from '@/store/session-states'
 import { clearTranscriptTails, loadTranscriptTail } from '@/store/transcript-tail-cache'
+import type { SessionInfo } from '@/types/hermes'
 
 import { useSessionActions } from './use-session-actions'
 import { cachedSessionRow } from './use-session-actions/utils'
@@ -87,6 +88,23 @@ describe('useSessionStateCache — stored-id rotation provenance', () => {
     })
     expect(cache.runtimeIdByStoredSessionIdRef.current.has('stored-A')).toBe(false)
     expect(cache.runtimeIdByStoredSessionIdRef.current.get('stored-A-next')).toBe('runtime-A')
+  })
+
+  it('keeps the tip when a reply names an earlier segment of the same conversation', () => {
+    let cache!: Cache
+
+    setSessions([{ _lineage_ids: ['owner-A', 'tip-A'], _lineage_root_id: 'owner-A', id: 'tip-A' } as SessionInfo])
+    setActiveSessionId('runtime-A')
+    setSelectedStoredSessionId('tip-A')
+    render(<PublishingHarness onReady={value => (cache = value)} />)
+
+    act(() => {
+      cache.updateSessionState('runtime-A', state => state, 'tip-A')
+      cache.updateSessionState('runtime-A', state => state, 'owner-A')
+    })
+
+    expect($activeSessionStoredIdRotation.get()).toBeNull()
+    expect(cache.ensureSessionState('runtime-A').storedSessionId).toBe('tip-A')
   })
 
   it('does not publish a foreground-navigation event for a background runtime rotation', () => {
