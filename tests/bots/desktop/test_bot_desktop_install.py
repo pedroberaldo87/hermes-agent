@@ -16,6 +16,7 @@ _REAL_INSTALL_COMMAND = runtime.install_command  # captured before the fixture p
 def _isolated_host(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setattr(install, "_sudo_nopasswd", lambda: False)
+    monkeypatch.setattr(install, "_sudo_askpass_supported", lambda: True, raising=False)  # never probe real sudo
     monkeypatch.setattr(runtime, "is_supported_host", lambda: True)
     monkeypatch.setattr(runtime, "install_command", lambda: "sudo apt-get install -y tigervnc-standalone-server")
     yield
@@ -262,3 +263,49 @@ def test_install_slot_is_held_across_processes(tmp_path):
     finally:
         install.release(key)
     install.release(install.claim())  # freed: claimable again
+
+
+@pytest.mark.platforms("linux")
+def test_the_password_is_served_by_askpass_only_when_sudo_asks(monkeypatch):
+    """A password pre-written to stdin is eaten by an interactive PAM module (pam_fprintd) ahead of
+    pam_unix; sudo must instead fetch it from the askpass helper, once."""
+    import subprocess
+
+    real_popen = subprocess.Popen
+    seen: dict = {}
+
+    def popen(argv, **kw):
+        if argv[:1] != ["sudo"]:
+            return real_popen(argv, **kw)
+        seen["argv"] = argv
+        helper = kw["env"]["SUDO_ASKPASS"]
+        script = f'"{helper}"; "{helper}" 2>/dev/null || echo refused'
+        return real_popen(["sh", "-c", script], **kw)
+
+    monkeypatch.setattr(install.subprocess, "Popen", popen)
+    lines: list[str] = []
+    code = install.install_packages(ask_password=lambda: "s3cret", on_line=lines.append)
+    assert code == 0
+    assert seen["argv"][:2] == ["sudo", "-A"] and "s3cret" not in seen["argv"]
+    assert lines[-2:] == ["s3cret", "refused"]
+
+
+@pytest.mark.platforms("linux")
+def test_a_sudo_without_askpass_still_gets_the_password_on_stdin(monkeypatch):
+    """Guard for hosts where the helper cannot run (no ``-A`` in sudo, noexec TMPDIR)."""
+    import subprocess
+
+    real_popen = subprocess.Popen
+    seen: dict = {}
+
+    def popen(argv, **kw):
+        if argv[:1] != ["sudo"]:
+            return real_popen(argv, **kw)
+        seen["argv"] = argv
+        return real_popen(["cat"], **kw)
+
+    monkeypatch.setattr(install, "_sudo_askpass_supported", lambda: False, raising=False)
+    monkeypatch.setattr(install.subprocess, "Popen", popen)
+    lines: list[str] = []
+    assert install.install_packages(ask_password=lambda: "s3cret", on_line=lines.append) == 0
+    assert seen["argv"][:2] == ["sudo", "-S"] and lines[-1] == "s3cret"

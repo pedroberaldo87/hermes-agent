@@ -3,8 +3,11 @@
 The install runs the distro command from ``runtime.install_command()`` (apt/dnf/pacman) as a child
 process on THIS host. Privilege comes from the same masked ``sudo.request`` card the terminal tool
 raises: ``sudo -n true`` is probed first (NOPASSWD / cached timestamp hosts never see a prompt); when
-a password is needed the caller-supplied ``ask_password`` blocks on the card and the value is written
-to sudo's stdin (``-S``) exactly once, never logged, never placed on the command line. Output lines
+a password is needed the caller-supplied ``ask_password`` blocks on the card and the value is served
+once to sudo's askpass helper (``-A``) through a private FIFO, never logged, never written to disk or
+placed on the command line. Askpass rather than ``-S``: an interactive PAM module ahead of pam_unix
+(a fingerprint reader) consumes a password already buffered on stdin; ``-S`` remains only where
+askpass cannot work. Output lines
 stream through ``on_line`` so the pane can show apt's progress; the return value is the exit code.
 
 One install per profile at a time; a second request while one runs is refused.
@@ -20,10 +23,11 @@ import shlex
 import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 from pathlib import Path
 import time
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 from hermes_constants import hermes_home_key
 from bots.desktop import runtime
@@ -108,10 +112,52 @@ def _sudo_nopasswd() -> bool:
         return False
 
 
+def _sudo_askpass_supported() -> bool:
+    """The terminal tool's probe: this sudo takes ``-A`` and a helper under TMPDIR can run."""
+    from terminal_backends.sudo_askpass import CAPABILITY_PROBE
+    try:
+        return subprocess.run(["bash", "-c", CAPABILITY_PROBE], capture_output=True, timeout=3,
+                              stdin=subprocess.DEVNULL, check=False).returncode == 0
+    except Exception:
+        return False
+
+
+@contextlib.contextmanager
+def _askpass_helper(password: str) -> Iterator[str]:
+    """Path of a ``SUDO_ASKPASS`` program that hands ``password`` out exactly once, at the moment
+    sudo asks for it. The secret travels through a 0600 FIFO in a private directory."""
+    with tempfile.TemporaryDirectory(prefix="hermes-sudo-") as tmp:
+        fifo, helper = os.path.join(tmp, "p"), os.path.join(tmp, "askpass")
+        os.mkfifo(fifo, 0o600)  # windows-footgun: ok — Linux-only (is_supported_host)
+        with open(helper, "w", encoding="utf-8") as fh:
+            fh.write(f"#!/bin/sh\nexec /bin/cat {shlex.quote(fifo)}\n")
+        os.chmod(helper, 0o700)
+
+        def _serve() -> None:
+            with contextlib.suppress(OSError):
+                with open(fifo, "wb") as out:  # blocks until the helper opens the other end
+                    os.unlink(fifo)  # one delivery: a retry after a wrong password finds nothing
+                    out.write((password + "\n").encode("utf-8"))
+
+        writer = threading.Thread(target=_serve, daemon=True)
+        writer.start()
+        try:
+            yield helper
+        finally:
+            # sudo never asked (cached credential, fingerprint accepted): release the blocked writer.
+            with contextlib.suppress(OSError):
+                fd = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)  # windows-footgun: ok — Linux-only
+                try:
+                    writer.join(1.0)
+                finally:
+                    os.close(fd)
+
+
 def _run(cmd: str, *, ask_password: Callable[[], str], on_line: Callable[[str], None],
          timeout_seconds: float) -> int:
     argv = shlex.split(cmd)
-    stdin_payload: Optional[str] = None
+    password: Optional[str] = None
+    askpass = False
     if argv[0] == "sudo":
         if shutil.which("sudo") is None:
             # Minimal containers ship no sudo: a password card would be a dead end. Hand the human the
@@ -123,11 +169,21 @@ def _run(cmd: str, *, ask_password: Callable[[], str], on_line: Callable[[str], 
             if not password:
                 on_line("install cancelled: no sudo password provided")
                 return -1
-            # -S: read the password from stdin; -p '': no prompt text mixed into the streamed output.
-            argv = ["sudo", "-S", "-p", "", *argv[1:]]
-            stdin_payload = password + "\n"
+            # -A: sudo asks the helper only when PAM wants a password. -S (password on stdin) stays for
+            # a sudo without askpass or a noexec TMPDIR. -p '': no prompt text in the streamed output.
+            askpass = _sudo_askpass_supported()
+            argv = ["sudo", "-A" if askpass else "-S", "-p", "", *argv[1:]]
     on_line(f"$ {cmd}")
     env = {"DEBIAN_FRONTEND": "noninteractive", "LC_ALL": "C.UTF-8"}
+    stdin_payload = password + "\n" if password and not askpass else None
+    with (_askpass_helper(password) if askpass else contextlib.nullcontext()) as helper:
+        if helper:
+            env["SUDO_ASKPASS"] = helper
+        return _spawn(argv, env, stdin_payload, on_line=on_line, timeout_seconds=timeout_seconds)
+
+
+def _spawn(argv: list[str], env: dict[str, str], stdin_payload: Optional[str], *,
+           on_line: Callable[[str], None], timeout_seconds: float) -> int:
     # Short-lived and awaited: the group exists so _kill_group's timeout kill reaches apt/dnf under sudo.
     proc = subprocess.Popen(  # windows-footgun: ok — Linux-only (is_supported_host)
         argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
