@@ -407,7 +407,8 @@ def _packaged_catalog() -> tuple[CatalogEntry, ...]:
     return _load_catalog(json.loads(raw))
 
 
-CATALOG: tuple[CatalogEntry, ...] = _packaged_catalog()
+_SHIPPED: tuple[CatalogEntry, ...] = _packaged_catalog()
+CATALOG: tuple[CatalogEntry, ...] = _SHIPPED
 
 
 def refresh_catalog(force: bool = False) -> bool:
@@ -448,8 +449,9 @@ def catalog_by_id() -> dict[str, CatalogEntry]:
 
 
 def find_entry_for_model(model_id: str) -> tuple[CatalogEntry, QuantVariant] | None:
-    """Locate the entry + variant that owns a staged model id."""
-    for entry in CATALOG:
+    """Locate the entry + variant that owns a staged model id. A model installed from the shipped
+    catalog keeps its entry (projector, draft) when a refreshed document no longer lists it."""
+    for entry in (*CATALOG, *_SHIPPED):
         for variant in entry.variants:
             if variant.model_id == model_id:
                 return entry, variant

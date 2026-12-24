@@ -87,6 +87,17 @@ def test_refresh_swaps_in_memory_only(monkeypatch, tmp_path):
     assert packaged_path.read_text(encoding="utf-8") == before
 
 
+def test_a_shipped_model_dropped_by_the_refresh_keeps_its_entry(monkeypatch):
+    """A staged model's preset gets its projector from this lookup: losing the entry relaunches it
+    text-only."""
+    shipped = next(e for e in cat.CATALOG if e.mmproj)
+    model_id = shipped.variants[0].model_id
+    _fetch_returns(monkeypatch, _doc_from(lambda models: [m for m in models if m["id"] != shipped.id]))
+    assert cat.refresh_catalog(force=True) is True
+    assert shipped.id not in cat.catalog_by_id()
+    assert cat.entry_for_model(model_id) == shipped
+
+
 def test_refresh_failure_keeps_current_catalog(monkeypatch):
     def boom(*a, **k):
         raise OSError("offline")
