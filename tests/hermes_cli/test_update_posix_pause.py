@@ -259,6 +259,34 @@ def test_a_launchd_job_is_paused_through_launchd_and_restarted_through_it(tmp_pa
 
 
 @pytest.mark.platforms("posix")
+@pytest.mark.parametrize("live_pid, touched", ((60683, []), (None, ["gui/501", "gui/501/ai.hermes.p2stale"])))
+def test_a_launchd_job_loaded_in_the_other_domain_is_handled_there(monkeypatch, live_pid, touched):
+    """The record names ``user/<uid>`` but the label is now loaded in ``gui/<uid>``. A new process there
+    meets the obligation; a loaded, idle job is started there. Nothing goes to the stale domain (which
+    fails with EIO forever)."""
+    import hermes_cli.gateway as gw
+    from hermes_cli import update_cmd_posix_pause as pause
+
+    calls = []
+    monkeypatch.setattr(gw, "_probe_launchd_domain_for_label", lambda label: "gui/501")
+    monkeypatch.setattr(gw, "_launchd_print_service_pid", lambda domain, label: (True, live_pid))
+    monkeypatch.setattr(gw, "get_launchd_label", lambda: "ai.hermes.other")
+    monkeypatch.setattr(gw, "_launchctl_bootstrap", lambda domain, plist, label: calls.append(domain))
+    monkeypatch.setattr(gw, "_wait_for_launchd_service_pid", lambda *a, **k: True)
+    monkeypatch.setattr(pause.subprocess, "run", lambda argv, **k: calls.append(argv[-1]))
+    monkeypatch.setattr(pause, "_RESTARTED", {"units": set(), "labels": set(), "pids": set()})
+    token = {"posix_units": [{"kind": "launchd", "label": "ai.hermes.p2stale", "domain": "user/501",
+                              "plist": "/nonexistent.plist", "pid": 45747}]}
+
+    pause.resume_paused_set(token)
+
+    assert calls == touched
+    assert token["posix_units"] == []
+    # The later fleet restart skips only what this resume itself started.
+    assert pause.already_restarted()["labels"] == ({"ai.hermes.p2stale"} if touched else set())
+
+
+@pytest.mark.platforms("posix")
 def test_a_gateway_left_pending_by_the_pause_stays_pending_in_the_completion_process(tmp_path, monkeypatch, capsys):
     """The fleet restart runs in a fresh completion interpreter: the gateways the pause left running
     must reach it through the request's token, or it waits the full drain on the same busy gateway

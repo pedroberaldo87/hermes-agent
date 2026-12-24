@@ -462,12 +462,24 @@ def _stop_job(job: dict, *, drained: bool = False) -> None:
         raise PauseRefused(f"launchctl bootout {job['label']} failed: {(result.stderr or '').strip()}")
 
 
-def _start_job(job: dict) -> None:
+def _start_job(job: dict) -> bool:
     """Load and start *job*. The invoking profile's plist is regenerated first, as the restart it
-    replaces does (``launchd_restart``); that refresh also loads it."""
+    replaces does (``launchd_restart``); that refresh also loads it.
+
+    The recorded domain can go stale: a job loaded again in the other per-user domain is handled
+    there. One already running a new process there is left alone and returns False: this resume
+    started nothing, so the fleet restart must not skip it."""
     from hermes_cli.gateway import (
-        _launchctl_bootstrap, _wait_for_launchd_service_pid, get_launchd_label, refresh_launchd_plist_if_needed,
+        _launchctl_bootstrap, _launchd_print_service_pid, _probe_launchd_domain_for_label,
+        _wait_for_launchd_service_pid, get_launchd_label, refresh_launchd_plist_if_needed,
     )
+    current = _probe_launchd_domain_for_label(job["label"])
+    if current != job["domain"]:
+        loaded, pid = _launchd_print_service_pid(current, job["label"])
+        if loaded:
+            if pid and pid != job["pid"]:
+                return False
+            job = {**job, "domain": current}
     if not (job["label"] == get_launchd_label() and refresh_launchd_plist_if_needed()):
         _launchctl_bootstrap(job["domain"], job["plist"], job["label"])
     subprocess.run(["launchctl", "kickstart", f"{job['domain']}/{job['label']}"],
@@ -475,6 +487,7 @@ def _start_job(job: dict) -> None:
                    stdin=subprocess.DEVNULL, timeout=30, check=False)
     if not _wait_for_launchd_service_pid(job["label"], old_pid=job["pid"], timeout=15.0, domain=job["domain"]):
         raise RuntimeError(f"{job['label']} did not come back under launchd")
+    return True
 
 
 def _alive(pid: int, ct) -> bool:
@@ -1416,7 +1429,8 @@ def resume_paused_set(token: dict) -> None:
         for entry in token.get("posix_units") or []:
             try:
                 if entry.get("kind") == "launchd":
-                    _start_job(entry)
+                    if not _start_job(entry):
+                        continue  # already running: discharged, but not restarted by us
                     _RESTARTED["labels"].add(entry["label"])
                     name = entry["label"]
                 else:
