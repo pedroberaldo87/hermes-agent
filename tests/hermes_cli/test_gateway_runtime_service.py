@@ -699,3 +699,45 @@ def test_task_discovery_reads_localized_schtasks_output(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "_run", run)
     found = service.discover_existing_gateway_service(home, deadline=time.monotonic() + 5)
     assert found is not None and found.start_argv == ("schtasks.exe", "/Run", "/TN", name)
+
+
+@pytest.mark.platforms("linux")
+@pytest.mark.parametrize("hooks,reason,needle", [
+    ("{ path=/bin/true ; argv[]=/bin/true ; }", "service_identity_unverified", "(ExecStartPre set)"),
+    ("", "service_account_mismatch", ""),
+])
+def test_refusal_names_the_blocking_system_unit(tmp_path, monkeypatch, hooks, reason, needle):
+    from hermes_cli import gateway as gw
+    from hermes_cli import gateway_runtime_service as service
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    home = tmp_path / ".hermes"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    empty = ("Environment", "EnvironmentFiles", "PassEnvironment", "UnsetEnvironment", "PAMName",
+             "RootDirectory", "RootImage", "ExecCondition", "DropInPaths", "ExecStart")
+    props = dict.fromkeys(empty, "") | dict(LoadState="loaded", ActiveState="inactive", UnitFileState="enabled",
+                                            User="", DynamicUser="no", ExecStartPre=hooks)
+
+    def boundary(argv, **kw):
+        if "show-environment" in argv:
+            out = ""
+        elif "--user" in argv:
+            out = "LoadState=not-found\n"
+        else:
+            out = "".join(f"{key}={value}\n" for key, value in props.items())
+        return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", boundary)
+    monkeypatch.setattr("hermes_cli.service_manager._s6_running", lambda: False)
+    monkeypatch.setattr(gw, "_systemctl_cmd",
+                        lambda system=False: ["systemctl"] if system else ["systemctl", "--user"])
+    monkeypatch.setattr(service, "_exists", lambda path: str(path).startswith("/etc/systemd/system/"))
+    monkeypatch.setattr(os, "getuid", lambda: 4321)  # the unit (User= empty) runs as root, not as this caller
+
+    with pytest.raises(service.RuntimeStartError) as refused:
+        service.discover_existing_gateway_service(home, deadline=time.monotonic() + 5)
+
+    assert refused.value.reason == reason
+    assert "hermes-gateway.service (system scope)" in refused.value.detail
+    assert needle in refused.value.detail

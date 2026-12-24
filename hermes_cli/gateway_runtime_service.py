@@ -159,9 +159,12 @@ def _systemd(home: Path, deadline: float) -> ExistingService | None:
             continue
         except ValueError as exc:
             reason = str(exc)
+            # Name the unit: it can belong to another account's install, which this user cannot guess.
+            blocking = f"{unit} ({'system' if system else 'user'} scope)"
             if reason in {"profile_mismatch", "service_account_mismatch"}:
-                raise RuntimeStartError(reason) from None
-            raise RuntimeStartError("service_identity_unverified", detail=_unverified_detail(exc)) from None
+                raise RuntimeStartError(reason, detail=blocking) from None
+            raise RuntimeStartError("service_identity_unverified",
+                                    detail=f"{blocking}: {_unverified_detail(exc)}") from None
         found.append(ExistingService("systemd", tuple([*command, "--no-ask-password", "start", unit]),
                                      state != "inactive"))
     if len(found) > 1:

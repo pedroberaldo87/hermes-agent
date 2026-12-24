@@ -235,11 +235,13 @@ def verify_systemd(props: dict[str, str], manager_env: str, home: Path, *, syste
         _unverified("systemctl show omitted an identity property")
     # These can change the execution account, environment, mount namespace, or
     # definitions at start time; show does not expose their resulting identity.
-    if props["DynamicUser"] != "no" or any(props[key] for key in (
+    # Property names only: their values can carry paths and secrets.
+    blocking = ["DynamicUser"] if props["DynamicUser"] != "no" else []
+    blocking += [key for key in (
         "EnvironmentFiles", "PAMName", "RootDirectory", "RootImage", "ExecStartPre", "ExecCondition",
-    )):
-        _unverified("the unit can change its identity at start (DynamicUser, EnvironmentFiles, PAMName, "
-                    "RootDirectory, RootImage, ExecStartPre or ExecCondition)")
+    ) if props[key]]
+    if blocking:
+        _unverified(f"the unit can change its identity at start ({', '.join(blocking)} set)")
     user = props["User"]
     uid = os.getuid()  # windows-footgun: ok — native systemd only
     if user:
