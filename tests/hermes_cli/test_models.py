@@ -1502,3 +1502,25 @@ class TestAzureFoundryPickerCatalog:
         monkeypatch.setattr(_models_mod, "_get_model_config_dict",
                             lambda: {"provider": "azure-foundry", "base_url": "https://b.openai.azure.com/openai/v1"})
         assert _models_mod._credential_fingerprint("azure-foundry") != fp_a
+
+
+def test_fingerprint_ignores_routine_auth_store_writes(tmp_path, monkeypatch):
+    """``updated_at``, pool bookkeeping and other providers' tokens must not drop a cached catalog."""
+    from hermes_cli.models import _credential_fingerprint
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    store = {"updated_at": "a", "providers": {}, "credential_pool": {
+        "openrouter": [{"id": "1", "access_token": "k1", "request_count": 0}]}}
+
+    def fingerprint():
+        (tmp_path / "auth.json").write_text(json.dumps(store), encoding="utf-8")
+        return _credential_fingerprint("openrouter")
+
+    before = fingerprint()
+    store["updated_at"] = "b"
+    store["providers"]["nous"] = {"access_token": "rotated"}
+    store["credential_pool"]["openrouter"][0]["request_count"] = 9
+    assert fingerprint() == before
+
+    store["credential_pool"]["openrouter"][0]["access_token"] = "k2"
+    assert fingerprint() != before
