@@ -135,6 +135,14 @@ def test_normalize_parses_string_envelope_single_dict():
     assert entries == [{"name": "session_search", "arguments": {"query": "x"}}]
 
 
+def test_normalize_parses_string_entries():
+    """#165510: a single entry serialized as a JSON string parses like the object form."""
+    call = {"name": "add_doc", "arguments": {"text": "\\(\\frac{10}{3}x\\)\nnext"}}
+    entries, err = normalize_tool_call_entries({"calls": [json.dumps(call)]})
+    assert err is None
+    assert entries == [call]
+
+
 @pytest.mark.parametrize("parse_site", ["calls_envelope", "entry_arguments"])
 def test_normalize_accepts_literal_newlines_inside_string_values(parse_site):
     """#119640: models leave raw newlines inside long values of a stringified envelope or

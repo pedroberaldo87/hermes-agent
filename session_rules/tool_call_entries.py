@@ -47,6 +47,11 @@ def normalize_tool_call_entries(args: dict) -> tuple[list[dict], str | None]:
 
     entries: list[dict] = []
     for position, raw in enumerate(raw_calls):
+        if isinstance(raw, str):  # one entry serialized on its own, same tolerance as the envelope
+            try:
+                raw = json.loads(raw, strict=False)
+            except json.JSONDecodeError as e:
+                return [], f"tool_call calls[{position}] is not valid JSON: {e}"
         if not isinstance(raw, dict):
             return [], f"tool_call calls[{position}] must be an object with 'name' and 'arguments'"
         name = str(raw.get("name") or "").strip()
