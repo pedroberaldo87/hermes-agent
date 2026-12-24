@@ -441,11 +441,29 @@ def _read_recorded_venv(state: Path) -> Path | None:
         return None
     if not isinstance(value, str):
         raise RuntimeError("invalid dependency environment path")
-    environment = Path(value).resolve()
-    generations = state / "environments"
-    if not environment.is_relative_to(generations.resolve()) or not (environment / "pyvenv.cfg").is_file():
+    generations = (state / "environments").resolve()
+    environment = respelled_under(Path(value).resolve(), generations)
+    if not environment.is_relative_to(generations) or not (environment / "pyvenv.cfg").is_file():
         raise RuntimeError(f"dependency environment is missing or outside this install: {environment}")
     return environment
+
+
+def respelled_under(path: Path, directory: Path) -> Path:
+    """*path* spelled under *directory* when one of its parents is that same directory.
+
+    ``resolve()`` keeps the case it was given, so on a case-insensitive volume a record can name this
+    install's directory in another spelling (``/Volumes/Data`` for ``/Volumes/DATA``). Any other
+    path comes back unchanged.
+    """
+    if path.is_relative_to(directory):
+        return path
+    for parent in path.parents:
+        try:
+            if parent.samefile(directory):
+                return directory / path.relative_to(parent)
+        except OSError:
+            continue
+    return path
 
 
 def venv_bin_dir(venv: Path, *, windows: bool | None = None) -> Path:

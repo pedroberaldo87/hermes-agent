@@ -110,3 +110,24 @@ def test_entry_keeps_isolation_and_pm_off_the_import_path(tmp_path):
             f"print(json.dumps([venv_only_dep.VALUE, {str(entry.parent)!r} in sys.path]))")
     assert _run([sys.executable, "-I", "-S", str(entry), str(site_packages(venv)), "-c", code],
                 tmp_path) == ["from the venv", False]
+
+
+def test_a_recorded_venv_spelled_in_another_case_is_still_this_installs(tmp_path):
+    from pm import environments
+
+    root = tmp_path / "checkout"
+    root.mkdir()
+    state = environments.install_state_dir(root)
+    generation = state / "environments" / "g1"
+    generation.mkdir(parents=True)
+    (generation / "pyvenv.cfg").write_text("", encoding="utf-8")
+    respelled = state / "ENVIRONMENTS" / "g1"
+    if not respelled.exists():
+        pytest.skip("needs a case-insensitive filesystem")
+    (state / "facts.json").write_text(
+        json.dumps({"packages": {"venv": {"environment": str(respelled)}}}), encoding="utf-8")
+
+    assert environments.committed_venv(root) == generation.resolve()
+    # The stamp check reads the same record: a respelled one must not ask for a rebuild.
+    from pm.install import _runtime_state_matches
+    assert _runtime_state_matches({"stamp": "s", "environment": str(respelled)}, "s", project_root=root)

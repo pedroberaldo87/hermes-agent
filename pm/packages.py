@@ -953,7 +953,7 @@ class Venv(StatePackage):
         is left out (the caller reports it) instead of refusing the whole graph.
         """
         import uuid
-        from pm.environments import install_state_dir, mark_generation, runtime_facts_path
+        from pm.environments import install_state_dir, mark_generation, respelled_under, runtime_facts_path
         from pm.environment import managed_environment  # noqa: TID251
         from pm.lock import Facts
         from pm.native_build import source_build_environment
@@ -981,10 +981,10 @@ class Venv(StatePackage):
             if repair and ("environment" in prior or "resolved_lock" in prior):
                 if not all(isinstance(prior.get(key), str) and prior[key] for key in ("environment", "resolved_lock")):
                     raise InstallError(self.name, "recorded dependency paths are incomplete; refusing to drop plugins")
-                recorded = Path(prior["resolved_lock"]).resolve()
-                previous = Path(prior["environment"]).resolve().parent
-                generations = install_state_dir(project) / "environments"
-                if (previous.parent != generations.resolve() or recorded != previous / "workspace" / "uv.lock"
+                generations = (install_state_dir(project) / "environments").resolve()
+                recorded = respelled_under(Path(prior["resolved_lock"]).resolve(), generations)
+                previous = respelled_under(Path(prior["environment"]).resolve(), generations).parent
+                if (previous.parent != generations or recorded != previous / "workspace" / "uv.lock"
                         or not recorded.is_file()):
                     raise InstallError(self.name, "recorded dependency lock is missing; refusing to drop plugins")
                 replay = recorded.parent
