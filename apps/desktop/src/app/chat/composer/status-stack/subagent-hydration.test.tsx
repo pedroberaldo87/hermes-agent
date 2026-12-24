@@ -3,10 +3,20 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import * as gateway from '@/store/gateway'
-import { _resetSessionOwnerHintsForTests, setSessionOwnerHint } from '@/store/session'
+import {
+  _resetSessionOwnerHintsForTests,
+  forgetSessionOwnerHintsForSession,
+  setSessionOwnerHint
+} from '@/store/session'
 import { $delegationOutcomesBySession, $subagentsBySession, upsertSubagent } from '@/store/subagents'
 
 import { ComposerStatusStack } from './index'
+
+// Hints are kept per route: a second one without dropping the first leaves the owner ambiguous, not moved.
+function moveSessionOwner(connectionId: string) {
+  forgetSessionOwnerHintsForSession('parent')
+  setSessionOwnerHint('parent', { connectionId, profile: 'research' })
+}
 
 vi.stubGlobal(
   'ResizeObserver',
@@ -92,7 +102,7 @@ it('keeps updating the transcript after the session owner changes', async () => 
   fireEvent.click(await screen.findByRole('button', { name: /Moving work/ }))
   await screen.findByText('from first-owner')
 
-  act(() => setSessionOwnerHint('parent', { connectionId: 'second-owner', profile: 'research' }))
+  act(() => moveSessionOwner('second-owner'))
 
   await screen.findByText('from second-owner', {}, { timeout: 4_000 })
 })
@@ -119,7 +129,7 @@ it('ignores a late transcript failure from the former session owner', async () =
   fireEvent.click(await screen.findByRole('button', { name: /Moving work/ }))
   await waitFor(() => expect(failFormerOwner).toBeDefined())
 
-  act(() => setSessionOwnerHint('parent', { connectionId: 'second-owner', profile: 'research' }))
+  act(() => moveSessionOwner('second-owner'))
   await act(async () => failFormerOwner?.(new Error('former owner gone')))
 
   expect(screen.queryByText('Live transcript unavailable')).toBeNull()
