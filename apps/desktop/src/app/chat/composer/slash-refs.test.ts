@@ -25,6 +25,13 @@ describe('slashCommandMatches', () => {
     ])
   })
 
+  it('keeps a plugin skill name whole across its namespace colon', () => {
+    expect(commands('/plugin:some-skill then /plugin:other ')).toEqual([
+      'skill:/plugin:some-skill',
+      'skill:/plugin:other'
+    ])
+  })
+
   it('leaves a path alone — /usr/local/bin is not a command', () => {
     expect(commands('see /usr/local/bin ')).toEqual([])
   })

@@ -135,9 +135,9 @@ const HERMES_DIRECTIVE_RE = referenceRe()
 //
 // Unlike the composer's caret-anchored trigger, this scans finished text, so
 // it must reject a token that continues into a path: `/usr/local/bin` would
-// otherwise chip as `/usr`. `(?![\w-]*\/)` requires the token to end at
-// something other than another slash.
-const SLASH_SKILL_RE = /(?<=^|\s)\/([a-zA-Z][\w-]*)(?![\w-]*\/)/g
+// otherwise chip as `/usr`. `(?![\w:-]*\/)` requires the token to end at
+// something other than another slash. One `:segment` covers plugin skills.
+const SLASH_SKILL_RE = /(?<=^|\s)\/([a-zA-Z][\w-]*(?::[\w-]+)?)(?![\w:-]*\/)/g
 
 // The optimistic attachment ref for an OS-dropped image is a Markdown image
 // wrapping a renderer-local object URL (`![alt](blob:file:///…)`) — a string

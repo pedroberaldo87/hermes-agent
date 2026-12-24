@@ -11,6 +11,17 @@ describe('detectTrigger', () => {
     expect(detectTrigger('/skill')).toEqual({ kind: '/', query: 'skill', tokenLength: 6, value: 'skill' })
   })
 
+  it('keeps the slash trigger live through a plugin skill namespace', () => {
+    expect(detectTrigger('/plugin:')).toEqual({ kind: '/', query: 'plugin:', tokenLength: 8, value: 'plugin:' })
+    expect(detectTrigger('use /plugin:skill')).toEqual({
+      inline: true,
+      kind: '/',
+      query: 'plugin:skill',
+      tokenLength: 13,
+      value: 'plugin:skill'
+    })
+  })
+
   it('detects a bare at-mention trigger with an empty query', () => {
     expect(detectTrigger('@')).toEqual({ kind: '@', query: '', tokenLength: 1, value: '' })
   })

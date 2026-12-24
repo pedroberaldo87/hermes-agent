@@ -19,7 +19,7 @@ import {
 // A command token starts a word and doesn't continue into a path: `/usr/local`
 // is a path, not a `/usr` command. Same shape the sent message uses to decide
 // what renders as a pill, so the composer and the transcript agree.
-const SLASH_COMMAND_RE = /(?<=^|\s)\/([a-zA-Z][\w-]*)(?![\w-]*\/)/g
+const SLASH_COMMAND_RE = /(?<=^|\s)\/([a-zA-Z][\w-]*(?::[\w-]+)?)(?![\w:-]*\/)/g
 
 export interface SlashCommandMatch {
   /** The command with its leading slash, e.g. `/clean`. */
