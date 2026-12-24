@@ -195,6 +195,20 @@ def test_include_unconfigured_appends_canonical_skeletons():
     assert all(r["total_models"] == 0 for r in skeletons)
 
 
+def test_picker_hints_keep_a_credentialed_canonical_row_with_no_models_authenticated():
+    """A stale cache can leave a configured provider with no models for one open; that is not
+    a missing key."""
+    from hermes_cli.inventory import _apply_picker_hints
+    from hermes_cli.model_switch_providers import _PickerBuild
+
+    build = _PickerBuild("", "", "", None, True, False, False, False, False, set(), {})
+    build.add_builtin_row("deepseek", "DeepSeek", False, [], "canonical")
+    _apply_picker_hints(build.results)
+
+    assert build.results[0]["authenticated"] is True
+    assert "warning" not in build.results[0]
+
+
 def test_explicit_only_filters_ambient_credentials_but_keeps_current_and_custom_rows():
     rows = [
         {"slug": "openai-codex", "name": "OpenAI Codex", "models": ["gpt-5.4"],

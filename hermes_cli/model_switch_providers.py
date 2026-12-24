@@ -892,6 +892,10 @@ class _PickerBuild:
             "slug": slug, "name": name, "is_current": is_current, "is_user_defined": False,
             "models": _cap_models(model_ids, self.max_models, slug if uncapped_ok else ""),
             "total_models": len(model_ids), "source": source}
+        # Empty "canonical" rows also name the unconfigured skeletons; this one passed the credential
+        # gate, so a cold catalog must not read as "no key".
+        if source == "canonical":
+            row["authenticated"] = True
         if slug == "nous":
             # Free-tier identity: one row "Nous · free tier" / nous/welcome, or no row when
             # nous.guest is off. Still marks the slug seen so a later lap cannot re-emit it.
