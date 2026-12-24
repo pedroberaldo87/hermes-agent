@@ -99,8 +99,8 @@ from hermes_cli.backup import (
     _is_link_path,
     _iter_backup_files,
     _prune_prefixed_zips,
-    _write_zip_file,
 )
+from hermes_cli.backup_atomic import _write_zip_file
 from hermes_cli.backup_restore import (
     _apply_restored_file_metadata,
     _auth_restore_target,

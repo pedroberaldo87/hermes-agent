@@ -20,11 +20,12 @@ from hermes_constants import (
 )
 from persistence.core.admin import AdminUnsupported
 from persistence_assembly import open_store_admin, profile_scope, store_exists
+from pm.filesystem import long_root
 from sqlite_support import RETIRED_GENERATION_DIR_SUFFIX, is_zeroed_sqlite_file
 
 from agent.provider_media import GENERATED_SUBDIR
 from hermes_cli.archive_safe import archive_parts_or_empty, normalize_archive_parts
-from hermes_cli.backup_atomic import _atomic_output_path, publish_private_tree
+from hermes_cli.backup_atomic import _atomic_output_path, _write_zip_file, publish_private_tree
 from hermes_cli.backup_integrity import verify_sqlite_integrity
 from hermes_cli.backup_sqlite import _safe_copy_db
 from hermes_cli.backup_staging import print_backup_residue, prune_backup_staging, staged_backup_file, sweep_backup_folders, warn_legacy_backup_file
@@ -367,38 +368,6 @@ def _snapshot_db(src: Path, dst: Path) -> bool:
     return not isinstance(admin, AdminUnsupported) and admin.backup_to(dst)
 
 
-def _discard_failed_zip_members(zf: zipfile.ZipFile, filelist_len: int) -> None:
-    """Drop the member(s) created by a failed write, both from the central directory and the file.
-
-    ZipFile.write finalizes its destination member while unwinding a source-read
-    failure, so the partial bytes can otherwise become a CRC-valid archive member.
-    This runs immediately after that failed write, so the dropped bytes are the tail
-    of the file: truncate at the first dropped local header and rewind start_dir so
-    later members overwrite it. Leaving the bytes (with a valid local header) would
-    still expose a ghost member to streaming readers. Rebuilding NameToInfo from the
-    surviving file list also restores the previous entry when a duplicate name failed.
-    """
-    if len(zf.filelist) <= filelist_len:
-        return
-    offset = zf.filelist[filelist_len].header_offset
-    zf.fp.seek(offset)
-    zf.fp.truncate()
-    zf.start_dir = offset
-    del zf.filelist[filelist_len:]
-    zf.NameToInfo.clear()
-    zf.NameToInfo.update((info.filename, info) for info in zf.filelist)
-
-
-def _write_zip_file(zf: zipfile.ZipFile, path: Path, arcname: str) -> None:
-    """Write one member while keeping a failed partial write out of the central directory."""
-    filelist_len = len(zf.filelist)
-    try:
-        zf.write(path, arcname=arcname)
-    except Exception:
-        _discard_failed_zip_members(zf, filelist_len)
-        raise
-
-
 def _zip_sqlite_snapshot(zf: zipfile.ZipFile, abs_path: Path, rel_path: Path, out_path: Path) -> Optional[int]:
     """Add a WAL-safe snapshot of *abs_path* to *zf*; return its byte size, or None on failure.
 
@@ -418,7 +387,7 @@ def _vanished_since_scan(path: Path, exc: BaseException) -> bool:
     if not isinstance(exc, FileNotFoundError):
         return False
     try:
-        path.lstat()
+        long_root(path).lstat()  # Windows also reports a path past MAX_PATH as not found
     except FileNotFoundError:
         return True
     except OSError:
