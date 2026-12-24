@@ -495,8 +495,14 @@ class CredentialPoolSelectionMixin:
                 with self._store_synced(counters=True):
                     return self._select_unlocked(model=model, endpoint_url=endpoint_url)
             except TimeoutError as exc:
-                # A busy store only costs the bookkeeping: serve from the rows already loaded, uncounted.
-                cached = _serving(eligible_pool_entries(self._entries, model=model), endpoint_url)
+                # A busy store only costs the bookkeeping. auth.json is replaced atomically, so it still reads
+                # without the lock: a row removed or benched since this pool loaded is not handed out, and
+                # neither is one that is due a refresh or an opted-out Claude Code login.
+                from agent.credential_sources import claude_code_row_off
+                from hermes_cli.auth import _entry_ids, read_credential_pool
+                self._adopt_store_rows(_entry_ids(read_credential_pool(self.provider)), counters=False)
+                cached = [e for e in _serving(eligible_pool_entries(self._entries, model=model), endpoint_url)
+                          if not claude_code_row_off(self.provider, e) and not self._entry_needs_refresh(e)]
                 if not cached:
                     raise
                 logger.warning("%s pool: selecting from cached rows without recording the pick: %s",

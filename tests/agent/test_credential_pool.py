@@ -1889,3 +1889,8 @@ def test_select_serves_cached_rows_while_the_auth_store_is_busy(tmp_path, monkey
     entry = pool.select()
 
     assert entry is not None and entry.id == "key-a"
+
+    # A removal already on disk still binds: the busy lock never brings the key back.
+    _write_auth_store(tmp_path, {"version": 1, "credential_pool": {"openrouter": []}})
+    with pytest.raises(TimeoutError):
+        pool.select()
