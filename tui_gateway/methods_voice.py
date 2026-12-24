@@ -95,7 +95,15 @@ def _stop_session_voice_capture(session_id) -> None:
     with contextlib.suppress(Exception):
         from hermes_cli.voice import stop_continuous
         stop_continuous()
+    _release_voice_mic()  # before wake resumes: it takes the microphone back
     _resume_voice_wake()
+
+
+def _release_voice_mic() -> None:
+    """Voice mode went off: close the idle recorder's input stream."""
+    with contextlib.suppress(Exception):
+        from hermes_cli.voice import release_microphone
+        release_microphone()
 
 
 def _capture_live() -> bool:
@@ -130,6 +138,7 @@ def _end_voice_chat(*, stop_loop: bool, stop_tts: bool) -> None:
         with contextlib.suppress(Exception):
             from hermes_cli.voice import stop_continuous
             stop_continuous()
+    _release_voice_mic()
     if stop_tts:
         with contextlib.suppress(Exception):
             _tts_stream_stop(user_barge=False)
@@ -687,6 +696,7 @@ def _voice_toggle_mode(rid, params: dict) -> dict:
             pass
         except Exception as e:
             logger.warning("voice: stop_continuous failed during toggle off: %s", e)
+        _release_voice_mic()
         _set_voice_tts(False)  # TTS is toggled independently later
     return _ok(rid, _voice_status_payload(stop_hint=stop_hint))
 

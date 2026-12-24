@@ -230,6 +230,24 @@ class TestContinuousAPI:
         assert voice.stop_continuous() is None
         assert voice.is_continuous_active() is False
 
+    def test_release_microphone_shuts_down_the_idle_recorder(self, monkeypatch):
+        """A take that already ended leaves the stream open; voice off must close it."""
+        from hermes_cli import voice
+
+        shutdowns = []
+
+        class FakeRecorder:
+            def shutdown(self):
+                shutdowns.append(True)
+
+        monkeypatch.setattr(voice, "_continuous_active", False)
+        monkeypatch.setattr(voice, "_continuous_recorder", FakeRecorder())
+
+        voice.release_microphone()
+
+        assert shutdowns == [True]
+        assert voice._continuous_recorder is None
+
     def test_double_start_is_idempotent(self, monkeypatch):
         """A second start_continuous while already active is a no-op — prevents
         two overlapping capture threads fighting over the microphone when the

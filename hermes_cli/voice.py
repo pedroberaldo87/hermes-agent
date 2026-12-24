@@ -432,6 +432,22 @@ def stop_continuous(force_transcribe: bool = False) -> None:
     _finish_stop(on_status)
 
 
+def release_microphone() -> None:
+    """Close the idle continuous recorder's input stream (voice mode off, like CLI ``/voice off``).
+
+    ``stop_continuous`` keeps the recorder, and with it the open stream, for the next take.
+    No-op while a loop is running; the next ``start_continuous`` builds a new recorder.
+    """
+    global _continuous_recorder
+
+    with _continuous_lock:
+        if _continuous_active:
+            return
+        rec, _continuous_recorder = _continuous_recorder, None
+    if rec is not None:
+        _safe_call(rec.shutdown, warn="failed to release the microphone: %s")
+
+
 def _finish_forced_stop(wav_path: Optional[str], callbacks: tuple, track_no_speech: bool) -> None:
     """Background tail of ``stop_continuous(force_transcribe=True)``: transcribe, deliver, tally."""
     on_transcript, on_status, on_silent_limit, on_stop_phrase = callbacks
