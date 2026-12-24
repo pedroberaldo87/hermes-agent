@@ -192,3 +192,15 @@ async def test_a_terminal_receipt_finishes_the_reply_like_message_complete():
     assert chunks[1].message_id and chunks[1].message_id != chunks[2].message_id
     closed = [u for u in sent if u.session_update == 'tool_call_update']
     assert [(u.tool_call_id, u.status) for u in closed] == [('c1', 'failed')]
+
+
+@pytest.mark.asyncio
+async def test_another_viewers_prompt_reaches_the_editor_and_its_own_is_not_echoed():
+    agent = GatewayACPAgent()
+    agent._conn = AsyncMock()
+    agent._own_inputs["mine"] = None
+    for submission_id, text in (("mine", "typed in the editor"), ("desktop", "typed on desktop")):
+        await agent._project({"session_id": "s", "type": "message.start", "admission_id": submission_id,
+                              "payload": {"user_submission_id": submission_id, "user_text": text}})
+    updates = [call.kwargs["update"] for call in agent._conn.session_update.await_args_list]
+    assert [(u.session_update, u.content.text) for u in updates] == [("user_message_chunk", "typed on desktop")]

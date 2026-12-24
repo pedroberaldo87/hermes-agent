@@ -1,11 +1,14 @@
 """How a gateway turn's reply reaches the editor: ``messageId`` grouping, exactly-once final text, tool and
 permission bubbles closed. Mixed into ``GatewayACPAgent``, whose state
-(``_conn``, ``_streamed``, ``_segments``, ``_tool_args``, ``_message_ids``, ``_cut``) it reads and updates."""
+(``_conn``, ``_streamed``, ``_segments``, ``_tool_args``, ``_message_ids``, ``_cut``, ``_own_inputs``) it reads
+and updates."""
 from __future__ import annotations
 
 import logging
+import uuid
 
 import acp
+from acp.schema import TextContentBlock, UserMessageChunk
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +94,16 @@ class GatewayReplyMixin:
                 if isinstance(todos, list) else None
         if update is not None and self._conn:
             await self._conn.session_update(session_id=editor_id, update=update)
+
+    async def _project_peer_prompt(self, editor_id, payload):
+        """A prompt another viewer (Desktop, TUI) sent into this session, from ``message.start``.
+        The editor already shows the ones it submitted itself."""
+        text, submission_id = payload.get("user_text"), payload.get("user_submission_id")
+        if not self._conn or not isinstance(text, str) or not text.strip() or submission_id in self._own_inputs:
+            return
+        await self._conn.session_update(session_id=editor_id, update=UserMessageChunk(
+            session_update="user_message_chunk", content=TextContentBlock(type="text", text=text),
+            message_id=str(uuid.uuid4())))
 
     def _close_segment(self, aid):
         streamed = self._streamed.pop(aid, "")

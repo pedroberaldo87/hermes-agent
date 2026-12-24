@@ -109,6 +109,8 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
         # Session -> input_ids currently on the wire (prompt.submit in flight) or whose ack was
         # lost; Stop/Close cancels/tombstones them with owned admissions in one queued-first batch.
         self._inflight_inputs: dict[str, set[str]] = {}
+        # Input ids this editor submitted (bounded LRU): their ``message.start`` is not echoed back.
+        self._own_inputs: dict[str, None] = {}
         self._unacked_inputs: dict[str, set[str]] = {}
         # Input ids whose cancellation/tombstone the authority already confirmed (bounded LRU),
         # so a late transport failure on the submit RPC never resurrects a dead retry identity.
@@ -911,6 +913,9 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
     async def _submit_prompt(self, session_id, retry_key, input_id, staged, submit):
         self._enter_submitting(session_id)
         self._inflight_inputs.setdefault(session_id, set()).add(input_id)
+        self._own_inputs[input_id] = None
+        while len(self._own_inputs) > 256:
+            self._own_inputs.pop(next(iter(self._own_inputs)))
         try:
             # Inside the try: a failed reconnect is as ambiguous for a retained identity as a lost ack.
             client = await self._client()
@@ -1278,6 +1283,9 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
             task = self._permissions.pop((sid, payload["prompt_id"], payload["execution_generation"]), None)
             if task:
                 task.cancel()
+            return
+        if kind == "message.start":
+            await self._project_peer_prompt(editor_id, payload)
             return
         if kind in {"reasoning.delta", "todo.updated"}:
             await self._project_side_update(kind, sid, editor_id, payload)
