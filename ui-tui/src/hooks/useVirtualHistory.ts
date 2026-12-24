@@ -91,12 +91,15 @@ export const virtualHistorySnapshotKey = (s?: ScrollBoxHandle | null): string =>
     return 'none'
   }
 
-  const target = safeUnsignedGeometry(safeUnsignedGeometry(s.getScrollTop()) + safeSignedGeometry(s.getPendingDelta()))
+  const top = safeUnsignedGeometry(s.getScrollTop())
+  const target = safeUnsignedGeometry(top + safeSignedGeometry(s.getPendingDelta()))
 
   const bin = Math.floor(target / QUANTUM)
   const viewportHeight = safeUnsignedGeometry(s.getViewportHeight())
 
-  return `${s.isSticky() ? ~bin : bin}:${viewportHeight}`
+  // The renderer drains pendingDelta into scrollTop without moving the target. A large scroll can
+  // leave the mounted range short of it, so progress of scrollTop itself must also re-render.
+  return `${s.isSticky() ? ~bin : bin}:${Math.floor(top / QUANTUM)}:${viewportHeight}`
 }
 
 const upperBound = (arr: ArrayLike<number>, target: number, length = arr.length) => {

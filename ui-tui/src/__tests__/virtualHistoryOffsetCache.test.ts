@@ -134,6 +134,18 @@ describe('useVirtualHistory offset cache reuse', () => {
     expect([...cache]).toEqual([['active', 3]])
   })
 
+  it('changes the snapshot key while a pending scroll drains toward an unchanged target', () => {
+    const at = (top: number, pending: number) =>
+      virtualHistorySnapshotKey({
+        getPendingDelta: () => pending,
+        getScrollTop: () => top,
+        getViewportHeight: () => 20,
+        isSticky: () => false
+      } as ScrollBoxHandle)
+
+    expect(at(200, -180)).not.toBe(at(120, -100))
+  })
+
   it('includes viewport height in the external-store snapshot key', () => {
     const base = {
       getPendingDelta: () => 0,
