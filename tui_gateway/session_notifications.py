@@ -267,7 +267,7 @@ def _notif_slash_loop_tick(rid: str, sid: str, session: dict, mgr, wakeup: str) 
         if out := str(payload.get("output") or "").strip():
             _notif_loop_status(sid, out)
         if payload.get("type") == "send" and payload.get("message"):
-            if not _notif_claim_turn(session):
+            if session.get("queued_prompt") or not _notif_claim_turn(session):
                 mgr.abandon_tick()
                 _publish_session_control_snapshot(sid, session)  # back to the countdown, not "running now"
                 return
@@ -322,8 +322,8 @@ def _maybe_fire_tui_heartbeat_tick(sid: str, session: dict) -> None:
     mgr = HeartbeatManager(session_id=sid_key)
     if not mgr.is_active() or not mgr.state.is_due() or _notif_gateway_owns_heartbeat(session, sid_key):
         return  # not due, or the gateway poller owns the routed conversation — stays due there
-    if not _notif_claim_turn(session):
-        return  # busy — the tick coalesces to the next idle poll
+    if session.get("queued_prompt") or not _notif_claim_turn(session):
+        return  # busy, or the user goes first — the tick coalesces to the next idle poll
     claim = session.get("_notif_turn_claim")
     if not (prompt := mgr.due_prompt()):
         _notif_release_turn(session)
@@ -405,8 +405,8 @@ def _maybe_fire_tui_loop_tick(sid: str, session: dict) -> None:
     mgr = LoopManager(session_id=sid_key)
     if not mgr.is_due() or goal_blocks_loop_tick(sid_key) or _loop_route_is_gateway_chat(mgr.state):
         return  # not due, or the gateway's wakeup scanner owns the routed chat — stays due there
-    if not _notif_claim_turn(session):
-        return  # busy — stays due, next poll retries
+    if session.get("queued_prompt") or not _notif_claim_turn(session):
+        return  # busy, or the user goes first — stays due, next poll retries
     claim = session.get("_notif_turn_claim")
     if not (wakeup := mgr.fire_tick()):
         _notif_release_turn(session)
@@ -620,7 +620,7 @@ def _notif_poll_kanban_scoped(sid: str, session: dict) -> None:
                             platform="tui", diagnostic=isinstance(text, DiagnosticText))
     if texts:
         session.setdefault("_kanban_pending", []).extend(texts)
-    if not session.get("_kanban_pending") or not _notif_claim_turn(session):
+    if not session.get("_kanban_pending") or session.get("queued_prompt") or not _notif_claim_turn(session):
         return
     with session["history_lock"]:
         pending = session.get("_kanban_pending") or []
@@ -631,9 +631,14 @@ def _notif_poll_kanban_scoped(sid: str, session: dict) -> None:
         session["_kanban_pending"] = [text for text in pending if split and isinstance(text, DiagnosticText) != diagnostic]
     from session_rules.display_kinds import INTERNAL_NOTIFICATION_DISPLAY_KIND, notice_presentation
     with contextlib.suppress(Exception):
-        _notif_submit(f"__notif__{int(time.time() * 1000)}", sid, session, "\n".join(batch),
-                      "kanban notification dispatch failed", display_kind=INTERNAL_NOTIFICATION_DISPLAY_KIND,
-                      display_metadata=notice_presentation({"notification_category": "diagnostic"} if diagnostic else None))
+        if not _notif_submit(f"__notif__{int(time.time() * 1000)}", sid, session, "\n".join(batch),
+                             "kanban notification dispatch failed", display_kind=INTERNAL_NOTIFICATION_DISPLAY_KIND,
+                             report_ownership_refusal=False,
+                             display_metadata=notice_presentation({"notification_category": "diagnostic"} if diagnostic else None)):
+            # Refused at admission (another surface holds the chat): the events are cursor-claimed, so keep
+            # them ahead of newer ones for the next kanban poll.
+            with session["history_lock"]:
+                session["_kanban_pending"] = batch + (session.get("_kanban_pending") or [])
 
 
 def _notif_defer_event(evt, claim, put=None):
@@ -753,7 +758,7 @@ def _notif_handle_event(sid, session, evt, emitted, registry, fmt, deferred, com
     if completions is not None and evt_type in _TURN_BATCH_TYPES:
         completions.append((evt, text))
         return True
-    if not _notif_claim_turn(session):
+    if session.get("queued_prompt") or not _notif_claim_turn(session):
         queue.put(evt)
         if deferred is not None:
             return False
@@ -769,7 +774,7 @@ def _notif_dispatch_completions(sid, session, notifications, registry, deferred)
 
     if not notifications:
         return
-    if not _notif_claim_turn(session):
+    if session.get("queued_prompt") or not _notif_claim_turn(session):
         for event, _text in notifications:
             (deferred.append if deferred is not None else registry.completion_queue.put)(event)
         if deferred is None:
@@ -918,6 +923,13 @@ def _notification_poller_scoped_loop(stop_event: threading.Event, sid: str, sess
     last_kanban_poll = last_loop_poll = 0.0
     while not stop_event.is_set() and not session.get("_finalized"):
         now = time.monotonic()
+        # ``running`` is released before the post-turn drain takes a queued user prompt, so every wake-up below
+        # yields while one is waiting; an idle one is drained here so that it cannot stay queued.
+        if session.get("queued_prompt") and not session.get("running") and not session.get("_turn_cancel_requested"):
+            try:
+                _drain_queued_prompt(f"__queued__{int(time.time() * 1000)}", sid, session)  # ty: ignore[unresolved-reference]  # bound by method_ctx
+            except Exception as drain_exc:  # health: allow BLE001 -- poller boundary: a failed drain is logged, the thread lives
+                _notif_log_failure("queued prompt drain failed", drain_exc)
         # Completions whose owner process died after this one started (#97202); throttled per profile home.
         async_delegation.maybe_sweep_orphaned_completions(queue)
         # /loop and /heartbeat wakeup drivers: fire a due tick for THIS session while idle (same claim-under-lock
