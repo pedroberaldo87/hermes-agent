@@ -215,8 +215,10 @@ def _user_image_display_text(content: Any) -> str | None:
     from agent.context_references import format_reference_value
     if "\n\n[Image attached at: " in text:
         caption, hints = text.split("\n\n[Image attached at: ", 1)
-        if not caption or caption == "What do you see in this image?":
+        if not caption:
             return None
+        # An image-only turn stores a stock caption: the user typed nothing, so show only the images.
+        caption = "" if caption == "What do you see in this image?" else caption
         hints, placeholders = _strip_trailing_screenshot_placeholders(hints)
         raw_matches = [_IMAGE_HINT_RE.fullmatch(line) for line in ("[Image attached at: " + hints).split("\n")]
         matches = [m for m in raw_matches if m is not None]
@@ -225,7 +227,8 @@ def _user_image_display_text(content: Any) -> str | None:
         paths = [match[1] for match in matches]
         if placeholders not in (0, len(paths)):
             return None
-        projected = caption + "\n\n" + "\n".join(f"@image:{format_reference_value(p)}" for p in paths)
+        refs = "\n".join(f"@image:{format_reference_value(p)}" for p in paths)
+        projected = "\n\n".join(x for x in (caption, refs) if x)
     else:
         body, placeholders = _strip_trailing_screenshot_placeholders(text)
         lines = body.splitlines()

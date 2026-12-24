@@ -41,6 +41,18 @@ def test_flattened_screenshot_placeholder_still_projects(tmp_path):
                          {"role": "user", "text": f"Caption\n@image:`{path}`"}]
 
 
+def test_image_only_turn_projects_refs_without_stock_caption(tmp_path):
+    image = tmp_path / "sample shot.png"
+    image.write_bytes(b"image bytes")
+    url = "data:image/png;base64," + base64.b64encode(image.read_bytes()).decode()
+    content = [{"type": "text", "text": f"What do you see in this image?\n\n[Image attached at: {image}]"},
+               {"type": "image_url", "image_url": {"url": url}}]
+
+    displayed = server._history_to_messages([{"role": "user", "content": content}], image_urls=False)
+
+    assert displayed == [{"role": "user", "text": f"@image:`{image}`"}]
+
+
 def test_screenshot_placeholder_without_image_part_stays_unprojected(tmp_path):
     """Text-only rows carry no inline payload to verify against, so they keep whatever was stored."""
     image = tmp_path / "shot.png"
