@@ -50,6 +50,11 @@ _normcase = os.path.normcase
 _INTERPRETER_PREFIX_STRS = tuple(_normcase(os.fspath(p)) for p in _INTERPRETER_PREFIXES)
 
 
+# ``pm.environments._payload_manifest`` asks every checkout whether it is a sealed payload by reading
+# ``<checkout>/../manifest.json``; in a default install that sibling lies inside the real home.
+_PAYLOAD_PROBE_STR = _normcase(os.fspath(Path(__file__).resolve().parent.parent.parent / "manifest.json"))
+
+
 def _within(path: str, prefix: str) -> bool:
     """``Path(path).is_relative_to(prefix)`` for two normalized, case-folded absolute strings."""
     if path == prefix:
@@ -99,6 +104,8 @@ class HomeIOGuard:
             if metadata and (absolute == "/proc" or absolute.startswith("/proc" + os.sep)):
                 return
             resolved = self._refuse_installed_app_change(value, absolute) if destructive else None
+            if not destructive and absolute == _PAYLOAD_PROBE_STR:
+                return
             roots = tuple(_normcase(os.fspath(r)) for r in self.roots())
             # Resolving the root itself (get_default_hermes_root's relative_to
             # probe) reads no state; only its contents are guarded.
