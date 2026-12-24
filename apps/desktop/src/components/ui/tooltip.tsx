@@ -362,8 +362,33 @@ const OVERFLOW_TIP_EPSILON = 2
 function isTruncated(el: HTMLElement): boolean {
   return (
     el.scrollWidth - el.clientWidth > OVERFLOW_TIP_EPSILON ||
-    el.scrollHeight - el.clientHeight > OVERFLOW_TIP_EPSILON
+    el.scrollHeight - el.clientHeight > OVERFLOW_TIP_EPSILON ||
+    isEllipsisClipped(el)
   )
+}
+
+/** `text-overflow: ellipsis` paints for any positive overflow, including the
+ *  sub-2px ones the rounded `scrollWidth` slack above discards. Measure the
+ *  text itself in fractional pixels for labels that can show an ellipsis. */
+function isEllipsisClipped(el: HTMLElement): boolean {
+  const style = window.getComputedStyle(el)
+
+  if (style.textOverflow !== 'ellipsis') {
+    return false
+  }
+
+  const range = document.createRange()
+  range.selectNodeContents(el)
+
+  // Absent without a layout engine.
+  const textWidth = range.getBoundingClientRect?.().width ?? 0
+
+  const inset = [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth].reduce(
+    (sum, value) => sum + (parseFloat(value) || 0),
+    0
+  )
+
+  return textWidth - (el.getBoundingClientRect().width - inset) > 0.1
 }
 
 /**

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { OverflowTip } from '@/components/ui/tooltip'
 
@@ -156,5 +156,30 @@ describe('OverflowTip dismissal', () => {
     act(() => void fireEvent.pointerLeave(title))
 
     expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+})
+
+describe('OverflowTip sub-pixel ellipsis', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('opens for an ellipsized label clipped by less than the rounding slack', () => {
+    render(<Harness label={TITLE} />)
+
+    const title = screen.getByTestId('title')
+    const row = screen.getByTestId('row')
+
+    title.style.textOverflow = 'ellipsis'
+    measure(title, { clientWidth: 184, scrollWidth: 186 })
+    vi.spyOn(title, 'getBoundingClientRect').mockReturnValue({ width: 184 } as DOMRect)
+    vi.spyOn(document, 'createRange').mockReturnValue({
+      getBoundingClientRect: () => ({ width: 185.5 }),
+      selectNodeContents: () => {}
+    } as unknown as Range)
+    stubFocusVisible(row, true)
+    fireEvent.keyDown(title, { key: 'Tab' })
+
+    act(() => row.focus())
+
+    expect(screen.getByRole('tooltip').textContent).toContain(TITLE)
   })
 })
