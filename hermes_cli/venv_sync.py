@@ -144,10 +144,17 @@ def collect_superseded_generations(project_root: Path) -> None:
     import logging
 
     from hermes_cli.runtime_state import collect_generations
+    from pm import paths
+    from pm.download_state import collect_partials
     from pm.environments import install_state_dir
     from pm.runtime import collect_runtime_generations
 
     _forget_answered_sync_failure(Path(project_root))
+    try:
+        # Abandoned downloads: past the grace period and owned by no downloader.
+        collect_partials(paths.partials_root())
+    except OSError as exc:
+        logging.getLogger(__name__).warning("download partial cleanup skipped: %s", exc)
     try:
         removed = collect_generations(project_root) + collect_runtime_generations(
             install_state_dir(project_root) / "pm-runtime")

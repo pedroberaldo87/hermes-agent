@@ -75,3 +75,24 @@ def test_pause_interrupts_an_owner_wait(tmp_path):
     assert stopped_while_locked
     assert len(errors) == 1 and isinstance(errors[0], DownloadPaused)
     assert destination.read_bytes() == b"complete"
+
+
+def test_a_successful_sync_collects_abandoned_partials(tmp_path, monkeypatch):
+    """Partials must not wait for a manual `hermes pm gc`."""
+    from hermes_cli import venv_sync
+    from pm import paths
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
+    partials = tmp_path / "partials"
+    partials.mkdir()
+    monkeypatch.setattr(paths, "partials_root", lambda: partials)
+    stale, fresh = partials / "stale.part", partials / "fresh.part"
+    stale.write_bytes(b"x")
+    fresh.write_bytes(b"x")
+    old = time.time() - 24 * 60 * 60
+    os.utime(stale, (old, old))
+
+    venv_sync.collect_superseded_generations(tmp_path / "project")
+
+    assert not stale.exists()
+    assert fresh.exists()
