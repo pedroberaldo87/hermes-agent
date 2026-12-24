@@ -1795,6 +1795,10 @@ def venv_python_path(venv_dir, *, windows: bool | None = None) -> Path:
 FIRST_PARTY_MODULE_ROOTS = frozenset({
     "agent", "acp_adapter", "cli", "cron", "gateway", "model_tools", "plugins",
     "providers", "tools", "browser", "speech", "approval", "bots", "terminal_backends", "toolsets", "run_agent", "tui_gateway", "utils", "hermes_agent",
+    "batch_runner", "lineage_adoption", "persistence", "persistence_assembly", "pm", "process_identity",
+    "registration_lifecycle", "session_keys", "session_rescue", "session_retention", "session_rules",
+    "sqlite_support", "storage_errors", "storage_limits", "storage_space", "storage_user_copy",
+    "toolset_distributions", "trajectory_compressor",
 })
 
 

@@ -334,3 +334,11 @@ def test_hint_fires_for_each_first_party_root(modname):
     exc = ImportError("cannot import name 'X'")
     exc.name = modname
     assert partial_update_hint(exc), f"expected guidance for {modname}"
+
+def test_every_shipped_top_level_root_gets_partial_update_guidance():
+    """A new top-level module or package must not silently fall outside the first-party set."""
+    root = Path(__file__).resolve().parents[2]
+    shipped = {p.stem for p in root.glob("*.py")} - {"setup"}
+    shipped |= {p.parent.name for p in root.glob("*/__init__.py")} - {"tests", "evals"}
+    missing = sorted(n for n in shipped if not partial_update_hint(ImportError("boom", name=n)))
+    assert missing == []
