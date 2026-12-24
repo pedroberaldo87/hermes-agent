@@ -412,6 +412,20 @@ def _zip_sqlite_snapshot(zf: zipfile.ZipFile, abs_path: Path, rel_path: Path, ou
         return tmp_db.stat().st_size
 
 
+def _vanished_since_scan(path: Path, exc: BaseException) -> bool:
+    """True when a read failed only because *path* was deleted after the scan listed it: a running
+    Hermes removes its own short-lived files, and a file that is gone is not missing from the archive."""
+    if not isinstance(exc, FileNotFoundError):
+        return False
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def _write_zip_entries(
     zf: zipfile.ZipFile, files_to_add: list[tuple[Path, Path]], out_path: Path,
     *, on_db_failure, on_error, on_progress, track_bytes: bool) -> int:
@@ -436,7 +450,10 @@ def _write_zip_entries(
                 if track_bytes:
                     total_bytes += abs_path.stat().st_size
         except (PermissionError, OSError, ValueError) as exc:
-            on_error(rel_path, exc)
+            if _vanished_since_scan(abs_path, exc):
+                logger.debug("backup: %s was deleted before it was read; skipped", rel_path)
+            else:
+                on_error(rel_path, exc)
             continue
         if i % 500 == 0:
             on_progress(i)
@@ -564,7 +581,8 @@ def _run_backup_locked(args, hermes_root: Path) -> bool:
                 _write_zip_file(zf, abs_path, arcname)
                 total_bytes += abs_path.stat().st_size
             except (PermissionError, OSError, ValueError) as exc:
-                errors.append(f"{arcname}: {exc}")
+                if not _vanished_since_scan(abs_path, exc):
+                    errors.append(f"{arcname}: {exc}")
     elapsed = time.monotonic() - t0
     zip_size = out_path.stat().st_size
     logger.info("backup phase=archive status=complete duration_ms=%.1f files=%d errors=%d bytes=%d",
