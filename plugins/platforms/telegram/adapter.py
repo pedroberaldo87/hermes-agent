@@ -2030,17 +2030,20 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                             retryable=True)
                         await self._handoff_polling_fatal_error()
                         return
-                    # The running recovery owns polling: skip the probes so none can hold up this watchdog.
-                    self._polling_not_running_count = 0
-                    next_interval = HEARTBEAT_INTERVAL
-                    continue
-                stuck_task_ref = None
+                else:
+                    stuck_task_ref = None
                 bot = self._app.bot if self._app else None
                 if bot is None:
                     continue
                 # No get_me() ⇒ not a live polling client (torn down / test double): exit, don't spin.
                 if not callable(getattr(bot, "get_me", None)):
                     return
+                # A running recovery owns polling: skip the probes so none can hold up the watchdog. Stays below
+                # the exit above, so a loop with no live client still ends while a recovery runs.
+                if self._recovery_in_flight():
+                    self._polling_not_running_count = 0
+                    next_interval = HEARTBEAT_INTERVAL
+                    continue
                 # Thread deadline: wait_for keeps waiting on a probe that absorbs cancellation.
                 await _await_with_thread_deadline(bot.get_me(), PROBE_TIMEOUT, label="heartbeat get_me", dump_on_blocked_loop=False)
                 # get_me() refreshes PTB's cached bot user: adopt a BotFather rename before routing on it.
