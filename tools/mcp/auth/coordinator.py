@@ -419,8 +419,8 @@ def prepare_oauth_config(server_name: str, server_url: str, oauth_config: dict |
 
     cfg = dict(oauth_config or {})
     _auth_flows.apply_oauth_provider_defaults(cfg, server_name=server_name, server_url=server_url)
-    # Bind the caller's profile home now: the SDK flow reads and writes this storage later, on the
-    # MCP loop, which does not carry the routed profile's override.
+    # Bind the caller's profile home now: the SDK flow reads and writes this storage later, from
+    # MCP-loop work that may not carry the routed profile's override.
     return cfg, _auth_flows.HermesTokenStorage(server_name, hermes_home=get_hermes_home(), server_url=server_url)
 
 

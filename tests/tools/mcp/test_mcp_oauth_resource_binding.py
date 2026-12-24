@@ -64,6 +64,7 @@ def test_storage_keeps_the_profile_home_it_was_built_under(home) -> None:
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
 
     profile = home / "profiles" / "otter"
+    profile.mkdir(parents=True)  # token storage never creates a missing named profile
     token = set_hermes_home_override(profile)
     try:
         _cfg, storage = prepare_oauth_config("reports", URL_A, {})
