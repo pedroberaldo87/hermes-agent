@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useCallback, useRef, useState } from 'react'
 
+import { Tip } from '@/components/ui/tooltip'
+import { useResizeObserver } from '@/hooks/use-resize-observer'
 import { useI18n } from '@/i18n'
 
 import { ListStripButton } from '../master-detail'
@@ -19,10 +21,34 @@ export function DetailHeader({
   pills?: ReactNode
   title: string
 }) {
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const titleRef = useRef<HTMLSpanElement>(null)
+  const [overflowing, setOverflowing] = useState(false)
+
+  const measureOverflow = useCallback(() => {
+    const element = titleRef.current
+
+    setOverflowing(Boolean(title && element && element.scrollWidth - element.clientWidth > 1))
+  }, [title])
+
+  // Observe the stable heading: Tip remounts its child when the label toggles.
+  // A title change re-subscribes, so equal-width replacement text is measured too.
+  useResizeObserver(measureOverflow, headingRef)
+
   return (
     <header>
       <div className="flex min-h-6 flex-wrap items-center gap-2">
-        <h3 className="min-w-0 truncate text-[0.9375rem] font-semibold tracking-tight">{title}</h3>
+        <h3 className="min-w-0 max-w-full text-[0.9375rem] font-semibold tracking-tight" ref={headingRef}>
+          <Tip label={overflowing ? title : undefined}>
+            <span
+              className="block truncate rounded-xs focus-visible:bg-(--chrome-action-hover)"
+              ref={titleRef}
+              tabIndex={overflowing ? 0 : undefined}
+            >
+              {title}
+            </span>
+          </Tip>
+        </h3>
         {pills}
       </div>
       <p className="mt-1 text-[length:var(--conversation-caption-font-size)] leading-(--conversation-caption-line-height) text-(--ui-text-tertiary)">
