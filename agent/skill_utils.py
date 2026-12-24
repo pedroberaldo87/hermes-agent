@@ -280,9 +280,27 @@ def _home_relative(p: Path) -> Path:
 ESSENTIAL_SKILLS: frozenset = frozenset({"hermes-agent"})
 
 
+_LOCAL_SESSION_SOURCES = frozenset({"", "cli", "tui", "desktop"})
+
+
+def resolve_skills_platform(platform: str | None = None) -> str:
+    """The ``skills.platform_disabled`` key in force: *platform*, ``HERMES_PLATFORM``, session
+    ``HERMES_SESSION_PLATFORM``. Local surfaces (CLI, TUI, desktop) bind no platform, only a session
+    source, and take the picker's ``cli`` list; cron runs do not."""
+    from gateway.session_context import get_session_env
+    resolved = platform or os.getenv("HERMES_PLATFORM") or get_session_env("HERMES_SESSION_PLATFORM")
+    if resolved or get_session_env("HERMES_CRON_SESSION"):
+        return resolved or ""
+    source = get_session_env("HERMES_SESSION_SOURCE").strip().lower()
+    # The gateway also has no source outside a turn (slash-command scans): that is not the CLI.
+    if not source and os.getenv("_HERMES_GATEWAY") == "1":
+        return ""
+    return "cli" if source in _LOCAL_SESSION_SOURCES else ""
+
+
 def get_disabled_skill_names(platform: str | None = None) -> set[str]:
     """Disabled skill names from config.yaml with managed-scope pins on top: global list ∪ platform
-    list (*platform* defaults to ``HERMES_PLATFORM`` / ``HERMES_SESSION_PLATFORM``)."""
+    list (platform per :func:`resolve_skills_platform`)."""
     from hermes_cli import managed_scope
     from hermes_cli.config import cfg_get
     # The raw read leaves the managed layer out for the external-dirs cache; disabled names take
@@ -290,8 +308,7 @@ def get_disabled_skill_names(platform: str | None = None) -> set[str]:
     skills_cfg = managed_scope.apply_managed_overlay({"skills": _skills_cfg() or {}}).get("skills")
     if not isinstance(skills_cfg, dict):
         return set()
-    from gateway.session_context import get_session_env
-    resolved_platform = platform or os.getenv("HERMES_PLATFORM") or get_session_env("HERMES_SESSION_PLATFORM")
+    resolved_platform = resolve_skills_platform(platform)
     disabled = _normalize_string_set(skills_cfg.get("disabled"))
     platform_disabled = cfg_get(skills_cfg, "platform_disabled", resolved_platform) if resolved_platform else None
     if platform_disabled is not None:

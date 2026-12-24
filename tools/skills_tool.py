@@ -372,17 +372,14 @@ def _parse_tags(tags_value) -> list[str]:
 
 
 def _is_skill_disabled(*names: str, platform: str | None = None) -> bool:
-    """Any of *names* disabled in config (one config load)? Platform precedence: explicit arg,
-    ``HERMES_PLATFORM``, session ``HERMES_SESSION_PLATFORM``. A globally-disabled skill stays disabled on every platform
+    """Any of *names* disabled in config (one config load)? Platform per
+    :func:`agent.skill_utils.resolve_skills_platform`. A globally-disabled skill stays disabled on every platform
     (keep in sync with agent.skill_utils.get_disabled_skill_names)."""
     try:
+        from agent.skill_utils import resolve_skills_platform
         from hermes_cli.config import load_config
         skills_cfg = load_config().get("skills", {})
-        resolved_platform = platform or os.getenv("HERMES_PLATFORM")
-        if not resolved_platform:
-            with suppress(Exception):
-                from gateway.session_context import get_session_env
-                resolved_platform = get_session_env("HERMES_SESSION_PLATFORM") or ""
+        resolved_platform = resolve_skills_platform(platform)
         platform_disabled = None
         if resolved_platform:
             platform_disabled = cfg_get(skills_cfg, "platform_disabled", resolved_platform)

@@ -309,6 +309,26 @@ def test_managed_scope_disabled_skills_apply_when_the_profile_sets_none(tmp_path
 
 
 
+@pytest.mark.parametrize("source, expected", [("", True), ("tui", True), ("desktop", True), ("telegram", False)])
+def test_cli_disabled_list_applies_to_local_surfaces(tmp_path, monkeypatch, source, expected):
+    """CLI, TUI and desktop bind a session source and no platform (#168090)."""
+    from tools.skills_tool import _is_skill_disabled
+
+    hermes_home = tmp_path / ".hermes"
+    hermes_home.mkdir()
+    (hermes_home / "config.yaml").write_text(
+        "skills:\n  platform_disabled:\n    cli: [skill-a]\n", encoding="utf-8")
+    monkeypatch.setenv("HERMES_HOME", str(hermes_home))
+    for name in ("HERMES_PLATFORM", "HERMES_SESSION_PLATFORM", "HERMES_CRON_SESSION", "_HERMES_GATEWAY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HERMES_SESSION_SOURCE", source)
+    assert ("skill-a" in get_disabled_skill_names()) is expected
+    assert _is_skill_disabled("skill-a") is expected
+    # A gateway slash-command scan has neither platform nor source; it must not take the CLI list.
+    monkeypatch.setenv("_HERMES_GATEWAY", "1")
+    assert ("skill-a" in get_disabled_skill_names()) is (expected and bool(source))
+
+
 def test_skill_config_home_vars_use_subprocess_home(tmp_path, monkeypatch):
     """``~`` / ``$HOME`` / ``${HOME}`` defaults resolve against the HOME tools receive, not the
     control process HOME; other variables keep normal expansion (#12260)."""
