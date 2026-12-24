@@ -129,11 +129,13 @@ class ProviderStreamError(Exception):
 
 
 def _status_code_from_value(value: Any) -> Optional[int]:
-    if isinstance(value, int) and 100 <= value < 600:
+    """HTTP *error* status (400-599) carried by a stream error event. A relay's ``code: 200`` is not
+    one, and reading it as a status hides a disconnect from the classifier."""
+    if isinstance(value, int) and 400 <= value < 600:
         return value
     if not isinstance(value, str):
         return None
-    match = re.search(r"(?:HTTP_STATUS/)?\b([1-5]\d\d)\b", value, re.IGNORECASE)
+    match = re.search(r"(?:HTTP_STATUS/)?\b([45]\d\d)\b", value, re.IGNORECASE)
     return int(match.group(1)) if match else None
 
 

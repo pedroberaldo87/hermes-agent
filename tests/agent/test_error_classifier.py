@@ -1885,6 +1885,17 @@ class TestBodyCarriedStatus:
         assert result.should_fallback is True
 
 
+    def test_stream_error_with_sub_400_code_is_a_disconnect_not_a_status(self):
+        from agent.chat_completion_helpers import _provider_stream_error_from_text
+
+        exc = _provider_stream_error_from_text(
+            'data: {"error": {"code": 200, "message": "Server disconnected without sending a response"}}\n\n',
+            "error",
+        )
+        assert exc.status_code is None
+        assert classify_api_error(exc, provider="openrouter").reason == FailoverReason.timeout
+
+
 class TestStreamingRenderFormatError:
     """Status-less Jinja render failures (LM Studio / llama.cpp) fail over; see #62662."""
 
