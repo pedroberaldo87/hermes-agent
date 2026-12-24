@@ -1380,7 +1380,8 @@ def _print_start_attestation_warning() -> None:
         print(warning)
 
 
-def _report_gateway_start(via: str) -> None:
+def _report_gateway_start(via: str) -> bool:
+    """Print the outcome of a launch; False when no stable gateway showed up."""
     pids = _wait_for_gateway_ready()
     if pids:
         print(f"✓ Gateway started via {via} (PID: {', '.join(map(str, pids))})")
@@ -1393,6 +1394,7 @@ def _report_gateway_start(via: str) -> None:
         print("  (The process may have been created and then killed — e.g. by a parent Job Object, #91675.)")
         print(f"  Check the log for startup errors:\n    type {_hermes_home()}\\logs\\gateway.log\n    type {_hermes_home()}\\logs\\gateway-stdio.log")
         _print_task_run_hint("  Recovery: schtasks /Run /TN {}   (starts the gateway outside any Job Object)")
+    return bool(pids)
 
 
 def _print_next_steps() -> None:
@@ -1782,8 +1784,9 @@ def status(deep: bool = False) -> None:
         print("\nTo install:\n  hermes gateway install")
 
 
-def start() -> None:
-    """Start the gateway using the canonical detached Windows launch path."""
+def start() -> bool | None:
+    """Start the gateway using the canonical detached Windows launch path. False: the launch was
+    made but no gateway came up."""
     _assert_windows()
     _print_start_attestation_warning()   # once: the LAST start's ✓ turned out to be false
     running_pids = _gateway_pids()
@@ -1813,7 +1816,7 @@ def start() -> None:
     # Manual starts use the same console-less direct spawn as restart() and install --start-now;
     # Scheduled Task / Startup entries are only login persistence.
     _spawn_detached()
-    _report_gateway_start("direct spawn")
+    return _report_gateway_start("direct spawn")
 
 
 def _drain_gateway_pid(pid: int, drain_timeout: float) -> bool:

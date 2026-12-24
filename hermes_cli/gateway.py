@@ -5114,7 +5114,9 @@ def _cmd_start(args):
             _no_backend_exit("start", "termux")
         backend = _service_backend()
         if backend is not None:
-            _service_call(backend, "start", system)
+            # Only the Windows backend answers False (launched, but nothing came up).
+            if _service_call(backend, "start", system) is False:
+                sys.exit(1)
         else:
             _handle_no_backend("start", wsl=True, s6=False)
 
@@ -5227,7 +5229,9 @@ def _restart_all_as_host(owner, system: bool, detach: bool = False, owe_online_n
     # Even without a registered task, gateway_windows.start() uses the detached launcher.
     kind = _installed_service_kind_for(is_windows)
     if kind is not None:
-        _service_call(kind, "start", system)
+        # Only the Windows backend answers False (launched, but nothing came up).
+        if _service_call(kind, "start", system) is False:
+            sys.exit(1)
         return
     from hermes_constants import get_routing_process_hermes_home, named_profile_home
     if detach or named_profile_home(get_routing_process_hermes_home()) is not None:

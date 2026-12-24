@@ -15,10 +15,11 @@ All timing knobs are shrunk so no test sleeps longer than ~1s.
 """
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
-from hermes_cli import gateway_windows
+from hermes_cli import gateway as gateway_cli, gateway_windows
 
 
 # ---------------------------------------------------------------------------
@@ -88,11 +89,30 @@ def test_report_gateway_start_failure_is_loud_not_checkmark(monkeypatch, tmp_pat
     monkeypatch.setattr(gateway_windows, "is_task_registered", lambda: True)
     monkeypatch.setattr(gateway_windows, "get_task_name", lambda: "Hermes_Gateway_x")
 
-    gateway_windows._report_gateway_start("direct spawn (PID 7)")
+    assert gateway_windows._report_gateway_start("direct spawn (PID 7)") is False
     out = capsys.readouterr().out
     assert "✓" not in out
     assert "FAILED" in out
     assert "schtasks /Run /TN Hermes_Gateway_x" in out
+
+
+@pytest.mark.parametrize(("came_up", "code"), [(False, 1), (True, 0), (None, 0)])
+def test_gateway_start_exit_code_follows_the_windows_launch_outcome(monkeypatch, came_up, code):
+    """``hermes gateway start`` itself must fail when the launched gateway never showed up."""
+    monkeypatch.setattr(gateway_cli, "_guard_named_profile_under_multiplexer", lambda **k: None)
+    monkeypatch.setattr(gateway_cli, "_dispatch_via_service_manager_if_s6", lambda *a: False)
+    monkeypatch.setattr(gateway_cli, "_service_mgmt_blocked", lambda: False)
+    monkeypatch.setattr(gateway_cli, "_service_backend", lambda: "windows")
+    monkeypatch.setattr(gateway_cli, "_gw_windows", lambda: SimpleNamespace(start=lambda: came_up))
+    args = SimpleNamespace(all=False, force=True, system=False)
+
+    try:
+        gateway_cli._cmd_start(args)
+        exited = 0
+    except SystemExit as exc:
+        exited = exc.code
+
+    assert exited == code
 
 
 # ---------------------------------------------------------------------------
