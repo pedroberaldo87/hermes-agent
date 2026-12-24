@@ -1949,6 +1949,18 @@ def _has_sticky_block(conn: sqlite3.Connection, task_id: str) -> bool:
     return bool(trip) and bool(_json_dict(trip["payload"]).get("sticky"))
 
 
+def _held_for_review(conn: sqlite3.Connection, task_id: str) -> bool:
+    """True for a decompose child created with ``auto_promote_children`` off that
+    no operator promotion, unblock or claim has released yet."""
+    created = _latest_event(conn, task_id, "created")
+    if not _json_dict(_row_get(created, "payload")).get("held_for_review"):
+        return False
+    return conn.execute(
+        "SELECT 1 FROM task_events WHERE task_id = ? "
+        "AND kind IN ('promoted_manual', 'unblocked', 'claimed') LIMIT 1", (task_id,),
+    ).fetchone() is None
+
+
 def _latest_event(
     conn: sqlite3.Connection, task_id: str, kind: str, run_id: Optional[int] = None,
 ) -> Optional[sqlite3.Row]:
@@ -2007,6 +2019,8 @@ def recompute_ready(conn: sqlite3.Connection, failure_limit: int | None = None) 
             cur_status = row["status"]
             if cur_status == "blocked" and _has_sticky_block(conn, task_id):
                 # Explicit human-intervention block; only ``unblock_task`` may exit it.
+                continue
+            if cur_status == "todo" and _held_for_review(conn, task_id):
                 continue
             parents = conn.execute(
                 "SELECT t.status FROM tasks t "

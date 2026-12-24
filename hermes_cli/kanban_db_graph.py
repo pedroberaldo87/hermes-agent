@@ -128,7 +128,9 @@ def decompose_triage_task(
         ).fetchone():
             return None
         child_ids = [
-            _insert_decomposed_child(conn, task_id, root_row, child, author, now)
+            _insert_decomposed_child(
+                conn, task_id, root_row, child, author, now, held=not auto_promote,
+            )
             for child in children
         ]
         # Sibling edges within the decomposed graph.
@@ -159,8 +161,8 @@ def decompose_triage_task(
         _append_event(
             conn, task_id, "decomposed", {"child_ids": child_ids, "root_assignee": root_assignee},
         )
-    # Outside the txn (own IMMEDIATE txn). ``auto_promote=False`` leaves the
-    # children in ``todo`` for manual-review-first workflows.
+    # Outside the txn (own IMMEDIATE txn). ``auto_promote=False`` children are
+    # also marked held, so later sweeps (dispatcher tick) leave them in ``todo``.
     if auto_promote:
         recompute_ready(conn)
     return child_ids
@@ -168,7 +170,7 @@ def decompose_triage_task(
 
 def _insert_decomposed_child(
     conn: sqlite3.Connection, root_id: str, root_row: sqlite3.Row, child: dict,
-    author: Optional[str], now: int,
+    author: Optional[str], now: int, *, held: bool,
 ) -> str:
     """Insert one decomposed child as ``todo`` (linked under the root later so
     the dispatcher only ever sees a coherent graph); returns its id.
@@ -207,8 +209,9 @@ def _insert_decomposed_child(
             root_row["tenant"], now, (author or "decomposer"),
         ),
     )
-    _append_event(
-        conn, new_id, "created", {"by": author or "decomposer", "from_decompose_of": root_id},
-    )
+    created = {"by": author or "decomposer", "from_decompose_of": root_id}
+    if held:
+        created["held_for_review"] = True
+    _append_event(conn, new_id, "created", created)
     inherit_creator_origin(conn, new_id, root_id, created_at=now)
     return new_id

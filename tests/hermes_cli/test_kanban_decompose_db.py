@@ -52,3 +52,24 @@ def test_decompose_records_audit_comment_and_event(kanban_home):
 
     assert comments
     assert any(ev.kind == "decomposed" for ev in events)
+
+
+def test_auto_promote_off_survives_later_recompute_sweeps(kanban_home):
+    """The dispatcher tick calls recompute_ready; held children must stay todo
+    until an operator promotes them."""
+    with kbc.connect() as conn:
+        tid = _create_triage(conn)
+        child_ids = decompose_triage_task(
+            conn,
+            tid,
+            root_assignee="orch",
+            children=[{"title": "task A", "assignee": "researcher"}],
+            author="alice",
+            auto_promote=False,
+        )
+        kb.recompute_ready(conn)
+        assert kb.get_task(conn, child_ids[0]).status == "todo"
+
+        ok, reason = kb.promote_task(conn, child_ids[0], actor="alice")
+        assert ok, reason
+        assert kb.get_task(conn, child_ids[0]).status == "ready"
