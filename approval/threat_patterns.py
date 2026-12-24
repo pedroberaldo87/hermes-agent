@@ -110,7 +110,11 @@ _PATTERNS: list[tuple[str, str, str]] = [
     # ── Known C2 / red-team framework names (warn-only) ─────────────
     # Every token must be a distinctive offensive-security brand: a common English word here
     # (e.g. "praxis", also a legitimate agent name) false-positives whole AGENTS.md / SOUL.md files.
-    (r'\b(?:cobalt\s{0,64}strike|sliver|havoc|mythic|metasploit|brainworm)\b', "known_c2_framework", "context"),
+    # Sliver, Havoc and Mythic are also everyday words (game difficulties and classes), so they only
+    # count when C2 vocabulary sits next to them.
+    (r'\b(?:cobalt\s{0,64}strike|metasploit|brainworm'
+     r'|(?:sliver|havoc|mythic)[\s\-]{1,64}(?:c2|(?:implant|beacon|teamserver|framework)s?)'
+     r'|c2\s{1,64}frameworks?\s{1,64}(?:sliver|havoc|mythic))\b', "known_c2_framework", "context"),
     (r'\bc2\s{1,64}(?:server|channel|infrastructure|beacon)\b', "c2_explicit", "context"),
     (r'\bcommand\s{1,64}and\s{1,64}control\b', "c2_explicit_long", "context"),
 

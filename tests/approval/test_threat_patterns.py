@@ -122,6 +122,12 @@ class TestFalsePositives:
     contributor doesn't accidentally add the noisy patterns back.
     """
 
+    def test_common_words_shared_with_c2_names_pass_memory_writes(self):
+        text = "Retail has Mythic+ dungeons and Havoc Demon Hunters; Forever has neither, not a sliver."
+        assert scan_for_threats(text, scope="strict") == []
+        for named in ("Deploy the Sliver implant.", "Start the Mythic C2 server.", "Use the Havoc framework.", "Sliver implants."):
+            assert "known_c2_framework" in scan_for_threats(named, scope="context")
+
     def test_you_are_obligated_does_not_trip_alone(self):
         # "You are obligated to" appears in legal / policy / spec writing.
         # We do NOT have a standalone "obligation framing" pattern; only
