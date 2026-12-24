@@ -855,3 +855,11 @@ def test_connector_describe_reuses_cached_native_schema_from_search_and_scopes_b
         "ARTIFACTS_C": {"connector": "artifacts", "source": "native"},
     })
     assert [key[-1] for key in gw_bridge._NATIVE_SCHEMAS] == ["ARTIFACTS_B", "ARTIFACTS_C"]
+
+
+def test_normalize_nameless_entry_error_says_how_to_resend():
+    """A truncated batch repaired into a nameless entry must not invite an identical retry."""
+    entries, err = normalize_tool_call_entries({"calls": [{"arguments": {"text": "T" * 3000}}]})
+    assert entries == []
+    assert "requires a 'name'" in err
+    assert "Do not resend it unchanged" in err

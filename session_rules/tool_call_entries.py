@@ -51,7 +51,15 @@ def normalize_tool_call_entries(args: dict) -> tuple[list[dict], str | None]:
             return [], f"tool_call calls[{position}] must be an object with 'name' and 'arguments'"
         name = str(raw.get("name") or "").strip()
         if not name:
-            return [], f"tool_call calls[{position}] requires a 'name'"
+            if not raw.get("arguments"):
+                return [], f"tool_call calls[{position}] requires a 'name'"
+            # Arguments without a name: usually long ones cut off before it (JSON repair then closes
+            # what is left). The bare constraint made models resend the same payload until the guardrail.
+            return [], (
+                f"tool_call calls[{position}] requires a 'name'. Its arguments arrived without one, which "
+                "happens when long arguments are cut off in transit. Do not resend it unchanged: send one entry "
+                "per tool_call, write 'name' before 'arguments', and split long text into smaller calls."
+            )
         if name in BRIDGE_TOOL_NAMES:
             return [], f"tool_call cannot invoke '{name}' (it is itself a bridge tool)"
         raw_args = raw.get("arguments")
