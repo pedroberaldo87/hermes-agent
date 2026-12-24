@@ -182,6 +182,21 @@ def test_a_desktop_that_starts_naming_itself_keeps_its_targets_addressable(root)
     assert bot_relay.resolve_remote_target("researcher", roster)["connection_id"] == "ssh-vps"
 
 
+@pytest.mark.parametrize("first,second,folded", [(False, True, True), (False, None, None), (False, False, False)])
+def test_a_shared_machine_is_offline_only_when_every_desktop_says_so(root, first, second, folded):
+    """#172455: the folded row kept the first Desktop's status and refused mail the second could deliver."""
+    for desktop, online in ((DESKTOP_A, first), (DESKTOP_B, second)):
+        row = {**_rows()[0], "install": "c" * 32}
+        row.pop("online", None)
+        if online is not None:
+            row["online"] = online
+        bot_relay.write_remote_roster(root, [row], desktop)
+
+    [target] = bot_relay.read_remote_roster(root)
+
+    assert target.get("online") is folded
+
+
 def test_two_desktops_reaching_one_machine_share_the_target(root):
     """One person's laptop and desktop both register the team's cloud box as `cloud-1`. The rows
     carry the same machine hash, so the bots see one agent and either Desktop may deliver to it;

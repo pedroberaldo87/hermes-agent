@@ -252,9 +252,19 @@ def read_remote_roster(root: Path | str) -> list[dict]:
         for row in [row for row in group if row["desktop"]] or group:
             # Rows with no machine hash are never known to be one machine: each stays its own.
             machines.setdefault(row.get("install") or f"desktop:{row['desktop']}", []).append(row)
-        out.extend(rows[0] if len(rows) == 1 else {**rows[0], "desktops": [row["desktop"] for row in rows]}
-                   for rows in machines.values())
+        out.extend(rows[0] if len(rows) == 1 else _folded_row(rows) for rows in machines.values())
     return out
+
+
+def _folded_row(rows: list[dict]) -> dict:
+    """One row for a machine several Desktops reach. Any of them may deliver, so it is online when any
+    says so, offline only when all do, and unknown (no key) otherwise."""
+    folded = {**rows[0], "desktops": [row["desktop"] for row in rows]}
+    if any(row.get("online") is True for row in rows):
+        folded["online"] = True
+    elif not all(row.get("online") is False for row in rows):
+        folded.pop("online", None)
+    return folded
 
 
 def _target_ids(row: dict) -> set[str]:
