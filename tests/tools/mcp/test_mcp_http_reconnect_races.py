@@ -121,6 +121,20 @@ def test_stale_reconnect_event_and_mid_connect_fence_preserve_fresh_session() ->
         store.loop = old_loop
 
 
+@pytest.mark.parametrize("ever_connected", [True, False])
+def test_shutdown_scheduling_error_ends_run_loop_without_charging_retries(ever_connected) -> None:
+    async def _exercise() -> None:
+        srv = MCPServerTask("teardown")
+        srv._ever_connected = ever_connected
+        budget = _RetryBudget(backoff=0.01)
+        exc = RuntimeError("cannot schedule new futures after shutdown")
+
+        assert await asyncio.wait_for(srv._on_transport_error(exc, budget), timeout=2.0) is False
+        assert (srv._reconnect_retries, budget.initial_retries) == (0, 0)
+
+    asyncio.run(_exercise())
+
+
 def test_backoff_sleep_wakes_on_reconnect_and_acquire_wakes_backoff() -> None:
     async def _exercise_backoff_wake() -> None:
         srv = MCPServerTask("backoff_wake")

@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set
 
 import psutil
 
+from agent.interpreter_shutdown import interpreter_shutting_down
 from agent.secret_scope import reset_secret_scope
 from hermes_constants import get_hermes_home
 from tools.mcp import elicitation as _sampling
@@ -810,6 +811,13 @@ class MCPServerTask:
                 root,
             )
             self._recycled_reason = None
+        if interpreter_shutting_down(root):  # teardown, not server health: no retry, no park
+            logger.debug("MCP server '%s': interpreter shutting down, stopping: %s", self.name, root)
+            if self._ever_connected:
+                self._ready.clear()
+            else:
+                self._publish_error(exc)  # releases a waiting start()
+            return False
         if not self._ever_connected:
             return await self._on_initial_connect_error(exc, root, failure_class, budget)
         self._ready.clear()
