@@ -1072,6 +1072,7 @@ class HermesMCPOAuthProvider(_SDKOAuthClientProvider):
                     "Recovered a peer-rotated refresh token instead of clearing the session"
                 )
                 return True
+            await self._hermes_discard_if_grant_refused(response)
             self.context.clear_tokens()
             return False
         from httpx import HTTPError
@@ -1095,6 +1096,21 @@ class HermesMCPOAuthProvider(_SDKOAuthClientProvider):
                 token_response.scope = prior.scope
         await self._store_tokens(token_response)
         return True
+
+    async def _hermes_discard_if_grant_refused(self, response) -> None:
+        """``invalid_grant`` is permanent (RFC 6749 §5.2). Any other failure (WAF page, 429, 5xx)
+        says nothing about the grant, so the stored token stays."""
+        from httpx import HTTPError  # health: allow PLC0415 -- httpx is imported lazily across this module
+        refused = getattr(self.context.current_tokens, "refresh_token", None)
+        discard = getattr(self.context.storage, "discard_refused_refresh_token", None)
+        if not refused or discard is None:
+            return
+        try:
+            body = json.loads(await response.aread())
+        except (HTTPError, ValueError):
+            return
+        if isinstance(body, dict) and body.get("error") == "invalid_grant":
+            discard(refused)
 
     async def _hermes_reload_tokens_after_refresh_failure(self) -> bool:
         """Re-read tokens from disk after a rejected refresh.

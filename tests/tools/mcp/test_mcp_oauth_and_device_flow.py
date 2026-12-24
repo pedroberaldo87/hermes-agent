@@ -111,6 +111,26 @@ def test_oauth_token_storage_roundtrip_corrupt_recovery_issuer_binding_and_fence
     assert asyncio.run(HermesTokenStorage("billing", hermes_home=hermes_home.path).get_tokens()) is None
 
 
+@pytest.mark.parametrize("error,kept", [("invalid_grant", None), ("temporarily_unavailable", "rt-dead")])
+def test_refused_refresh_grant_is_removed_from_disk_and_stays_out_of_rollbacks(hermes_home, error, kept) -> None:
+    from tools.mcp.auth.coordinator import get_manager
+
+    storage = HermesTokenStorage("billing", hermes_home=hermes_home.path)
+    asyncio.run(storage.set_tokens(OAuthToken(
+        access_token="at-1", token_type="Bearer", expires_in=0, refresh_token="rt-dead")))
+    provider = get_manager().get_or_build_provider("billing", "https://mcp.example/mcp", {})
+
+    async def _refused() -> bool:
+        provider.context.current_tokens = await provider.context.storage.get_tokens()
+        return await provider._handle_refresh_response(httpx.Response(400, json={"error": error}))
+
+    assert asyncio.run(_refused()) is False
+    storage.restore(storage.snapshot())  # what an abandoned re-login does
+    stored = asyncio.run(storage.get_tokens())
+    assert stored.access_token == "at-1"
+    assert stored.refresh_token == kept
+
+
 def test_unreadable_oauth_state_raises_instead_of_reading_as_signed_out(hermes_home) -> None:
     # Reading an existing-but-unreadable file as "absent" made the SDK register a new client over
     # the stored one and ask for a fresh sign-in although the saved grant was fine.

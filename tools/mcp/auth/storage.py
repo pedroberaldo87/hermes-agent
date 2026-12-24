@@ -458,6 +458,22 @@ class HermesTokenStorage:
         logger.info("Removed issuer-mismatched refresh token for %s (re-authorization will be required "
                     "when the access token expires)", self._server_name)
 
+    def discard_refused_refresh_token(self, refused: str) -> None:
+        """Drop *refused* (answered ``invalid_grant``) from disk so no later connect, restart or
+        re-login rollback presents it again. A different stored token is a newer grant and stays."""
+        try:
+            with self._binding_lock():
+                data = _read_json(self._tokens_path())
+                if not isinstance(data, dict) or data.get("refresh_token") != refused:
+                    return
+                data.pop("refresh_token")
+                _write_json(self._tokens_path(), data)
+        except OSError as exc:
+            logger.warning("Could not discard the refused refresh token for %s: %s", self._server_name, exc)
+            return
+        logger.warning("MCP OAuth '%s': refresh token refused (invalid_grant); removed it, sign in again",
+                       self._server_name)
+
     @staticmethod
     def _coerce_secret_auth_method(data: dict) -> bool:
         """Set ``client_secret_post`` when a secret is present but no method is: some DCR providers
