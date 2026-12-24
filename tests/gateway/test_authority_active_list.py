@@ -76,3 +76,12 @@ async def test_a_turn_blocked_on_a_prompt_reads_waiting(owner, monkeypatch):
     controls = owner.authority.sessions['chat'].controls
     monkeypatch.setattr(controls, 'waiting_kinds', lambda: ['approval'])
     assert (await owner.active())['chat']['status'] == 'waiting'
+
+
+@pytest.mark.asyncio
+async def test_a_compressed_chat_keeps_the_name_its_tip_carries(owner):
+    store = owner.authority.runner._session_db
+    store.sessions.end('chat', 'compression')
+    seed_session(store, 'chat-tip', 'telegram', parent_session_id='chat', title='Named after compression')
+
+    assert (await owner.active(current_session_id='chat'))['chat']['title'] == 'Named after compression'

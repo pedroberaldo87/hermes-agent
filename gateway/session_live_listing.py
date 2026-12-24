@@ -44,7 +44,22 @@ def _store_facts(store, session_ids):
     malformed or non-local receipt reads as no target, as ``_local_target`` does."""
     facts = store.sessions.live_listing_facts(session_ids)
     pending = {sid: [{'target_session_id': sid, **asdict(ref)} for ref in refs] for sid, refs in facts.pending.items()}
-    return {sid: asdict(row) for sid, row in facts.rows.items()}, pending
+    rows = {sid: asdict(row) for sid, row in facts.rows.items()}
+    _name_from_current_segment(store, rows)
+    return rows, pending
+
+
+def _name_from_current_segment(store, rows):
+    """A conversation is listed under its first row's id, but its name moves to the current segment:
+    compression carries it to the child and a rename lands on the live tip. An untitled segment keeps
+    the listed row's name."""
+    moved = {sid: segment for sid, segment in store.lineage.current_segments(list(rows)).items() if segment != sid}
+    if not moved:
+        return
+    heads = store.sessions.live_listing_facts(list(moved.values())).rows
+    for sid, segment in moved.items():
+        if (head := heads.get(segment)) is not None and head.title:
+            rows[sid]['title'] = head.title
 
 
 def shown_before_read(live) -> frozenset:
