@@ -7,6 +7,7 @@ import { $gatewayState, $sessions, lineageAliases } from '@/store/session'
 import { knownOwnerForSession, requestForOwnedSession } from '@/store/session-states'
 import {
   $subagentsBySession,
+  pruneOmittedSubagents,
   reconcileSubagentSnapshot,
   recordDelegationOutcomes,
   type SubagentPayload
@@ -50,12 +51,14 @@ export function useSubagentSnapshot(sessionId: string | null, poll = true, store
       }>(sessionId, rejectUnownedSubagentRequest, 'subagent.list', { session_id: sessionId })
 
       if (state.gen === gen) {
-        if (
-          owner === JSON.stringify(knownOwnerForSession(sessionId)) &&
-          before === $subagentsBySession.get()[sessionId] &&
-          Array.isArray(snapshot.subagents)
-        ) {
-          reconcileSubagentSnapshot(sessionId, snapshot.subagents, snapshot.delegations ?? [])
+        if (owner === JSON.stringify(knownOwnerForSession(sessionId)) && Array.isArray(snapshot.subagents)) {
+          if (before === $subagentsBySession.get()[sessionId]) {
+            reconcileSubagentSnapshot(sessionId, snapshot.subagents, snapshot.delegations ?? [])
+          } else if (before) {
+            // Any child's progress replaces the list; without this, a busy sibling keeps a gone one running.
+            pruneOmittedSubagents(sessionId, before, snapshot.subagents)
+          }
+
           recordDelegationOutcomes(sessionId, Array.isArray(snapshot.outcomes) ? snapshot.outcomes : [])
         }
 

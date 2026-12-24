@@ -472,6 +472,33 @@ function projectSnapshotChild(
 
 const failedDelegationId = (p: SubagentPayload) => `delegation:${str(p.delegation_id)}:${num(p.task_index) ?? 0}`
 
+/** Whether a `subagent.list` roster still accounts for a row. A roster may list
+ *  only admitted children: a waiting child it omits is still waiting while its
+ *  own call has a child on the roster; once none does, the row is stale. */
+function rosterKeeps(children: SubagentPayload[]) {
+  const ids = new Set(children.map(p => str(p.subagent_id)).filter(Boolean))
+  const liveCalls = new Set(children.map(p => subagentCallKey({ delegationId: str(p.delegation_id), id: '' })))
+
+  return (item: SubagentProgress) =>
+    TERMINAL.has(item.status) ||
+    ids.has(item.id) ||
+    (item.status === 'queued' && !!item.delegationId && liveCalls.has(subagentCallKey(item)))
+}
+
+/** For a roster that live events overtook while it was read: it can no longer
+ *  update or add rows, but a row it omits that no event has touched since
+ *  `before` (the list at request time) is still gone. */
+export function pruneOmittedSubagents(sid: string, before: readonly SubagentProgress[], children: SubagentPayload[]) {
+  const previous = getSubagentsForSession($subagentsBySession.get(), sid) ?? []
+  const untouched = new Set(before)
+  const keeps = rosterKeeps(children)
+  const next = previous.filter(item => !untouched.has(item) || keeps(item))
+
+  if (next.length !== previous.length) {
+    setSessionSubagents(sid, previous, next, [])
+  }
+}
+
 /** Reconcile a scoped, race-checked snapshot without replacing stream history.
  *  `failedDelegations` are durable failed tasks the live roster no longer holds
  *  (ended, or a renderer reload dropped them): they land as terminal failed rows
@@ -483,17 +510,7 @@ export function reconcileSubagentSnapshot(
 ) {
   const map = $subagentsBySession.get()
   const previous = getSubagentsForSession(map, sid) ?? []
-  const ids = new Set(children.map(p => str(p.subagent_id)).filter(Boolean))
-  // A roster may list only admitted children. A waiting child it omits is
-  // still waiting while its own call has a child on the roster; once none
-  // does, the call is over and the leftover row is stale.
-  const liveCalls = new Set(children.map(p => subagentCallKey({ delegationId: str(p.delegation_id), id: '' })))
-  const next = previous.filter(
-    item =>
-      TERMINAL.has(item.status) ||
-      ids.has(item.id) ||
-      (item.status === 'queued' && !!item.delegationId && liveCalls.has(subagentCallKey(item)))
-  )
+  const next = previous.filter(rosterKeeps(children))
 
   const retired = retiredSubagents.get(previous)
   const retiredRuns: string[] = []

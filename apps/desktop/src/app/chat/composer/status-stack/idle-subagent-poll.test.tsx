@@ -246,4 +246,41 @@ describe('F1: idle subagent.list polling in Advanced mode', () => {
     expect(calls).toBeGreaterThan(2)
     expect($subagentsBySession.get()[key]?.some(item => item.id === 'sub-2')).toBe(true)
   })
+
+  it('drops a child the roster omits even when a sibling reports progress during the read', async () => {
+    const key = 'sess-subagent-overtaken-read'
+    setSessionOwnerHint(key, { connectionId: 'local', profile: 'default' })
+    let answer: (value: Record<string, unknown>) => void = () => undefined
+    ownedRequest.mockImplementation(
+      () =>
+        new Promise<Record<string, unknown>>(resolve => {
+          answer = resolve
+        })
+    )
+    upsertSubagent(key, { goal: 'Finished', status: 'running', subagent_id: 'gone' })
+    upsertSubagent(key, { goal: 'Busy', status: 'running', subagent_id: 'busy' })
+
+    function SubagentHarness() {
+      useSubagentSnapshot(key, false, key)
+
+      return null
+    }
+
+    await act(async () => {
+      render(
+        <PaneVisibleContext.Provider value>
+          <SubagentHarness />
+        </PaneVisibleContext.Provider>
+      )
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    await act(async () => {
+      upsertSubagent(key, { goal: 'Busy', status: 'running', subagent_id: 'busy', tool_name: 'terminal' })
+      answer({ subagents: [{ goal: 'Busy', status: 'running', subagent_id: 'busy' }] })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect($subagentsBySession.get()[key]?.map(item => item.id)).toEqual(['busy'])
+  })
 })
