@@ -72,6 +72,25 @@ class TestBuildJobPromptContextFrom:
         assert "Today's top story: AI is everywhere." in prompt
         assert f"Output from job '{job_a['id']}'" in prompt
 
+    def test_injected_output_is_dated(self, cron_env):
+        import os
+        import time
+        from cron.jobs import create_job, OUTPUT_DIR
+        from cron.scheduler import _build_job_prompt
+
+        job_a = create_job(prompt="Find news", schedule="every 1h")
+        output_dir = OUTPUT_DIR / job_a["id"]
+        output_dir.mkdir(parents=True, exist_ok=True)
+        old = output_dir / "old.md"
+        old.write_text("Old news", encoding="utf-8")
+        week_ago = time.time() - 7 * 86400
+        os.utime(old, (week_ago, week_ago))
+
+        job_b = create_job(prompt="Summarize", schedule="every 2h", context_from=job_a["id"])
+        prompt = _build_job_prompt(job_b)
+        assert f"Output from job '{job_a['id']}' (saved " in prompt
+        assert "days ago)" in prompt
+
     def test_uses_most_recent_output(self, cron_env):
         from cron.jobs import create_job, OUTPUT_DIR
         from cron.scheduler import _build_job_prompt
