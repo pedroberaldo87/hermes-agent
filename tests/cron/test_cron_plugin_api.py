@@ -85,6 +85,20 @@ def test_missing_job_is_created_once_with_the_given_fields(registered):
     assert len(_all_jobs()) == 2
 
 
+def test_origin_delivery_saves_the_creating_chat(registered, home_channels):
+    from gateway.session_context import clear_session_vars, set_session_vars
+
+    tokens = set_session_vars(platform="discord", chat_id="555")
+    try:
+        ensure_named_job("follow-up", prompt="check in", schedule="every 2h", deliver="origin")
+    finally:
+        clear_session_vars(tokens)
+
+    [stored] = _all_jobs()
+    assert (stored["origin"]["platform"], stored["origin"]["chat_id"]) == ("discord", "555")
+    assert delivery_platforms(stored["id"]) == ("discord",)
+
+
 def test_existing_enabled_job_is_registered_again_and_left_unchanged(registered):
     existing = jobs.create_job(prompt="original", schedule="every 1h", name="follow-up")
 

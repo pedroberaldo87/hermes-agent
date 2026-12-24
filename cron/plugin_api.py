@@ -116,9 +116,15 @@ def ensure_named_job(
                 except Exception as exc:
                     raise CronSchedulerRegistrationError(job, exc) from exc
             return job
+        # An explicit "origin" means the creating chat, as it does for the cronjob tool. Not with
+        # ``home``: the caller's chat is not a destination of another profile.
+        origin = None
+        if home is None and "origin" in {t.strip().lower() for t in str(deliver or "").split(",")}:
+            from cron.job_args import _origin_from_env
+            origin = _origin_from_env(schedule)
         return create_job_with_scheduler_registration(
             prompt=prompt, schedule=schedule, name=name, repeat=repeat, deliver=deliver,
-            enabled_toolsets=enabled_toolsets)
+            enabled_toolsets=enabled_toolsets, origin=origin)
 
 
 def delivery_platforms(
