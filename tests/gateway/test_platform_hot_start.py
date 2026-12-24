@@ -306,6 +306,25 @@ def test_disabled_platform_finishes_its_in_flight_turn_before_it_goes_down(monke
     assert runner.status["telegram"]["platform_state"] == "disabled"
 
 
+def test_retiring_waits_for_a_reply_the_adapter_has_not_sent_yet(monkeypatch):
+    """The runner's slot is free but the adapter's session task still holds the reply: not done yet."""
+    import hermes_cli.gateway as gateway_cli
+    monkeypatch.setattr(gateway_cli, "_get_restart_drain_timeout", lambda: 30.0)
+    bot = types.SimpleNamespace(_active_sessions={"agent:main:telegram:dm:42": object()})
+    runner = _runner(bot)
+    runner.turns = {}
+
+    async def scenario():
+        retire = asyncio.ensure_future(runner._retire_primary_platform(Platform.TELEGRAM))
+        await asyncio.sleep(1.2)  # health: allow HX013 -- still waiting after two poll intervals IS the behaviour
+        assert not retire.done() and Platform.TELEGRAM in runner.adapters
+        bot._active_sessions.clear()  # the reply went out
+        await asyncio.wait_for(retire, timeout=5)
+
+    asyncio.run(scenario())
+    assert Platform.TELEGRAM not in runner.adapters
+
+
 def test_drain_waits_for_a_turn_this_bot_received_for_another_profile(monkeypatch):
     """A routed turn runs in another profile's namespace, yet this bot answers it: retiring waits."""
     import hermes_cli.gateway as gateway_cli

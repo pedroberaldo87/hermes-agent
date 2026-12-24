@@ -1205,7 +1205,11 @@ class GatewayPlatformReconcileMixin:
             return _turn_platform(key) == platform.value
 
         def _busy() -> list:
-            return [key for key in self._snapshot_running_agents() if _answers(key)]
+            # The runner frees a turn's slot before the adapter has sent the reply; the adapter's own
+            # session guard is held until that send is over.
+            busy = [key for key in self._snapshot_running_agents() if _answers(key)]
+            busy.extend(key for key in (getattr(adapter, "_active_sessions", None) or ()) if key not in busy)
+            return busy
 
         busy = _busy()
         if busy:
