@@ -73,6 +73,25 @@ describe("connector calls reach the agent's own machine", () => {
     ])
   })
 
+  it('asks again after a status read fails', async () => {
+    vi.useFakeTimers()
+
+    try {
+      selectMachine('vps')
+      startAccountOperation('butler', ['gmail'], snapshot('op_r'))
+      requestGatewayForAgent.mockReset()
+      requestGatewayForAgent.mockRejectedValueOnce(new Error('gateway hiccup'))
+      requestGatewayForAgent.mockResolvedValue({ deadline_at: 0, seq: 2, settled: true, targets: [] })
+
+      await syncAccountOperation('op_r')
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      expect($accountOperations.get().op_r.settled).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("shows and cancels a sign-in only on its own machine's profile, not another machine's same-named one", () => {
     selectMachine('vps')
     startAccountOperation('default', ['gmail'], snapshot('op_a'), undefined, '/', accountOperationOwner('default'))

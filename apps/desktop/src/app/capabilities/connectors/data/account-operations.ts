@@ -201,7 +201,9 @@ export function applyAccountConnectionUpdate(payload: ConnectionUpdatePayload): 
   applySnapshot(payload.op_id, payload, 'broadcast')
 }
 
-export async function syncAccountOperation(opId: string): Promise<void> {
+const SYNC_RETRY_DELAYS_MS = [1_000, 3_000, 10_000]
+
+export async function syncAccountOperation(opId: string, attempt = 0): Promise<void> {
   const operation = $accountOperations.get()[opId]
 
   if (!operation) {
@@ -211,8 +213,18 @@ export async function syncAccountOperation(opId: string): Promise<void> {
   try {
     const status = await accountOperationStatus(operation.owner?.route ?? operation.scope, opId)
     applySnapshot(opId, status, 'reply')
-    // eslint-disable-next-line no-empty
-  } catch {}
+  } catch {
+    // Nothing else may ever settle this operation if its broadcast was missed: ask again, a few times.
+    const delay = SYNC_RETRY_DELAYS_MS[attempt]
+
+    if (delay !== undefined) {
+      setTimeout(() => {
+        if (!$accountOperations.get()[opId]?.settled) {
+          void syncAccountOperation(opId, attempt + 1)
+        }
+      }, delay)
+    }
+  }
 }
 
 export function clearAccountOperation(opId: string): void {
