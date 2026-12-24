@@ -813,6 +813,12 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
             # Answer headless at once, as main's _single_query_clarify_callback did in process.
             from gateway.session_finite import finite_clarify_reply
             return finite_clarify_reply()
+        platform = getattr(getattr(self._ctx, "source", None), "platform", None)
+        from approval.context import _NOTIFIER_BLIND_APPROVAL_PLATFORMS
+        if getattr(platform, "value", platform) in _NOTIFIER_BLIND_APPROVAL_PLATFORMS:
+            # One-way inbound (POST -> 202): a configured toolset can still expose clarify here.
+            from gateway.session_finite import unanswerable_clarify_reply
+            return unanswerable_clarify_reply()
         from gateway.session_cli_turn import clarify_batch_turn
         if clarify_batch_turn(self):
             # Main's batch panel (classic CLI, Ink TUI) shows every question at once: one request.
@@ -823,7 +829,6 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
         last = len(questions) - 1
         # The typed-"skip" hint is for messaging adapters, where a chat reply answers the card. A local
         # viewer (TUI / Desktop / CLI) renders main's modal with its own skip control, unhinted.
-        platform = getattr(getattr(self._ctx, "source", None), "platform", None)
         hint = "" if platform == Platform.LOCAL else f"\n{t('gateway.clarify.skip_hint')}"
         for index, entry in enumerate(questions):
             question = f"{entry['question']}{hint}"

@@ -51,6 +51,13 @@ def finite_clarify_reply():
     return {"answers": {}, "outcome": "undelivered", "notice": FINITE_CLARIFY_NOTICE}
 
 
+def unanswerable_clarify_reply():
+    """clarify_tool's reply on a one-way channel (webhooks), where no answer can ever arrive."""
+    return {"answers": {}, "outcome": "undelivered", "notice": (
+        "This channel is one-way: no user can answer. Pick the best choices using your own "
+        "judgment, or make the most reasonable assumption you can, and continue.")}
+
+
 def unattended_turn():
     # `hermes -z`: nobody can answer a prompt, so the classic one-shot contract auto-approves
     # (legacy oneshot.py set HERMES_YOLO_MODE). `-q` stays single-query (approvals.single_query_mode).

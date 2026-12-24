@@ -272,3 +272,23 @@ def test_a_text_fallback_question_is_registered_for_viewers_and_a_later_owner(lo
     assert (response, answered) == ("beta", True) and len(adapter.sent_text) == 1
     [(clarify_id, while_waiting)] = opened
     assert while_waiting and settled == [clarify_id], "the question opened once, then settled"
+
+
+@pytest.mark.parametrize("platform", ["webhook", "msgraph_webhook"])
+def test_one_way_webhook_turn_answers_clarify_at_once_without_prompting(platform):
+    from gateway.config import Platform
+    from gateway.run_turn_runner import TurnRunner
+
+    runner = object.__new__(TurnRunner)
+    # No adapter, loop or session: any attempt to send or wait for a prompt raises.
+    runner._ctx = SimpleNamespace(source=SimpleNamespace(platform=Platform(platform)))
+
+    reply = runner._clarify_callback_sync(PICK)
+
+    assert reply["outcome"] == "undelivered" and reply["answers"] == {}
+
+
+def test_webhook_default_toolset_does_not_offer_clarify():
+    from tools.toolsets import resolve_toolset
+
+    assert "clarify" not in resolve_toolset("hermes-webhook")
