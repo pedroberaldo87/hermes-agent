@@ -62,7 +62,8 @@ def test_cron_run_whose_reply_is_only_the_no_reply_explainer_reaches_no_provider
     "⚠️ No reply: the vendor portal was down at 09:00, retrying at 10:00.",
 ])
 def test_delivered_cron_run_reaches_the_provider(reply):
-    assert [hook for hook, *_ in _cron_run(reply)] == ["sync_turn", "prefetch", "session_end"]
+    # No "prefetch": it would warm the recall of a next turn a one-turn cron run never has.
+    assert [hook for hook, *_ in _cron_run(reply)] == ["sync_turn", "session_end"]
 
 
 def test_silent_chat_reply_still_reaches_the_provider():
