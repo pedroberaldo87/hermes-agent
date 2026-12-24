@@ -262,8 +262,11 @@ def _cached_nvidia_gpu_query(ttl_s: float = _GPU_QUERY_TTL_S) -> dict | None:
         if out.returncode != 0 or not out.stdout.strip():
             _gpu_query_cache = (now, None)
             return None
-        total_mib, free_mib, name, raw_id, used_mib, util = next(
-            csv.reader(out.stdout.strip().splitlines(), skipinitialspace=True))
+        # One row per card, in PCI order: budget the largest, not whichever enumerates first.
+        rows = csv.reader(out.stdout.strip().splitlines(), skipinitialspace=True)
+        total_mib, free_mib, name, raw_id, used_mib, util = max(
+            filter(None, rows),  # a blank line among the rows parses as []
+            key=lambda row: int(row[0]) if row[0].isdigit() else -1)
         pci_id = None
         with suppress(ValueError):  # N/A or unsupported identity must not lose memory data.
             pci_id = int(raw_id, 16)
@@ -299,12 +302,19 @@ def _cuda_driver_pool() -> tuple[int, bool | None] | None:
     with suppress(OSError, AttributeError):
         if cuda.cuInit(0) != 0:
             return None
-        dev = ctypes.c_int()
-        if cuda.cuDeviceGet(ctypes.byref(dev), 0) != 0:
+        count = ctypes.c_int(1)
+        counter = getattr(cuda, "cuDeviceGetCount", None)
+        if counter is not None and counter(ctypes.byref(count)) != 0:
             return None
-        total = ctypes.c_size_t()
         getter = getattr(cuda, "cuDeviceTotalMem_v2", None) or cuda.cuDeviceTotalMem
-        if getter(ctypes.byref(total), dev) != 0 or total.value <= 0:
+        dev, total = ctypes.c_int(), ctypes.c_size_t()
+        for index in range(count.value):  # the largest card, matching the nvidia-smi pick
+            candidate, size = ctypes.c_int(), ctypes.c_size_t()
+            if cuda.cuDeviceGet(ctypes.byref(candidate), index) != 0:
+                continue
+            if getter(ctypes.byref(size), candidate) == 0 and size.value > total.value:
+                dev, total = candidate, size
+        if total.value <= 0:
             return None
         integrated: bool | None = None
         attr = ctypes.c_int()

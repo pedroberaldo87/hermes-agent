@@ -624,3 +624,18 @@ def test_cached_nvidia_gpu_query_failure_is_cached(monkeypatch):
     assert hardware._nvidia_vram() is None
     assert hardware._cached_nvidia_gpu_query() is None  # TTL hit, no second spawn
     assert len(captured) == 1, captured
+
+
+def test_nvidia_gpu_query_budgets_the_largest_card(monkeypatch):
+    """A laptop dGPU that enumerates first must not hide a larger eGPU."""
+    from hermes_cli.local_runtime import hardware
+
+    rows = ("8192, 8000, NVIDIA RTX A4000 Laptop GPU, 0x24B610DE, 192, 0\n"
+            "100352, 99000, NVIDIA RTX PRO 6000, 0x2BB110DE, 1352, 0\n")
+    monkeypatch.setattr(hardware, "_gpu_query_cache", None)
+    monkeypatch.setattr(hardware, "_nvidia_smi_path", lambda: "nvidia-smi")
+    monkeypatch.setattr(hardware.subprocess, "run", lambda cmd, **kw: _Completed(stdout=rows, returncode=0))
+
+    query = hardware._cached_nvidia_gpu_query()
+
+    assert (query["gpu_name"], query["total_bytes"]) == ("NVIDIA RTX PRO 6000", 100352 << 20)
