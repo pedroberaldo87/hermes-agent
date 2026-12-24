@@ -1333,18 +1333,20 @@ def _detect_linux_password_store() -> str | None:
 _A11Y_OFF_WORDS = frozenset(("0", "false", "no", "off", "disabled"))
 
 
-def _desktop_launch_options() -> tuple[list[str], str, str, str, bool]:
+def _desktop_launch_options() -> tuple[list[str], str, str, str]:
     """``desktop.*`` launch options: ``(electron_flags, disable_gpu "auto"/"1"/"0", password_store,
-    ozone_hint "auto"/"x11"/"wayland", renderer_accessibility bool)``; unknown values and config
-    errors yield "auto"/[]/True so a malformed config never blocks the launch."""
+    ozone_hint "auto"/"x11"/"wayland")``; unknown values and config errors yield "auto"/[] so a
+    malformed config never blocks the launch.
+
+    External launchers (Omarchy's ``hermes-desktop``) import this and unpack exactly four values:
+    give a new option its own function instead of growing the tuple."""
     flags: list[str] = []
     disable_gpu = password_store = ozone_hint = "auto"
-    renderer_accessibility = True
     try:
         from hermes_cli.config import load_config
         desktop_cfg = (load_config() or {}).get("desktop") or {}
     except Exception:
-        return flags, disable_gpu, password_store, ozone_hint, renderer_accessibility
+        return flags, disable_gpu, password_store, ozone_hint
 
     raw_flags = desktop_cfg.get("electron_flags")
     if isinstance(raw_flags, str):
@@ -1364,17 +1366,23 @@ def _desktop_launch_options() -> tuple[list[str], str, str, str, bool]:
         disable_gpu = _GPU_FLAG_WORDS.get(raw_gpu.strip().lower(), "auto")
     password_store = _choice("password_store", _LINUX_PASSWORD_STORES)
     ozone_hint = _choice("ozone_platform_hint", ("auto", "x11", "wayland"))
-    raw_a11y = desktop_cfg.get("renderer_accessibility", True)
-    if isinstance(raw_a11y, bool):
-        renderer_accessibility = raw_a11y
-    elif isinstance(raw_a11y, (int, float)):
-        # YAML resolves a bare `0`/`0.0` to int/float, not str — the unquoted
-        # off-switch a user actually writes must not silently keep the ON
-        # default. Checked after bool: bool is an int subclass in Python.
-        renderer_accessibility = bool(raw_a11y)
-    elif isinstance(raw_a11y, str):
-        renderer_accessibility = raw_a11y.strip().lower() not in _A11Y_OFF_WORDS
-    return flags, disable_gpu, password_store, ozone_hint, renderer_accessibility
+    return flags, disable_gpu, password_store, ozone_hint
+
+
+def _desktop_renderer_accessibility() -> bool:
+    """``desktop.renderer_accessibility``; True unless explicitly switched off."""
+    try:
+        from hermes_cli.config import load_config
+        raw = ((load_config() or {}).get("desktop") or {}).get("renderer_accessibility", True)
+    except Exception:
+        return True
+    if isinstance(raw, (bool, int, float)):
+        # YAML resolves a bare `0`/`0.0` to int/float, not str: the unquoted
+        # off-switch a user actually writes must not silently keep the ON default.
+        return bool(raw)
+    if isinstance(raw, str):
+        return raw.strip().lower() not in _A11Y_OFF_WORDS
+    return True
 
 
 def _register_linux_desktop_entry(defer: bool = False):
@@ -1574,7 +1582,7 @@ def _desktop_launch_env(args: argparse.Namespace) -> tuple[dict, list[str]]:
     cwd = getattr(args, "cwd", None)
     env["HERMES_DESKTOP_CWD"] = str(Path(cwd).expanduser().resolve()) if cwd else os.getcwd()
 
-    config_electron_flags, config_disable_gpu, config_password_store, config_ozone_hint, config_renderer_a11y = (
+    config_electron_flags, config_disable_gpu, config_password_store, config_ozone_hint = (
         _desktop_launch_options())
     if config_disable_gpu != "auto" and "HERMES_DESKTOP_DISABLE_GPU" not in os.environ:
         env["HERMES_DESKTOP_DISABLE_GPU"] = config_disable_gpu
@@ -1584,7 +1592,7 @@ def _desktop_launch_env(args: argparse.Namespace) -> tuple[dict, list[str]]:
     # Renderer accessibility tree (composer exposure to OS dictation/IME
     # tools, #118271/#92607) defaults to ON inside the app; bridge only the
     # explicit opt-out so the default never depends on the launcher path.
-    if not config_renderer_a11y and "HERMES_DESKTOP_RENDERER_ACCESSIBILITY" not in os.environ:
+    if not _desktop_renderer_accessibility() and "HERMES_DESKTOP_RENDERER_ACCESSIBILITY" not in os.environ:
         env["HERMES_DESKTOP_RENDERER_ACCESSIBILITY"] = "0"
 
     # Without --password-store safeStorage.isEncryptionAvailable() is often
