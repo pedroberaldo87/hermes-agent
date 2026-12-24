@@ -10,8 +10,7 @@ import {
   graftRefreshedTailOntoBackfill,
   mergeNewerTranscriptPage,
   mergeOlderTranscriptPage,
-  transcriptBackfillAvailable,
-  unhideOpeningUserRows
+  transcriptBackfillAvailable
 } from './transcript-backfill'
 import { extendRefreshPageToOverlap } from './transcript-backfill-overlap'
 
@@ -837,11 +836,10 @@ describe('backfillOlderTranscriptPage', () => {
   })
 
   // #96875: paging can reach the true top while the opening USER turn is still
-  // missing — compaction projection stamps the durable opening row
-  // display_kind=hidden (hydration drops it) or the last `latest` page begins
-  // at the first assistant row. Once the tail bookkeeping reports the session
-  // fully loaded, the oldest display rows must be fetched once and the opening
-  // user turn prepended so "Show earlier" lands on the greeting.
+  // missing because the last `latest` page begins at the first assistant row.
+  // Once the tail bookkeeping reports the session fully loaded, the oldest
+  // display rows must be fetched once and the opening user turn prepended so
+  // "Show earlier" lands on the greeting.
   it('fetches the oldest page once paging is exhausted and prepends the opening user turn', async () => {
     truncatedTail()
     // The last older page: full paging history ends at the first assistant row.
@@ -850,14 +848,13 @@ describe('backfillOlderTranscriptPage', () => {
       pagination: { limit: 120, offset: 120, order: 'latest', returned: 1 },
       session_id: 'stored-1'
     } as never)
-    // The oldest page (order=oldest, offset 0) holds the greeting, hidden.
+    // The oldest page (order=oldest, offset 0) holds the greeting.
     vi.mocked(getSessionMessages).mockResolvedValue({
       messages: [
         {
           id: 1,
           role: 'user' as const,
           content: 'opening greeting',
-          display_kind: 'hidden',
           timestamp: 1
         },
         { ...row(10, 'first-assistant'), role: 'assistant' as const }
@@ -926,34 +923,39 @@ describe('backfillOlderTranscriptPage', () => {
   })
 })
 
-describe('unhideOpeningUserRows', () => {
-  it('clears hidden on the opening user row so hydration keeps the greeting', () => {
-    const messages = unhideOpeningUserRows([
-      {
-        id: 1,
-        role: 'user',
-        content: 'hello there',
-        display_kind: 'hidden',
-        timestamp: 1
-      }
-    ])
+describe('server-hidden rows on Show earlier', () => {
+  it('keeps a hidden first user row off screen on both the older and oldest page', async () => {
+    _resetTranscriptBackfillForTests()
+    $transcriptTailBySessionId.set({})
+    vi.mocked(getOlderSessionMessages).mockReset()
+    vi.mocked(getSessionMessages).mockReset()
+    recordTranscriptTail('stored-1', {
+      messages: Array.from({ length: 120 }, (_, index) => row(index + 120, `tail${index}`)),
+      pagination: { limit: 120, offset: 0, order: 'latest', returned: 120 }
+    })
 
-    expect(messages[0].display_kind).toBeUndefined()
-    expect(messages[0].display_content).toBe('hello there')
-  })
+    const hidden = { ...row(1, 'internal placeholder'), display_kind: 'hidden' }
 
-  it('leaves hidden rows after the opening user turn alone', () => {
-    const messages = unhideOpeningUserRows([
-      row(1, 'greeting'),
-      { id: 2, role: 'user', content: 'scaffolding', display_kind: 'hidden', timestamp: 2 }
-    ])
+    vi.mocked(getOlderSessionMessages).mockResolvedValue({
+      messages: [hidden, { ...row(2, 'reply'), role: 'assistant' as const }],
+      pagination: { limit: 120, offset: 120, order: 'latest', returned: 2 },
+      session_id: 'stored-1'
+    } as never)
+    vi.mocked(getSessionMessages).mockResolvedValue({
+      messages: [hidden],
+      pagination: { limit: 20, offset: 0, order: 'oldest', returned: 1 },
+      session_id: 'stored-1'
+    } as never)
 
-    expect(messages[1].display_kind).toBe('hidden')
-  })
+    const applyOlderPage = vi.fn()
 
-  it('leaves a hidden opening row without content hidden', () => {
-    const messages = unhideOpeningUserRows([{ id: 1, role: 'user', content: '', display_kind: 'hidden', timestamp: 1 }])
+    await backfillOlderTranscriptPage({ storedSessionId: 'stored-1', isCurrent: () => true, applyOlderPage })
 
-    expect(messages[0].display_kind).toBe('hidden')
+    const shown = applyOlderPage.mock.calls
+      .flatMap(call => call[0] as ChatMessage[])
+      .filter(message => !message.hidden && message.role === 'user')
+
+    expect(applyOlderPage).toHaveBeenCalledTimes(2)
+    expect(shown).toEqual([])
   })
 })
