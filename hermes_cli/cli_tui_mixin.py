@@ -767,13 +767,32 @@ class CLITuiMixin:
         except Exception:
             return []
 
+    def _tui_cut_speech(self) -> None:
+        """Silence the reply being spoken, if any. Safe on the event-loop thread:
+        stop_playback() only terminates a subprocess and the stop event drains a live stream."""
+        done = getattr(self, "_voice_tts_done", None)
+        if done is None or done.is_set():
+            return
+        from cli import logger
+        try:
+            logger.info("TTS CUT: key handler cutting TTS")
+            from speech.synthesis.streaming import mark_speech_interrupted
+            mark_speech_interrupted()
+            if self._voice_tts_stop is not None:
+                self._voice_tts_stop.set()
+            from speech.voice.mode import stop_playback
+            stop_playback()
+            done.set()
+        except Exception:
+            logger.debug("TTS cut failed", exc_info=True)
+
     def _tui_handle_voice_record(self, event):
         """Toggle voice recording when voice mode is active.
 
         Runs on prompt_toolkit's event-loop thread: any blocking call here (locks, sd.wait,
         disk I/O) freezes the whole UI, so all heavy work goes to daemon threads.
         """
-        from cli import _DIM, _RST, _cprint, logger
+        from cli import _DIM, _RST, _cprint
         if not self._voice_mode:
             return
         # Realtime: the key toggles pause/resume of the always-on listener.
@@ -787,6 +806,9 @@ class CLITuiMixin:
             event.app.invalidate()
             threading.Thread(target=self._voice_stop_and_transcribe, daemon=True).start()
             return
+        # Cut TTS before the agent-running gate: a streamed reply is spoken while its turn still
+        # counts as running, and that is when the user presses the key to stop it.
+        self._tui_cut_speech()
         # Allow disarming continuous mode while the agent runs or transcribes — otherwise the
         # user is stuck in an auto-restart loop until /voice off.
         if self._agent_running or self._voice_processing:
@@ -798,20 +820,6 @@ class CLITuiMixin:
         if (self._clarify_state or self._sudo_state or self._approval_state
                 or self._slash_confirm_state or self._connection_state):
             return
-        # Cut TTS so the user can start talking: stop_playback() just terminates a subprocess;
-        # the stop event drains the streaming pipeline if one is live.
-        if not self._voice_tts_done.is_set():
-            try:
-                logger.info("TTS CUT: record key handler cutting TTS")
-                from speech.synthesis.streaming import mark_speech_interrupted
-                mark_speech_interrupted()
-                if self._voice_tts_stop is not None:
-                    self._voice_tts_stop.set()
-                from speech.voice.mode import stop_playback
-                stop_playback()
-                self._voice_tts_done.set()
-            except Exception:
-                pass
         with self._voice_lock:
             self._voice_continuous = True
 
@@ -906,6 +914,7 @@ class CLITuiMixin:
                 event.app.exit()
                 return
             self._last_ctrl_c_time = now
+            self._tui_cut_speech()
             print("\n" + t("cli.tui.interrupting_again_hint"))
             request_hard_interrupt(self.agent)
         else:
@@ -923,6 +932,7 @@ class CLITuiMixin:
         if overlay_cleared and not (self._agent_running and self.agent):
             return
         if self._agent_running and self.agent and not (event.app.current_buffer.text or self._attached_images):
+            self._tui_cut_speech()
             print("\n" + t("cli.tui.interrupting"))
             request_hard_interrupt(self.agent)
         else:

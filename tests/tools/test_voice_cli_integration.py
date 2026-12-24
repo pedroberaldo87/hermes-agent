@@ -682,3 +682,50 @@ class TestFallbackSpeakArmsBargeMonitor:
         assert not cli._monitor_armed.wait(0.05)
         assert cli._monitor_calls == []
 
+
+@pytest.mark.parametrize("handler", ["_tui_handle_voice_record", "_tui_handle_ctrl_c"])
+def test_keys_cut_speech_while_the_spoken_turn_is_still_running(monkeypatch, handler):
+    """A streamed reply is spoken while ``_agent_running`` is still set."""
+    import hermes_cli.cli_tui_mixin as mixin_mod
+    import speech.voice.mode as voice_mode
+
+    stopped = []
+    monkeypatch.setattr(voice_mode, "stop_playback", lambda: stopped.append(True))
+    monkeypatch.setattr(mixin_mod, "request_hard_interrupt", lambda agent: None)
+    cli = _make_voice_cli(
+        _voice_mode=True, _agent_running=True, agent=object(), _voice_tts_stop=threading.Event(),
+        _last_ctrl_c_time=0.0, _should_exit=False,
+    )
+    cli._voice_tts_done.clear()
+    cli._voice_realtime_handle_record_key = lambda app: False
+    cli._voice_realtime_handle_ctrl_c = lambda app: False
+    cli._tui_cancel_voice_recording = lambda event: False
+    cli._tui_cancel_foreground_ui = lambda event, closers: False
+    cli._tui_clear_blocking_overlays = lambda event: False
+    cli._slash_confirm_state = cli._model_picker_state = cli._command_palette_state = None
+    cli._submit_slash_confirm_response = cli._close_model_picker = cli._close_command_palette = None
+    app = SimpleNamespace(current_buffer=SimpleNamespace(text=""), invalidate=lambda: None)
+
+    getattr(cli, handler)(SimpleNamespace(app=app))
+
+    assert stopped and cli._voice_tts_stop.is_set() and cli._voice_tts_done.is_set()
+
+
+def test_reply_cut_mid_speech_is_still_printed_whole(monkeypatch):
+    """With token streaming off the TTS thread prints the sentences, so a cut also stops the text."""
+    import hermes_cli.cli_chat_turn_mixin as chat_mod
+
+    printed = []
+    monkeypatch.setattr(chat_mod, "print_reply_box", lambda cli, response, **_: printed.append(response))
+    cli = _make_voice_cli(
+        _last_turn_interrupted=False, _stream_started=False, _stream_box_opened=False,
+        _modern_layout=True, final_response_markdown="raw",
+    )
+    stop_event = threading.Event()
+    stop_event.set()
+    turn = SimpleNamespace(use_streaming_tts=True, box_opened=True, stop_event=stop_event,
+                           result={"completed": True})
+
+    cli._chat_print_response_panel(turn, "First sentence. Second sentence.")
+
+    assert printed == ["First sentence. Second sentence."]

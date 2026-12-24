@@ -981,6 +981,9 @@ class CLIChatTurnMixin:
                     _cprint(closing_separator(True))
                 else:
                     _cprint(f"\n{_ACCENT}╰{'─' * (self._scrollback_box_width() - 2)}╯{_RST}")
+                # Speech cut by a key or barge-in also stops the sentence printer: show the whole reply.
+                if turn.stop_event is not None and turn.stop_event.is_set() and not self._last_turn_interrupted:
+                    print_reply_box(self, response, mode=mode)
             elif already_streamed:
                 # _flush_stream() already closed the streamed box; a post-stream transform
                 # hook shows a suffix for append-only changes, else the full replacement.
