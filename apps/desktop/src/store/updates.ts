@@ -190,6 +190,11 @@ export const resetUpdateApplyState = (target?: UpdateTarget) => {
     $backendUpdateApply.set(IDLE)
     resetBackendUpdateWait()
   }
+
+  // A full reset forgets the lost run too; dismissing one target's view does not.
+  if (!target) {
+    unconfirmedBackendUpdateScope = null
+  }
 }
 
 const UPDATE_TOAST_ID = 'desktop-update-available'
@@ -1184,6 +1189,9 @@ let backendUpdateInFlight: Promise<DesktopUpdateApplyResult> | null = null
 let backendUpdateOwner: ResolvedOwner | null = null
 let backendUpdateMeta: { connectionId: string | null; ownerMode: BackendUpdateOwnerMode } | null = null
 let backendUpdateCancelWake: (() => void) | null = null
+/** Backend whose last run the app lost track of. Outlives the dismissed error view.
+ *  A failure the backend itself reported is not recorded: a re-run finishes it. */
+let unconfirmedBackendUpdateScope: string | null = null
 
 const CANCELLED_RESULT: DesktopUpdateApplyResult = { ok: false, error: 'cancelled', message: 'Backend update cancelled.' }
 
@@ -1313,6 +1321,8 @@ async function followBackendUpdate(
   let reconnecting = false
   let observedCancel = isBackendCancelPendingExit(ctx.actionId)
 
+  unconfirmedBackendUpdateScope = null
+
   while (Date.now() < deadline) {
     await waitForBackendPollTick(BACKEND_ACTION_POLL_MS)
     if (isBackendFollowCancelled(cancelGen)) { return CANCELLED_RESULT }
@@ -1362,6 +1372,10 @@ async function followBackendUpdate(
 
   if (isBackendFollowCancelled(cancelGen)) { return CANCELLED_RESULT }
   if (hasObservedBackendCancel(observedCancel, ctx.actionId)) { return finishObservedBackendCancel() }
+
+  if (last?.exit_code == null) {
+    unconfirmedBackendUpdateScope = backendStatusScopeKey()
+  }
 
   return failBackendApply(
     { shown: translateNow('updates.applyStatus.failed'), result: 'Backend update failed.' },
@@ -1446,6 +1460,7 @@ async function runBackendUpdate(
     }
 
     const message = error instanceof Error ? error.message : String(error)
+    unconfirmedBackendUpdateScope = backendStatusScopeKey()
     $backendUpdateApply.set({
       ...$backendUpdateApply.get(),
       applying: false,
@@ -1707,6 +1722,20 @@ export function applyEverythingUpdate(options?: ApplyEverythingOptions): Promise
   return updateEverythingInFlight
 }
 
+/** A run the app lost track of may still have finished, and another one takes the
+ *  backend offline again: ask it (uncached) before repeating. */
+async function failedBackendIsNowCurrent(): Promise<boolean> {
+  const requestKey = backendStatusScopeKey()
+
+  if (unconfirmedBackendUpdateScope !== requestKey) {
+    return false
+  }
+
+  await checkBackendUpdates({ force: true })
+
+  return !backendUpdateInFlight && backendStatusScopeKey() === requestKey && backendKnownCurrent()
+}
+
 /** The everything-flow's backend leg: a remote backend, unless Hermes Cloud updates it itself. */
 function backendLegApplies(): boolean {
   return isRemoteMode() && !cloudOwnsUpdates('backend')
@@ -1726,6 +1755,13 @@ async function runEverythingBackendLeg(options?: ApplyEverythingOptions): Promis
     $updateOverlayTarget.set('backend')
     result = await backendUpdateInFlight.catch(() => null)
   } else if (backendLegApplies()) {
+    if (await failedBackendIsNowCurrent()) {
+      // Drop the stale "update failed" view along with the run it described.
+      resetUpdateApplyState('backend')
+
+      return true
+    }
+
     $updateOverlayTarget.set('backend')
     result = await applyBackendUpdate({ owner: options?.owner, ownerMode: options?.ownerMode, fromEverythingFlow: true }).catch(() => null)
   } else {

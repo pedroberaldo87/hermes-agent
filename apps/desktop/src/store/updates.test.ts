@@ -831,6 +831,28 @@ describe('applyEverythingUpdate', () => {
     expect(applyClientMock).toHaveBeenCalledTimes(1)
   })
 
+  it('does not repeat a failed backend update once the backend reports it is current', async () => {
+    setRemote(true)
+    updateHermesSpy.mockRejectedValueOnce(new Error('timed out'))
+
+    await applyEverythingUpdate()
+    await applyEverythingUpdate()
+
+    expect(updateHermesSpy).toHaveBeenCalledTimes(1)
+    expect(checkHermesUpdateSpy).toHaveBeenCalledWith(true)
+    expect($backendUpdateApply.get().stage).toBe('idle')
+  })
+
+  it('repeats a backend update that the backend itself reported as failed', async () => {
+    setRemote(true)
+    getActionStatusSpy.mockResolvedValue({ lines: [], running: false, exit_code: 1 })
+
+    await applyEverythingUpdate()
+    await applyEverythingUpdate()
+
+    expect(updateHermesSpy).toHaveBeenCalledTimes(2)
+  })
+
   it('surfaces per-row fan-out outcomes as notifications', async () => {
     setRemote(false)
     $mockConnectionsRegistry.set(registryOf(['local', 'vps', 'dead-box']))
