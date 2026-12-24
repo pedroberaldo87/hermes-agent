@@ -1469,6 +1469,28 @@ function createSshProbeConnection(config, options: any = {}) {
   return new SshConnection(config, { ...options, mux: false })
 }
 
+// The pool's live connection to the same saved entry and target, if any. Commands run on it
+// cost no new login; the caller borrows it and must not close it.
+async function findLiveSshConnection(
+  states: Iterable<{ registryConnectionId?: string; ssh?: any }>,
+  registryConnectionId: string,
+  config: { host: string; port?: number | string; user?: string }
+) {
+  for (const { registryConnectionId: id, ssh } of states) {
+    if (
+      id === registryConnectionId &&
+      ssh?.host === config.host &&
+      ssh.user === (config.user || '') &&
+      ssh.port === (Number(config.port) || 22) &&
+      (await ssh.isAlive())
+    ) {
+      return ssh
+    }
+  }
+
+  return null
+}
+
 // Bootstrap loops poll a remote for readiness; a newer attempt aborts the
 // signal so the stale one stops polling and unwinds. `superseded` tells the
 // caller this was replaced, not that it failed.
@@ -1495,6 +1517,7 @@ export {
   DEFAULT_CONNECT_TIMEOUT_MS,
   DEFAULT_EXEC_TIMEOUT_MS,
   DEFAULT_FORWARD_TIMEOUT_MS,
+  findLiveSshConnection,
   forwardSpec,
   hostArgs,
   pickLocalPort,

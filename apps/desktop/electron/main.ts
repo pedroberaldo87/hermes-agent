@@ -640,7 +640,7 @@ import { registerSpellcheckDictionaryIpc } from './spellcheck-dictionary-ipc'
 import { resolveSshBinary, windowsSshEnv } from './ssh-binary'
 import { createBootstrapCoordinator, sshConfigFingerprint } from './ssh-bootstrap-coordinator'
 import { collectSshConfigHosts, parseSshGOutput } from './ssh-config'
-import { assertBootstrapNotSuperseded, createSshProbeConnection, pickLocalPort, redactSecrets, SshConnection } from './ssh-connection'
+import { assertBootstrapNotSuperseded, createSshProbeConnection, findLiveSshConnection, pickLocalPort, redactSecrets, SshConnection } from './ssh-connection'
 import { connectPosixSshGateway, discardDeadSshState, releaseSshGatewayState, sshGatewayAttachErrorKind, sshGatewayBootstrapResult, sshGatewayConnectionDescriptor, withSshGatewayAttachKind } from './ssh-gateway-attach'
 import { createSshIsolatedKeepaliveRegistry } from './ssh-isolated-keepalive'
 import { managedSshConfig, resolveSharedSshProfileBackend, sharedSshProfiles } from './ssh-shared-profile-backend'
@@ -13780,13 +13780,8 @@ async function probeSshProfileInventory(connection) {
     return
   }
 
-  const ssh = createSshProbeConnection(
-    { host: sshConfig.host, user: sshConfig.user, port: sshConfig.port, keyPath: sshConfig.keyPath },
-    { rememberLog: sshRememberLog, sshBinary: desktopSshBinary(), ...desktopSshBudgets }
-  )
-
-  try {
-    const platform = await ssh.open().then(() => detectRemotePlatform(ssh, sshConfig.remoteHermesPath || ''))
+  const readInventory = async ssh => {
+    const platform = await detectRemotePlatform(ssh, sshConfig.remoteHermesPath || '')
     const profiles = await remoteLifecycle.listRemoteHermesProfiles(ssh, platform)
 
     if (profiles.length > 0) {
@@ -13800,6 +13795,30 @@ async function probeSshProfileInventory(connection) {
       id: await remoteLifecycle.readRemoteInstallId(ssh, platform),
       ts: Date.now()
     })
+  }
+
+  // Borrow the pooled connection first (no new login) and never close it. A master that
+  // passes `-O check` can still be wedged, so a failed read falls through to a probe.
+  const live = await findLiveSshConnection(sshConnections.values(), connection.id, sshConfig)
+
+  if (live) {
+    try {
+      await readInventory(live)
+
+      return
+    } catch (error: any) {
+      sshRememberLog(`[ssh] pooled profile inventory failed for ${connection.id}: ${error?.message || error}`)
+    }
+  }
+
+  const ssh = createSshProbeConnection(
+    { host: sshConfig.host, user: sshConfig.user, port: sshConfig.port, keyPath: sshConfig.keyPath },
+    { rememberLog: sshRememberLog, sshBinary: desktopSshBinary(), ...desktopSshBudgets }
+  )
+
+  try {
+    await ssh.open()
+    await readInventory(ssh)
   } catch (error: any) {
     sshRememberLog(`[ssh] profile inventory failed for ${connection.id}: ${error?.message || error}`)
   } finally {

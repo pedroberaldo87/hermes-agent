@@ -19,6 +19,7 @@ import {
   CONTROL_PERSIST_SECONDS,
   controlSocketPath,
   createSshProbeConnection,
+  findLiveSshConnection,
   forwardSpec,
   hostArgs,
   redactSecrets,
@@ -657,6 +658,21 @@ test('no-mux: open() verifies auth with a one-shot exec, no -M master', async ()
     spawnFn.calls.some(args => args[args.length - 1] === 'exit 0'),
     'liveness/openness via one-shot exec'
   )
+})
+
+test('findLiveSshConnection borrows only a live connection to the same entry and target', async () => {
+  const ssh = (alive: boolean, host = 'box') => ({ host, user: 'me', port: 22, isAlive: async () => alive })
+  const live = ssh(true)
+
+  const states = [
+    { registryConnectionId: 'other', ssh: ssh(true) },
+    { registryConnectionId: 'mine', ssh: ssh(true, 'old-host') },
+    { registryConnectionId: 'mine', ssh: ssh(false) },
+    { registryConnectionId: 'mine', ssh: live }
+  ]
+
+  assert.equal(await findLiveSshConnection(states, 'mine', { host: 'box', user: 'me' }), live)
+  assert.equal(await findLiveSshConnection(states, 'gone', { host: 'box', user: 'me' }), null)
 })
 
 test('SSH probe never creates or closes a ControlMaster', async () => {
