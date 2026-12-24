@@ -164,3 +164,27 @@ def test_stop_never_drops_ownership_of_a_daemon_still_listening(private_tmp):
             stubborn_srv.kill()
         stubborn_srv.wait()
         stubborn_srv.stdout.close()
+
+
+def test_dead_daemon_is_replaced_on_a_fresh_endpoint(private_tmp, monkeypatch):
+    d = daemon._EmbeddedCuaDaemon("cua-driver", "unrestricted")
+    launched = []
+
+    def launch(command, env):
+        launched.append(d.socket_path)
+        d._running = True
+
+    monkeypatch.setattr(d, "_launch", launch)
+    monkeypatch.setattr(d, "_take_ownership", lambda env: None)
+    monkeypatch.setattr(d, "_sanitized_env", lambda: {})
+    # macOS would look for CuaDriver.app and check its signature before the patched launch.
+    monkeypatch.setattr(daemon, "_embedded_daemon_spawn_command", lambda cmd, args, **kw: [cmd, *args])
+    monkeypatch.setattr(daemon._driver, "_resolve_mcp_invocation", lambda cmd: (cmd, ["mcp"]))
+    monkeypatch.setattr(daemon._driver, "_mcp_args_with_overlay_flag", lambda args, **kw: args)
+    monkeypatch.setattr(d, "_socket_ready", lambda env: True)
+    d.ensure_running()
+    d.ensure_running()  # healthy: no second spawn
+    assert len(launched) == 1
+    monkeypatch.setattr(d, "_socket_ready", lambda env: False)
+    d.ensure_running()
+    assert len(launched) == 2 and launched[0] != launched[1]

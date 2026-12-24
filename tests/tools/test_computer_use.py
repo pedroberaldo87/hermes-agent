@@ -1959,6 +1959,16 @@ class TestCapabilityDiscovery:
         assert session.supports_capability("anything", tool="never_registered") is False
 
 
+def test_mcp_connection_closed_error_counts_as_a_dead_session():
+    from types import SimpleNamespace
+    from tools.computer_use.cua_backend_session import _CuaDriverSession
+
+    exc = RuntimeError("Connection closed")
+    exc.error = SimpleNamespace(code=-32000)  # the shape of the MCP SDK's error
+    assert _CuaDriverSession._is_closed_session_error(exc)
+    assert not _CuaDriverSession._is_closed_session_error(RuntimeError("Connection closed"))
+
+
 class TestSessionLifecycle:
     """Surface gap (audit June 2026): Hermes never declared a cua-driver
     session, so the agent-cursor overlay was inert and per-run state

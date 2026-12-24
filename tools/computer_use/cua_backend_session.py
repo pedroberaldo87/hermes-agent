@@ -246,6 +246,7 @@ class _CuaDriverSession:
             self._startup_phase = "manifest-discovery"
             daemon, start_failure = self._embedded_daemon, ""
             if daemon is not None:
+                await asyncio.to_thread(daemon.ensure_running)  # it may have died since the last lifecycle
                 (command, args), child_env = daemon.proxy_invocation(), daemon.child_env()
             elif sandbox_inv is not None:
                 (command, args), child_env = sandbox_inv
@@ -460,6 +461,9 @@ class _CuaDriverSession:
     def _is_closed_session_error(exc: Exception) -> bool:
         """True for MCP/stdio failures that are recoverable by reconnecting."""
         name, module = exc.__class__.__name__, getattr(exc.__class__, "__module__", "")
+        # The MCP SDK reports a dead server process as its own error with JSON-RPC code CONNECTION_CLOSED.
+        if getattr(getattr(exc, "error", None), "code", None) == -32000 and "connection closed" in str(exc).lower():
+            return True
         return (name in {"ClosedResourceError", "BrokenResourceError", "EndOfStream"}
                 or (module.startswith("anyio") and "Resource" in name)
                 or isinstance(exc, (BrokenPipeError, EOFError)))

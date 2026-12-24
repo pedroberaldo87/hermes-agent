@@ -434,7 +434,7 @@ class _EmbeddedCuaDaemon:
         self._process: Any = None
         self._owner_fd: Optional[int] = None
         self._owner_marker = ""
-        self._ever_ready = False
+        self._ever_ready = self._launched = False
         self._owns_runtime = self._running = False
         self._stderr_tail: deque[str] = deque(maxlen=20)
         self._token = token = uuid.uuid4().hex[:12]
@@ -481,6 +481,11 @@ class _EmbeddedCuaDaemon:
         if not driver_cmd:
             raise RuntimeError(_driver.cua_driver_install_hint())
         self._command, self._mcp_args = _driver._resolve_mcp_invocation(driver_cmd)
+        if self._launched and sys.platform != "win32":
+            # A relaunch takes a fresh endpoint: whatever the dead daemon left behind cannot block the spawn.
+            self._token = uuid.uuid4().hex[:12]
+            self.socket_path, self._ever_ready = _socket_for(self._token), False
+        self._launched = True
         env = self._sanitized_env()
         command = _embedded_daemon_spawn_command(self._command, self._serve_args(), platform=sys.platform)
         if sys.platform == "darwin":
@@ -490,6 +495,13 @@ class _EmbeddedCuaDaemon:
         except BaseException:
             self.stop()
             raise
+
+    def ensure_running(self) -> None:
+        """Start the daemon, replacing one that was started and no longer answers (killed, crashed)."""
+        if self._running and not self._socket_ready(self._sanitized_env()):
+            logger.warning("embedded cua-driver daemon stopped answering; starting a new one")
+            self.stop()
+        self.start()
 
     def _take_ownership(self, env: dict[str, str]) -> None:
         """macOS: the daemon outlives us under launchd, so hold an OS lock that says we own it, taken before the
