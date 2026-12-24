@@ -523,3 +523,15 @@ def test_grace_reuse_window_starts_when_a_slow_failing_probe_returns(mail_state,
         assert MAIL in _names(get_tool_definitions(**kwargs))
         clock.now += 0.5
     assert mail_state["probes"] - before == 1
+
+
+def test_a_verdict_taken_outside_a_session_overlay_is_not_replayed_inside_it():
+    """An editor's MCP server is available only inside its session; a cold load probes outside first."""
+    registry_mod.invalidate_check_fn_cache()
+
+    def check():
+        return registry_mod.current_session_tool_scope() == "editor-session"
+
+    assert registry_mod._check_fn_cached(check) is False
+    with registry_mod.session_tool_scope("editor-session"):
+        assert registry_mod._check_fn_cached(check) is True

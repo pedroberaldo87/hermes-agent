@@ -280,6 +280,17 @@ def _prune_check_fn_caches(now: float) -> None:
 
 
 def check_fn_cache_scope() -> Optional[str]:
+    """Return the key availability is cached under: the active profile, narrowed by the session
+    tool overlay when one is installed (a session-scoped MCP server answers True only inside it,
+    so a verdict taken outside must not be replayed there)."""
+    profile = _profile_cache_scope()
+    session = _session_slot_key()
+    if session is None or profile == CHECK_FN_CACHE_BYPASS:
+        return profile
+    return f"{profile or ''}\0{session}"
+
+
+def _profile_cache_scope() -> Optional[str]:
     """Return the active profile key when availability is profile-scoped. Single-profile
     processes keep the process-wide cache; a multiplex gateway installs a Hermes-home override
     per profile turn, so the canonical profile key is the boundary."""
