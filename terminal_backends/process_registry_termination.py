@@ -69,6 +69,11 @@ class ProcessTerminationMixin:
         except (OSError, PermissionError):
             _sigterm_quietly()
             return
+        # The PID may have been recycled between the check above and this lookup. ``parent`` now
+        # pins one process (psutil refuses to signal a reused number), so prove that one is ours.
+        if expected_start is not None and not cls._host_pid_is_ours(pid, expected_start):
+            logger.warning("Refusing to terminate host pid %d: it changed while being looked up.", pid)
+            return
         # Snapshot before signalling: once the parent exits, psutil can no longer
         # reliably find children that it failed to reap.
         try:
@@ -140,6 +145,21 @@ class ProcessTerminationMixin:
             return []
         return [c.pid for c in children if ProcessTerminationMixin._proc_alive(c)]
 
+    def _remember_descendants(self, session: "ProcessSession") -> None:
+        """Keep handles to the tree as it stands before a kill: once the root exits, a surviving
+        child is reparented and no walk from the root finds it. The handles stay on the session, so
+        a later kill still sees it; ``_proc_alive`` never mistakes a recycled PID for one of them."""
+        if session.pid_scope != "host" or not session.pid:
+            return
+        try:
+            import psutil
+            root = psutil.Process(session.pid)
+            if self._detached_host_fate(session.pid, session.host_start_time) != "running":
+                return
+            session._kill_descendants.extend(root.children(recursive=True))
+        except Exception:
+            logger.debug("Could not snapshot descendants of pid %s", session.pid, exc_info=True)
+
     # SIGKILL / taskkill are asynchronous: the kernel needs a scheduling tick to
     # tear the process down and the parent must reap it before poll()/isalive()
     # stop saying "alive". Verifying survivors in that window flagged every
@@ -185,7 +205,9 @@ class ProcessTerminationMixin:
                 survivors.extend(
                     pid for pid in self._live_descendants(session.pid)
                     if pid not in survivors)
-            # A dead/recycled root has no PID-scope descendants left to find:
-            # reparented orphans are outside PID scope (systemd scope stop,
-            # issued before this check, covers the cgroup case).
+            # A dead/recycled root cannot be walked any more; the children seen before the
+            # kill are probed by handle below.
+        for child in session._kill_descendants:
+            if child.pid not in survivors and self._proc_alive(child):
+                survivors.append(child.pid)
         return [pid for pid in survivors if pid]

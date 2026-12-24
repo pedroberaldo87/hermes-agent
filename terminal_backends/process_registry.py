@@ -191,6 +191,7 @@ class ProcessSession:
     # The last stop of ``systemd_unit`` failed, so its descendants may still be alive; bulk
     # cleanup retries the stop even after the session finished.
     _scope_stop_pending: bool = field(default=False, repr=False)
+    _kill_descendants: list = field(default_factory=list, repr=False)  # psutil handles, see _remember_descendants
     _lock: threading.Lock = field(default_factory=threading.Lock)
     # Readers cut ``output_buffer``; a cut through a registered secret leaves a fragment no exact scrub
     # matches, so values are masked on the way in. Built in the spawning tool's profile, not the reader's.
@@ -1665,6 +1666,7 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
                 self._completion_consumed.add(session.id)
             return result
         try:
+            self._remember_descendants(session)
             early = self._signal_kill(session, consume_output)
             if early is not None:
                 return early

@@ -104,6 +104,47 @@ def test_kill_with_dead_tree_still_reports_killed():
     assert s.id in reg._finished
 
 
+def test_kill_with_child_outliving_exited_root_reports_it():
+    """The root exits on the signal but a child seen before it survives -> not a clean kill."""
+    reg = ProcessRegistry()
+    s = _live_session(sid="proc_killverify4")
+    s.process.poll.return_value = None
+    reg._running[s.id] = s
+    kid = MagicMock()
+    kid.pid = 424243
+    kid.is_running.return_value = True
+    kid.status.return_value = "running"
+    root = MagicMock()
+    root.children.return_value = [kid]
+    alive = {"root": True}
+
+    def _kill_root_only(*_args, **_kwargs):
+        alive["root"] = False
+        s.process.poll.return_value = -15
+
+    try:
+        terminate, _, save = _paused_registry_calls()
+        terminate.side_effect = _kill_root_only
+        with patch.object(ProcessRegistry, "_host_pid_is_ours", side_effect=lambda *_: alive["root"]), \
+             patch.object(ProcessRegistry, "_is_host_pid_alive", side_effect=lambda *_: alive["root"]), \
+             patch("psutil.Process", return_value=root):
+            result = reg.kill_process(s.id)
+    finally:
+        patch.stopall()
+    assert result.get("survivors") == [424243], result
+    assert s.id in reg._running
+    save.assert_not_called()
+
+
+@pytest.mark.platforms("posix")  # Windows hands the PID to taskkill
+def test_pid_recycled_after_validation_is_not_signalled():
+    replacement = MagicMock()
+    with patch.object(ProcessRegistry, "_host_pid_is_ours", side_effect=[True, False]), \
+         patch("psutil.Process", return_value=replacement):
+        ProcessRegistry._terminate_host_pid(424242, expected_start=777001)
+    replacement.terminate.assert_not_called()
+
+
 @pytest.mark.platforms("posix")  # POSIX signal escalation; Windows uses taskkill
 @pytest.mark.live_system_guard_bypass  # SIGKILL may target a snapshotted child after it is reparented
 def test_escalated_kill_of_sigterm_ignoring_child_reports_killed(tmp_path, monkeypatch):
