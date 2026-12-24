@@ -175,6 +175,9 @@ class TestBindMechanics:
             assert second.fatal_error_retryable is False
             assert second.fatal_error_code == "api_server_port_in_use"
             assert str(port) in (second.fatal_error_message or "")
+            # Non-retryable never enters the retry queue, so /platforms resume cannot recover it.
+            assert "hermes gateway restart" in (second.fatal_error_message or "")
+            assert "/platforms resume" not in (second.fatal_error_message or "")
         finally:
             await first.disconnect()
             await second.disconnect()
