@@ -7,6 +7,7 @@ import logging
 import os
 import threading
 import time
+import urllib.error
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -312,6 +313,7 @@ _SINGLE_USE_REFRESH_PROVIDERS = ("openai-codex", "xai-oauth", "anthropic")
 # with a shorter timeout (Desktop assistant start, AUTH_LOCK_TIMEOUT_SECONDS = 15s) can acquire between two entries'
 # holds instead of starving behind the whole chain of single-use refreshes (#124533).
 _REFRESH_SWEEP_SPACING_SECONDS = 0.5
+_UNREACHABLE_REFRESH_COOLDOWN_SECONDS = 30
 
 _REFRESH_TIMEOUT_ENV_VARS = {
     "openai-codex": "HERMES_CODEX_REFRESH_TIMEOUT_SECONDS",
@@ -1185,6 +1187,18 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
                 "leaves rotation. Re-run 'hermes auth add anthropic' to sign in again.",
                 entry.label or entry.id[:8], exc)
             self._mark_dead_refresh_grant(entry, exc)
+            return None
+        # No HTTP response (DNS, refused, timeout: typical right after wake) says nothing about the grant.
+        # The default TTL would bench every pooled login for an hour with no recorded reason.
+        if isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError)):
+            logger.warning(
+                "Anthropic OAuth refresh for %s could not reach the token endpoint (%s); retrying in %ss",
+                entry.label or entry.id[:8], exc, _UNREACHABLE_REFRESH_COOLDOWN_SECONDS)
+            self._mark_exhausted(entry, None, {
+                "reason": "refresh_network_error",
+                "message": str(exc),
+                "reset_at": time.time() + _UNREACHABLE_REFRESH_COOLDOWN_SECONDS,
+            })
             return None
         self._mark_exhausted(entry, None)
         return None

@@ -34,6 +34,7 @@ from typing import Dict
 
 import threading
 import time
+import urllib.error
 from dataclasses import replace as dc_replace
 
 import pytest
@@ -243,3 +244,22 @@ def test_concurrent_claude_code_refresh_recovers_via_credentials_file(monkeypatc
     # its own refresh, the loser via the credentials-file sync-and-retry.
     assert results["a"] is not None, "claude_code process A should recover"
     assert results["b"] is not None, "claude_code process B should recover"
+
+
+def test_unreachable_token_endpoint_benches_briefly_with_a_reason(monkeypatch):
+    """A DNS failure right after wake must not sideline the login for the default hour."""
+    def _offline(refresh_token, use_json=False):
+        raise urllib.error.URLError("getaddrinfo failed")
+
+    monkeypatch.setattr("agent.anthropic_credentials.refresh_anthropic_oauth_pure", _offline)
+    pool = CredentialPool("anthropic", [
+        _entry(id=f"e{i}", access_token=f"at-{i}", refresh_token=f"rt-{i}", source="manual:hermes_pkce")
+        for i in range(2)
+    ])
+
+    assert pool._refresh_entry(pool.entries()[0], force=True) is None
+
+    benched = pool.entries()[0]
+    assert benched.last_status == STATUS_EXHAUSTED
+    assert benched.last_error_reason == "refresh_network_error"
+    assert benched.last_error_reset_at <= time.time() + 60
