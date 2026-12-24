@@ -1099,3 +1099,26 @@ class TestVisionCpuBurstCap:
             f"analyses were serialized to the cap (peak={calls_peak}); only the "
             "encode burst should be bounded, not the whole call"
         )
+
+
+@pytest.mark.asyncio
+async def test_ingest_timeout_is_retried_with_a_smaller_jpeg_below_the_size_floor(tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    path = tmp_path / "shot.png"
+    Image.frombytes("RGB", (640, 640), os.urandom(640 * 640 * 3)).save(path)
+    reply = MagicMock()
+    reply.choices = [MagicMock()]
+    reply.choices[0].message.content = "a screenshot"
+    sent = []
+
+    async def llm(**kwargs):
+        sent.append(kwargs["messages"][0]["content"][1]["image_url"]["url"])
+        if len(sent) == 1:
+            raise RuntimeError("400 invalid_request_error: Download multimodal file timed out")
+        return reply
+
+    with patch("tools.vision_tools.async_call_llm", llm):
+        result = json.loads(await vision_analyze_tool(str(path), "describe", "test/model"))
+
+    assert result["success"] is True
+    assert sent[1].startswith("data:image/jpeg") and len(sent[1]) < len(sent[0])

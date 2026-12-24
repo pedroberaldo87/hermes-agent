@@ -933,12 +933,18 @@ async def vision_analyze_tool(
         try:
             response = await async_call_llm(**call_kwargs)
         except Exception as _api_err:
-            if not (_is_image_size_error(_api_err) and len(image_data_url) > _RESIZE_TARGET_BYTES):
+            # An ingest timeout is a size rejection well under the 5 MB retry floor: re-encode as JPEG.
+            embed_target = _resolve_embed_target_bytes()
+            if ("download multimodal file timed out" in str(_api_err).lower()
+                    and len(image_data_url) > embed_target):
+                resize_kwargs = {"max_base64_bytes": embed_target, "force_jpeg": True}
+            elif _is_image_size_error(_api_err) and len(image_data_url) > _RESIZE_TARGET_BYTES:
+                resize_kwargs = {}
+            else:
                 raise
-            logger.info(
-                "API rejected image (%.1f MB, likely too large); auto-resizing to ~%.0f MB and retrying...",
-                len(image_data_url) / (1024 * 1024), _RESIZE_TARGET_BYTES / (1024 * 1024))
-            image_data_url = await _resize_prepared(prepared, _scale_info)
+            logger.info("API rejected image (%.1f MB, likely too large); auto-resizing and retrying...",
+                        len(image_data_url) / (1024 * 1024))
+            image_data_url = await _resize_prepared(prepared, _scale_info, **resize_kwargs)
             messages[0]["content"][1]["image_url"]["url"] = image_data_url
             response = await async_call_llm(**call_kwargs)
         analysis = await _call_vision_llm(
