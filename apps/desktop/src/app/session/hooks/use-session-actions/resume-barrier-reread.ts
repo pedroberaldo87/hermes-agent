@@ -221,7 +221,8 @@ export function recoveredTurnFields(
           // Point live deltas at the recovered row when the backend is
           // still mid-turn; a settled recovery keeps the stream idle.
           streamId: running ? recovery.streamId : null,
-          turnStartedAt: running ? (recovery.turnStartedAt ?? resumedTurnStartedAt) : null
+          // The owner's start outranks the journal's, which can outlive its own turn.
+          turnStartedAt: running ? (resumedTurnStartedAt ?? recovery.turnStartedAt) : null
         }
       : { turnStartedAt: running && resumedTurnStartedAt !== null ? resumedTurnStartedAt : null })
   }

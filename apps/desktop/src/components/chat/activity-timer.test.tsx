@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { __resetElapsedTimerRegistryForTests, useElapsedSeconds, useMeasuredDuration } from './activity-timer'
+import { __resetElapsedTimerRegistryForTests, formatElapsed, useElapsedSeconds, useMeasuredDuration } from './activity-timer'
 
 function Probe({ active, since, timerKey }: { active: boolean; since?: number; timerKey?: string }) {
   const elapsed = useElapsedSeconds(active, timerKey, since)
@@ -14,6 +14,13 @@ function DurationProbe({ active, timerKey }: { active: boolean; timerKey: string
 
   return <span data-testid="measured">{measured === null ? 'unknown' : measured}</span>
 }
+
+describe('formatElapsed', () => {
+  it('shows an hours field from one hour up', () => {
+    expect(formatElapsed(88 * 60 + 33)).toBe('1:28:33')
+    expect(formatElapsed(59 * 60 + 59)).toBe('59:59')
+  })
+})
 
 describe('useElapsedSeconds', () => {
   beforeEach(() => {
