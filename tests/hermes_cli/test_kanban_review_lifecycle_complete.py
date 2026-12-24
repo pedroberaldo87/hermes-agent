@@ -741,3 +741,26 @@ def test_review_transitions_preserve_consecutive_failures(conn) -> None:
         )
     assert kb.complete_task(conn, ok_id, summary="done")
     assert _failures(conn, ok_id) == 0
+
+
+@pytest.mark.parametrize("handoff", ["completed", "reviewer_claimed"])
+def test_late_budget_settlement_leaves_a_settled_run_alone(conn, handoff: str) -> None:
+    """Regression for #146973: the worker's budget runs out after its run already ended."""
+    task_id = kb.create_task(conn, title="late budget", assignee="builder")
+    run = kb.claim_task(conn, task_id, claimer="builder:test")
+    assert run is not None
+    if handoff == "completed":
+        assert kb.complete_task(conn, task_id, summary="done", expected_run_id=run.current_run_id)
+    else:
+        assert kb.request_review(
+            conn, task_id, summary="v1", reviewer="reviewer", expected_run_id=run.current_run_id)
+        assert kb.claim_review_task(conn, task_id, claimer="reviewer:test") is not None
+    before = kb.get_task(conn, task_id)
+
+    assert not kbd._record_task_failure(
+        conn, task_id, "Iteration budget exhausted (2/2)", outcome="timed_out", failure_limit=1,
+        release_claim=True, end_run=True, expected_run_id=run.current_run_id,
+    )
+
+    assert kb.get_task(conn, task_id) == before
+    assert not {e.kind for e in kb.list_events(conn, task_id)} & {"timed_out", "gave_up"}

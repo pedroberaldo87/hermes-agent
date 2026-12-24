@@ -1348,6 +1348,7 @@ def _record_task_failure(
     end_run: bool = False,
     event_payload_extra: Optional[dict] = None,
     infrastructure: bool = False,
+    expected_run_id: Optional[int] = None,
 ) -> bool:
     """Record a non-success outcome and maybe trip the circuit breaker; every
     non-success path funnels through here so ``consecutive_failures`` stays
@@ -1366,6 +1367,10 @@ def _record_task_failure(
     with ``infrastructure: true`` but ``consecutive_failures`` is left alone and
     the breaker never trips; the card stays retryable and
     :func:`check_respawn_guard` spaces the retries.
+
+    Writes nothing for a finished card, nor for a ``release_claim`` caller whose
+    claim is already over (card no longer ``running``, or on another run than
+    ``expected_run_id``): that run's outcome is settled (#146973).
     """
     if failure_limit is None:
         failure_limit = DEFAULT_FAILURE_LIMIT
@@ -1375,7 +1380,12 @@ def _record_task_failure(
             "SELECT consecutive_failures, status, max_retries, current_run_id "
             "FROM tasks WHERE id = ?", (task_id,),
         ).fetchone()
-        if row is None:
+        if row is None or row["status"] in ("done", "archived"):
+            return False
+        if release_claim and (
+            row["status"] != "running"
+            or (expected_run_id is not None and row["current_run_id"] != expected_run_id)
+        ):
             return False
         retry_status = (
             _kb._retry_status_for_run(conn, task_id, row["current_run_id"])
