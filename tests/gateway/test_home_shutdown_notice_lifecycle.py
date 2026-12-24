@@ -71,6 +71,17 @@ async def test_supervisor_restart_that_said_goodbye_owes_the_next_boot_a_hello(r
 
 
 @pytest.mark.asyncio
+async def test_failed_start_cleanup_sends_no_home_notice(runner):
+    """An adapter connected before startup failed: the cleanup ``stop()`` is not an outage."""
+    runner, adapter = runner
+    runner._startup_cleanup_only = True
+    await _stop_cycle(runner, adapter)
+
+    assert _home_sends(adapter) == 0
+    assert not planned_restart_marker_path().exists()
+
+
+@pytest.mark.asyncio
 async def test_planned_replace_takeover_sends_no_home_notice(runner, monkeypatch):
     """The real SIGTERM handler, with the takeover marker naming this PID, then the real ``stop()``."""
     from gateway import run as gateway_run

@@ -67,6 +67,9 @@ class GatewayHomeShutdownNoticeMixin:
         """Why this stop sends no home-channel notice, or None to broadcast."""
         if self._restart_requested and self._restart_command_source is not None:
             return "in-chat restart"
+        if getattr(self, "_startup_cleanup_only", False):
+            # A failed start is closing what it opened: this gateway never ran, so nothing is going down.
+            return "startup cleanup"
         if self._planned_takeover_shutdown:
             # Another gateway is taking this home over: the service never went away.
             return "planned --replace takeover"
