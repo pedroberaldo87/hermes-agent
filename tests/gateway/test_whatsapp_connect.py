@@ -532,7 +532,7 @@ class TestHttpSessionLifecycle:
             await adapter.disconnect()
 
         mock_run.assert_called_once()
-        assert mock_run.call_args.args[0] == ["taskkill", "/PID", "12345", "/T"]
+        assert mock_run.call_args.args[0] == ["taskkill", "/PID", "12345", "/T", "/F"]
         mock_proc.terminate.assert_not_called()
         mock_proc.kill.assert_not_called()
 

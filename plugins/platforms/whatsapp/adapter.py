@@ -346,9 +346,10 @@ def _terminate_bridge_process(proc, *, force: bool = False) -> None:
     """Terminate the bridge process using process-tree semantics where possible."""
     action = "kill" if force else "terminate"
     if _IS_WINDOWS:
+        # Always /F: Windows refuses to end the console bridge tree without it, on either pass.
         try:
             result = subprocess.run(
-                ["taskkill", "/PID", str(proc.pid), "/T"] + (["/F"] if force else []),
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
                 stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=10,
                 check=False,
             )
