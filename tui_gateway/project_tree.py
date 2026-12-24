@@ -279,9 +279,59 @@ def _placement_memo(resolve: Optional[Resolve]) -> Callable[[dict], Optional[dic
     return place
 
 
+def _split_folders(folders: list[dict], resolve: Optional[Resolve]) -> list[str]:
+    """Declared sibling subfolders (two or more) of one main checkout: each stays its own repo
+    node, or the shared git root would swallow all but one. A set that includes the root, nests
+    folders or declares a linked worktree of the repo (which seeds the root node) keeps the root
+    node: the desktop's live overlay claims rows by path, so overlapping nodes would list one chat
+    twice."""
+    if not resolve:
+        return []
+    by_root: dict[str, dict[str, str]] = {}
+    linked: set[str] = set()
+    for folder in folders or []:
+        raw = _field(folder, "path")
+        info = resolve(raw) if raw else None
+        root, worktree = (info or {}).get("repo_root"), (info or {}).get("worktree_root")
+        if not (root and worktree):
+            continue
+        if _path_key(root) == _path_key(worktree):
+            by_root.setdefault(root, {})[_path_key(raw)] = raw.rstrip("/\\")
+        else:
+            linked.add(_path_key(root))
+    return [
+        path
+        for root, found in by_root.items()
+        if len(found) > 1 and _path_key(root) not in linked
+        and all(_is_below(path, root) for path in found.values())
+        and not any(_is_below(a, b) for a in found.values() for b in found.values())
+        for path in found.values()]
+
+
+def _is_below(path: str, root: str) -> bool:
+    segs, root_segs = _comparison_segments(path), _comparison_segments(root)
+    return len(segs) > len(root_segs) and segs[:len(root_segs)] == root_segs
+
+
+def _into_folder(placement: dict, cwd: str, split: list[str]) -> dict:
+    """Move a main-checkout placement to the deepest split folder holding ``cwd``."""
+    if not (placement["is_main"] and placement["is_git"]):
+        return placement
+    key = _path_key(cwd)
+    hits = [
+        f for f in split
+        if (_path_key(f) == key or _is_below(cwd, f)) and _is_below(f, placement["repo_key"])]
+    if not hits:
+        return placement
+    folder = max(hits, key=lambda f: len(_comparison_segments(f)))
+    branch = placement["lane_label"]
+    return _placement(folder, _branch_lane_id(folder, branch), branch, folder, True, False)
+
+
 def _build_repos(
         sessions: list[dict], resolve: Optional[Resolve], hydrate: bool, *,
-        include_unplaced: bool = False, include_lane_counts: bool = False) -> list[dict]:
+        include_unplaced: bool = False, include_lane_counts: bool = False,
+        split: Optional[list[str]] = None) -> list[dict]:
     """Build the ``repo -> lane -> sessions`` subtree for a set of sessions.
 
     When *include_unplaced* is True (explicit Tier 1 projects), sessions with no cwd or git root
@@ -296,6 +346,9 @@ def _build_repos(
             if include_unplaced:
                 unplaced.append(session)
             continue
+        if split:
+            placement = _into_folder(
+                placement, _field(session, "cwd") or _field(session, "git_repo_root"), split)
         lane_identity = lane_key(placement["lane_key"])
         if lane_identity not in lanes:
             group = dict(zip(_LANE_FIELDS, (placement[k] for k in _PLACEMENT_LANE_KEYS)))
@@ -334,16 +387,18 @@ def _build_repos(
 
 
 def _seed_folder_repos(
-        repos: list[dict], folders: list[dict], resolve: Optional[Resolve]) -> list[dict]:
+        repos: list[dict], folders: list[dict], resolve: Optional[Resolve],
+        split: list[str]) -> list[dict]:
     """Ensure every declared project folder shows as a repo, even with 0 sessions (else the
     entered-project view renders blank); folders covered by a session-derived repo are untouched."""
     seen = {_path_key(v) for repo in repos for v in (repo.get("id"), repo.get("path")) if v}
     seeded = list(repos)
+    own_node = {_path_key(path) for path in split}
     for folder in folders or []:
         raw = _field(folder, "path")
         if not raw:
             continue
-        info = resolve(raw) if resolve else None
+        info = None if _path_key(raw) in own_node else resolve(raw) if resolve else None
         root = (info or {}).get("repo_root") or raw.rstrip("/\\")
         root_key = _path_key(root)
         if not root_key or root_key in seen:
@@ -523,9 +578,11 @@ def build_tree(
         _scope(psessions)
         if only_project_id is not None and project["id"] != only_project_id:
             continue
+        split = _split_folders(project.get("folders") or [], resolve)
         repos = _build_repos(
-            psessions, resolve, hydrate, include_unplaced=True, include_lane_counts=include_lane_counts)
-        repos = _seed_folder_repos(repos, project.get("folders") or [], resolve)
+            psessions, resolve, hydrate, include_unplaced=True, include_lane_counts=include_lane_counts,
+            split=split)
+        repos = _seed_folder_repos(repos, project.get("folders") or [], resolve, split)
         _record_ordered(project["id"], psessions)
         result.append(_project_node(
             project["id"], project.get("name") or project["id"], project.get("primary_path"), repos,

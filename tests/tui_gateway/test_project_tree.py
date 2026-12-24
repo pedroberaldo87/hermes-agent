@@ -474,6 +474,26 @@ def test_seeded_folder_repo_does_not_duplicate_a_session_derived_repo():
     assert [r["path"] for r in node["repos"]] == ["/www/app"]
 
 
+def test_declared_folders_in_one_repo_stay_separate_lanes():
+    folders = ["/vault/proj-a", "/vault/proj-b"]
+    main_checkout = ["/vault", *folders, "/vault/proj-b/notes"]
+    resolve = _resolver({**{p: ("/vault", "/vault") for p in main_checkout}, "/vault-wt": ("/vault", "/vault-wt")})
+    session = _session("/vault/proj-b/notes", branch="main")
+
+    tree = pt.build_tree([_project("p1", "Proj", folders)], [session], [], resolve, hydrate=True)
+
+    node = next(p for p in tree["projects"] if p["id"] == "p1")
+    lanes = {r["path"]: [s["id"] for g in r["groups"] for s in g["sessions"]] for r in node["repos"]}
+    assert lanes == {"/vault/proj-a": [], "/vault/proj-b": [session["id"]]}
+
+    # Overlapping declared folders keep the one root node: two nodes would both claim the chat.
+    for overlapping in (
+            ["/vault", "/vault/proj-b"], ["/vault/proj-b", "/vault/proj-b/notes"], [*folders, "/vault-wt"]):
+        tree = pt.build_tree([_project("p1", "Proj", overlapping)], [session], [], resolve, hydrate=True)
+        node = next(p for p in tree["projects"] if p["id"] == "p1")
+        assert [r["path"] for r in node["repos"]] == ["/vault"]
+
+
 def test_explicit_project_sends_its_declared_folders_apart_from_filed_session_lanes():
     # A chat filed into a project keeps its cwd, which still becomes a repo lane of the project
     # (#164194). `folders` tells clients what the project owns; auto projects and Home have none.
