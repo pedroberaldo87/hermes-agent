@@ -224,3 +224,18 @@ class TestReplacePrimaryRetiresInsteadOfClosing:
         # …but the old client's pool was NOT hard-closed: no thread owns a
         # replaced shared client, so nobody may release its FDs (#70773).
         old_client.close.assert_not_called()
+
+    def test_lazy_recovery_retires_closed_client_without_close(self):
+        agent = _make_agent()
+
+        old_client = MagicMock(is_closed=True)
+        agent.client = old_client
+        new_client = MagicMock(is_closed=False)
+
+        with patch.object(agent, "_create_openai_client", return_value=new_client):
+            with patch.object(agent, "_force_close_tcp_sockets", return_value=0) as shutdown:
+                got = agent._ensure_primary_openai_client(reason="test_recover")
+
+        assert got is new_client
+        shutdown.assert_called_once_with(old_client)
+        old_client.close.assert_not_called()
