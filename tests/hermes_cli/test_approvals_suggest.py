@@ -510,6 +510,23 @@ class TestApply:
         out = capsys.readouterr().out
         assert "docker stop *" in out and "docker restart *" in out
 
+    def test_suggest_names_the_active_profiles_config(
+        self, tmp_path, monkeypatch, db_path, isolated_allowlist, capsys
+    ):
+        path, con = db_path
+        for _ in range(3):
+            _add_terminal_call(con, "docker stop web")
+        home = tmp_path / "profiles" / "coder"
+        home.mkdir(parents=True)
+        monkeypatch.setenv("HERMES_HOME", str(home))
+
+        assert suggest_command(_args(path)) == 0
+        assert suggest_command(_args(path, apply_indices="1")) == 0
+
+        out = capsys.readouterr().out
+        assert out.count("profiles/coder/config.yaml") == 2
+        assert "~/.hermes/config.yaml" not in out
+
 
 class TestJsonOutput:
     def test_json_proposal_output(self, db_path, isolated_allowlist, capsys):

@@ -348,6 +348,13 @@ def apply_proposals(proposals: list[Proposal], indices: list[int]) -> set:
     return merged
 
 
+def _config_display() -> str:
+    """The config.yaml the active profile's allowlist is written to, as shown to the user."""
+    from hermes_constants import display_hermes_home
+
+    return f"{display_hermes_home()}/config.yaml"
+
+
 def _render_text(proposals: list[Proposal], days: int) -> None:
     window = "all history" if days <= 0 else f"last {days} days"
     if not proposals:
@@ -367,7 +374,7 @@ def _render_text(proposals: list[Proposal], days: int) -> None:
     print(
         "\nNothing has been changed. Apply selected entries with:\n"
         "  hermes approvals suggest --apply 1,3\n"
-        "Entries are merged into command_allowlist in ~/.hermes/config.yaml."
+        f"Entries are merged into command_allowlist in {_config_display()}."
     )
 
 
@@ -403,7 +410,7 @@ def suggest_command(args) -> int:
             print("Added to command_allowlist:")
             for pattern in applied:
                 print(f"  + {pattern}")
-            print(f"\ncommand_allowlist now has {len(merged)} entries (~/.hermes/config.yaml).")
+            print(f"\ncommand_allowlist now has {len(merged)} entries ({_config_display()}).")
         return 0
 
     if as_json:
