@@ -5,6 +5,9 @@
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-width: none;
+  /* The strip is wider than its bars so a hovered bar can grow. Only the ticks
+     take the pointer, or the empty part covers message controls under it. */
+  pointer-events: none;
 }
 
 .thread-timeline-ticks::-webkit-scrollbar {
@@ -18,13 +21,14 @@
 
 .thread-timeline-tick {
   position: absolute;
-  left: 0;
+  right: 0;
+  pointer-events: auto;
   display: flex;
   align-items: center;
   justify-content: flex-end;
 
   height: 0.4375rem;
-  width: 100%;
+  width: 1.25rem;
   padding: 0 0.375rem 0 0;
   cursor: pointer;
   outline: none;

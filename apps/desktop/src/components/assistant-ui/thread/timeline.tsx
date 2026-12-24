@@ -405,7 +405,7 @@ const ActiveThreadTimeline: FC = () => {
         top: '50%',
         transform: 'translateY(-50%)',
         zIndex: 40,
-        pointerEvents: 'auto',
+        pointerEvents: 'none',
         height: `min(${railEntries.length * 0.4375}rem, 50%)`
       }}
     >
