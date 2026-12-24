@@ -1300,9 +1300,11 @@ export function ChatSidebar({
 
   // The archived view is its own (single, capped) query — paging the live
   // sessions list from under it would just fold un-archived rows back in.
+  // Keyed on the scope, not `showAllProfiles`: one profile can still hold the persisted
+  // All scope, and the truncation map has no All entry to look up.
   const hasMoreSessions =
     !showArchived &&
-    (showAllProfiles
+    (displayScope === ALL_PROFILES
       ? Object.values(sessionProfilesTruncated).some(Boolean)
       : Boolean(sessionProfilesTruncated[displayScope]))
 

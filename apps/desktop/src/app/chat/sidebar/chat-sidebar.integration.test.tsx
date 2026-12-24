@@ -29,6 +29,7 @@ import {
   $messagingSessions,
   $messagingTruncated,
   $selectedStoredSessionId,
+  $sessionProfilesTruncated,
   $sessions,
   $sessionsLoadError,
   $sessionsLoading,
@@ -492,6 +493,30 @@ describe('ChatSidebar empty-profile sections', () => {
       setSidebarGrouping('date')
       setShowAllProfiles(false)
     }
+  })
+})
+
+// #101642: the All scope persists, so a single-profile install can still be in it.
+describe('ChatSidebar single profile in the All scope', () => {
+  afterEach(() => {
+    cleanup()
+    setShowAllProfiles(false)
+    $sessionProfilesTruncated.set({})
+    $profiles.set([])
+    $sessions.set([])
+    $sessionsLoading.set(true)
+  })
+
+  it('still offers to load more when the recents page was capped', () => {
+    $profiles.set([{ name: 'default', is_default: true }] as typeof $profiles.value)
+    $sessions.set(sessionRows)
+    $sessionsLoading.set(false)
+    $sessionProfilesTruncated.set({ default: true })
+    setShowAllProfiles(true)
+
+    renderSidebar('/', 'chat')
+
+    expect(screen.getByRole('button', { name: /^Load/ })).toBeTruthy()
   })
 })
 
