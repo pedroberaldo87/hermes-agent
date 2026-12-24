@@ -906,8 +906,8 @@ class TestBackupEdgeCases:
         assert not (tmp_path / "out.zip").exists()
 
 
-    def test_pre1980_timestamp_skipped(self, tmp_path, monkeypatch):
-        """Backup skips files with pre-1980 timestamps (ZIP limitation)."""
+    def test_pre1980_timestamp_archived(self, tmp_path, monkeypatch):
+        """ZIP cannot store a pre-1980 date; the file is archived with a clamped one instead of dropped."""
         hermes_home = tmp_path / ".hermes"
         hermes_home.mkdir()
         (hermes_home / "config.yaml").write_text("model: test\n")
@@ -924,15 +924,12 @@ class TestBackupEdgeCases:
         args = Namespace(output=str(out_zip))
 
         from hermes_cli.backup import run_backup
-        run_backup(args)
+        assert run_backup(args) is True
 
-        # Zip should still be created with the valid files
-        assert out_zip.exists()
         with zipfile.ZipFile(out_zip, "r") as zf:
             names = zf.namelist()
             assert "config.yaml" in names
-            # The pre-1980 file should be skipped, not crash the backup
-            assert "ancient.txt" not in names
+            assert "ancient.txt" in names
 
 
 
@@ -2631,21 +2628,3 @@ def _count_rows(db_path: Path) -> tuple[int, int]:
         )
     finally:
         conn.close()
-
-
-def test_backup_keeps_a_file_dated_before_1980(tmp_path, monkeypatch):
-    """ZIP cannot store a pre-1980 date; the file is archived with a clamped one instead of dropped."""
-    from hermes_cli.backup import run_backup
-
-    home = tmp_path / ".hermes"
-    home.mkdir()
-    (home / "config.yaml").write_text("model: {}\n")
-    old = home / "old.txt"
-    old.write_text("x")
-    os.utime(old, (0, 0))
-    monkeypatch.setenv("HERMES_HOME", str(home))
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
-
-    assert run_backup(Namespace(output=str(tmp_path / "out.zip"))) is True
-    with zipfile.ZipFile(tmp_path / "out.zip") as zf:
-        assert "old.txt" in zf.namelist()
