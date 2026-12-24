@@ -1144,9 +1144,9 @@ class GatewayAdapterLifecycleMixin(GatewaySecondaryReconnectMixin):
         )
         from gateway.config import load_gateway_config
         from gateway.run_platform_reconcile import load_platform_config_strict
-        from hermes_cli.env_loader import hydrate_profile_secret_sources
+        from gateway.run_profile_secrets import hydrate_profile_secrets
         # Hydrate external secret sources off-loop ONCE: sync hydration would stall every heartbeat.
-        await asyncio.to_thread(hydrate_profile_secret_sources, profile_home)
+        await asyncio.to_thread(hydrate_profile_secrets, profile_home)
         # A platform that left core for a catalog plugin is installed before discovery below.
         from gateway.run_startup import recover_left_core_in
         from gateway.run_sessions_only import runner_sessions_only  # it connects no platform: install none
@@ -1157,7 +1157,10 @@ class GatewayAdapterLifecycleMixin(GatewaySecondaryReconnectMixin):
         with _profile_runtime_scope(profile_home, hydrate_secrets=False):
             profile_runtime_cfg = _load_gateway_config()
             from hermes_cli.plugins import discover_plugins, get_plugin_manager
-            discover_plugins()
+            if installed:  # secret hydration may already have scanned, before the install
+                discover_plugins(force=True)
+            else:
+                discover_plugins()
             self._subscribe_plugin_rewire(get_plugin_manager(), profile_name, profile_home)
             # This profile's `hooks:` block: start() registered before any profile scope existed.
             self._register_config_hooks(

@@ -318,6 +318,18 @@ def secret_sources_ready(hermes_home: str | os.PathLike) -> bool:
     return not cfg
 
 
+def secret_sources_registered(hermes_home: str | os.PathLike) -> bool:
+    """Whether every source *hermes_home*'s ``secrets:`` section names (``sources`` entries and per-source
+    sections) is registered for it, so a hydrate needs no plugin discovery first."""
+    from agent.secret_sources.registry import list_sources
+
+    cfg = _load_secrets_config(Path(hermes_home))
+    listed = cfg.get("sources")
+    named = {name for name in listed if isinstance(name, str)} if isinstance(listed, list) else set()
+    named |= {name for name, section in cfg.items() if isinstance(section, dict)}
+    return named <= {source.name for source in list_sources(scope=hermes_home_key(Path(hermes_home)))}
+
+
 def _loaded_snapshot(home_key: str) -> dict[str, str] | None:
     """The home's values when it is marked loaded, read together with the marker (None when not loaded)."""
     with _SECRET_SOURCE_RECORD_LOCK:
