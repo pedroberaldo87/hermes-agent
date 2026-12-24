@@ -187,6 +187,10 @@ export default defineConfig({
     hermesDevLaunch(),
   ],
   resolve: {
+    // Vite's default tries .js before .ts, so compiled output left beside a
+    // source (old builds, a restored update stash) would shadow it. `.mjs`
+    // stays first for deliberate `x.mjs` + `x.d`/`x.ts` pairs.
+    extensions: [".mjs", ".mts", ".ts", ".tsx", ".js", ".jsx", ".json"],
     alias: {
       "@": path.resolve(configDir, "./src"),
       "@hermes/shared": path.resolve(configDir, "../apps/shared/src"),

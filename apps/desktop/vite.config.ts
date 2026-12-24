@@ -231,6 +231,10 @@ export default defineConfig(({ command }) => ({
     ]
   },
   resolve: {
+    // Vite's default tries .js before .ts, so compiled output left beside a
+    // source (old builds, a restored update stash) would shadow it. `.mjs`
+    // stays first for electron/data-paths.mjs beside data-paths.ts.
+    extensions: ['.mjs', '.mts', '.ts', '.tsx', '.js', '.jsx', '.json'],
     alias: {
       '@/debug/dev-only': debugEntry(command, process.env as Record<string, string>),
       '@': path.resolve(__dirname, './src'),
