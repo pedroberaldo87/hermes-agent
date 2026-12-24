@@ -1037,6 +1037,23 @@ class TestBuildAnthropicKwargs:
             assert _forbids_sampling_params(m) is False, m
 
 
+    def test_minimax_m4_and_m31_flash_send_adaptive_effort(self):
+        for model, effort, expected in (
+            ("MiniMax-M4", "ultra", "max"),
+            ("MiniMax-M4", "xhigh", "max"),
+            ("MiniMax-M3.1-Flash", "low", "low"),
+        ):
+            kwargs = build_anthropic_kwargs(
+                model=model,
+                messages=[{"role": "user", "content": "think"}],
+                tools=None,
+                max_tokens=4096,
+                reasoning_config={"enabled": True, "effort": effort},
+                base_url="https://api.minimax.io/anthropic",
+            )
+            assert kwargs["thinking"]["type"] == "adaptive", model
+            assert kwargs["output_config"] == {"effort": expected}, (model, effort)
+
     def test_bare_k3_coding_plan_slug_is_kimi_family(self):
         """Kimi Coding Plan serves K3 as the bare slug ``k3`` — it must be
         classified as Kimi family (adaptive thinking) even on proxied

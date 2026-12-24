@@ -89,8 +89,8 @@ ADAPTIVE_EFFORT_MAP = {
 # top_k. Newer releases share no common version substring, so an allowlist of "modern" versions
 # would go stale and silently route a new model down the legacy path: unknown Claude models
 # DEFAULT to the modern contract and only explicit *legacy* lists are kept (mirroring
-# _get_anthropic_max_output's default-to-newest). Non-Claude Anthropic-Messages models (minimax,
-# qwen3, GLM, ...) fall through to the legacy manual-thinking path, which they need.
+# _get_anthropic_max_output's default-to-newest). Non-Claude Anthropic-Messages models (older
+# minimax, qwen3, GLM, ...) fall through to the legacy manual-thinking path, which they need.
 # Older Claude families that need manual thinking (budget_tokens only); ``claude-3`` covers
 # 3/3.5/3.7 and the ``-2025`` entries are date-stamped 4.0 ids.
 _LEGACY_MANUAL_THINKING_CLAUDE_SUBSTRINGS = (
@@ -114,8 +114,17 @@ _MANDATORY_THINKING_CLAUDE_SUBSTRINGS = (
 _BETWEEN_TOOLS_OFF_CLAUDE_SUBSTRINGS = ("claude-sonnet-5-5", "claude-sonnet-5.5")
 
 
+# MiniMax models whose Anthropic-compatible endpoints are adaptive-only (``budget_tokens`` is
+# inert there). Their documented effort ladder has no ``xhigh``. M3 and M2.x keep manual thinking.
+_ADAPTIVE_MINIMAX_MODELS = frozenset({"minimax-m4", "minimax-m3.1-flash"})
+
+
 def _is_claude_model(model: str | None) -> bool:
     return "claude" in (model or "").lower()
+
+
+def _is_adaptive_minimax_model(model: str | None) -> bool:
+    return (model or "").strip().lower().rsplit("/", 1)[-1] in _ADAPTIVE_MINIMAX_MODELS
 
 
 def _model_matches(model: str, substrings) -> bool:
@@ -180,8 +189,8 @@ def _resolve_anthropic_messages_max_tokens(requested, model: str, context_length
 def _supports_adaptive_thinking(model: str) -> bool:
     """True for Claude models using adaptive thinking (4.6+): unknown Claude models default to
     adaptive, the explicit legacy list stays manual, and non-Claude models return False — except
-    Kimi/Moonshot, whose Anthropic-compatible endpoints implement the adaptive contract."""
-    return _model_name_is_kimi_family(model) or (
+    Kimi/Moonshot and MiniMax M4 / M3.1-Flash, whose Anthropic-compatible endpoints implement the adaptive contract."""
+    return _model_name_is_kimi_family(model) or _is_adaptive_minimax_model(model) or (
         _is_claude_model(model) and not _model_matches(model, _LEGACY_MANUAL_THINKING_CLAUDE_SUBSTRINGS)
     )
 
@@ -189,7 +198,11 @@ def _supports_adaptive_thinking(model: str) -> bool:
 def _supports_xhigh_effort(model: str) -> bool:
     """True for models accepting the 'xhigh' effort (Opus 4.7+). Opus/Sonnet 4.6 400 on it —
     callers downgrade xhigh->max when this returns False."""
-    return _supports_adaptive_thinking(model) and not _model_matches(model, _NO_XHIGH_CLAUDE_SUBSTRINGS)
+    return (
+        _supports_adaptive_thinking(model)
+        and not _is_adaptive_minimax_model(model)
+        and not _model_matches(model, _NO_XHIGH_CLAUDE_SUBSTRINGS)
+    )
 
 
 def _accepts_thinking_disable(model: str) -> bool:
@@ -754,8 +767,8 @@ def _apply_claude_code_identity(system, anthropic_tools, anthropic_messages, to_
 
 def _thinking_kwargs(reasoning_config: dict[str, Any], model: str, effective_max_tokens: int) -> dict[str, Any]:
     """Map ``reasoning_config`` to Anthropic thinking kwargs. Adaptive models (Claude 4.6+,
-    Kimi/Moonshot) get ``thinking.type=adaptive`` + ``output_config.effort``; older models and
-    manual-only compat endpoints (MiniMax) get budget_tokens. Haiku through 4.5 gets none. On
+    Kimi/Moonshot, MiniMax M4 / M3.1-Flash) get ``thinking.type=adaptive`` + ``output_config.effort``;
+    older models and other compat endpoints (MiniMax M3, M2.x) get budget_tokens. Haiku through 4.5 gets none. On
     4.7+ ``thinking.display`` defaults to "omitted", hiding the reasoning Hermes shows in its CLI,
     so "summarized" is requested to keep the activity feed populated."""
     if reasoning_config.get("enabled") is False:
@@ -828,8 +841,8 @@ def build_anthropic_kwargs(
                 "type": "tool", "name": to_wire(tool_choice) if to_wire else tool_choice
             }
     # Map reasoning_config to Anthropic's thinking parameter. Claude 4.6+ models use adaptive thinking +
-    # output_config.effort. Older models use manual thinking with budget_tokens. MiniMax Anthropic-compat
-    # endpoints support thinking (manual mode only, not adaptive). Haiku through 4.5 gets no thinking
+    # output_config.effort. Older models use manual thinking with budget_tokens. MiniMax M3 and M2.x on
+    # its Anthropic-compat endpoints get manual thinking; M4 and M3.1-Flash adaptive. Haiku through 4.5 gets no thinking
     # request; Haiku 5.5+ is adaptive. Kimi / Moonshot models also use adaptive thinking: their Anthropic-compatible
     # endpoints (api.moonshot.cn/anthropic, api.kimi.com/coding) accept ``thinking.type="adaptive"`` +
     # ``output_config.effort``, and the replay-validation 400s that originally motivated dropping the
