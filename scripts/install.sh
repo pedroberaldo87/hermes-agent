@@ -798,7 +798,24 @@ stage_repository() {
         [ -n "$INSTALL_COMMIT" ] || [ -n "$CHANNEL" ] || channel="$(chosen_channel)"
         # An explicit HERMES_REPO_URL names the source for reruns too, not
         # just the first clone.
-        if [ -n "${HERMES_REPO_URL:-}" ]; then
+        # A checkout with no origin URL (removed, or never cloned from one) gets it back. `remote add`
+        # refuses an origin that only lost its URL, so that one is set directly.
+        if ! git -C "$INSTALL_DIR" config --get remote.origin.url >/dev/null 2>&1; then
+            git -C "$INSTALL_DIR" remote add origin "$REPO_URL" 2>/dev/null \
+                || git -C "$INSTALL_DIR" config remote.origin.url "$REPO_URL" \
+                || fail "cannot add the origin remote" git_fetch_failed
+            # `git remote remove` also drops the partial-clone settings, while blobs are still absent.
+            # A filter still recorded stays: tree:0 must reach the treeless refetch below.
+            local marker
+            for marker in "$INSTALL_DIR"/.git/objects/pack/pack-*.promisor; do
+                [ -f "$marker" ] || continue
+                git -C "$INSTALL_DIR" config remote.origin.promisor true \
+                    && { git -C "$INSTALL_DIR" config --get remote.origin.partialclonefilter >/dev/null \
+                        || git -C "$INSTALL_DIR" config remote.origin.partialclonefilter blob:none; } \
+                    || log_warn "could not restore the partial-clone settings in $INSTALL_DIR"
+                break
+            done
+        elif [ -n "${HERMES_REPO_URL:-}" ]; then
             git -C "$INSTALL_DIR" remote set-url origin "$REPO_URL" || fail "cannot update origin URL" git_fetch_failed
         fi
         # No recorded choice: an official checkout tracks stable, as `hermes update` does.

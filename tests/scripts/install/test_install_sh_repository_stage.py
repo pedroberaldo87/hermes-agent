@@ -68,6 +68,41 @@ def test_rerun_parks_local_work_before_updating(tmp_path):
     assert "local edit" in _git(install, "stash", "show", "-p", "stash@{0}")
 
 
+@pytest.mark.parametrize("lose", [("remote", "remove", "origin"), ("config", "--unset", "remote.origin.url")],
+                         ids=["no-remote", "no-url"])
+def test_rerun_restores_a_missing_origin_remote(tmp_path, lose):
+    origin = _origin(tmp_path / "origin")
+    assert _stage(tmp_path, origin).returncode == 0
+    install = tmp_path / "install"
+    _git(install, *lose)
+    _commit(origin, "two")
+    result = _stage(tmp_path, origin)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _git(install, "config", "--get", "remote.origin.url") == origin.as_posix()
+    assert (install / "README").read_text() == "two"
+
+
+@pytest.mark.parametrize(("lose", "expected"), [
+    (("remote", "remove", "origin"), "blob:none"),
+    (("config", "--unset", "remote.origin.url"), "blob:limit=1m"),
+], ids=["settings-dropped", "filter-kept"])
+def test_rerun_restores_partial_clone_settings_with_the_origin(tmp_path, lose, expected):
+    origin = _origin(tmp_path / "origin")
+    assert _stage(tmp_path, origin).returncode == 0
+    install = tmp_path / "install"
+    _git(install, "repack", "-adq")
+    for pack in (install / ".git" / "objects" / "pack").glob("pack-*.pack"):
+        pack.with_suffix(".promisor").touch()
+    _git(install, "config", "remote.origin.promisor", "true")
+    _git(install, "config", "remote.origin.partialclonefilter", "blob:limit=1m")
+    _git(install, *lose)
+    _commit(origin, "two")
+    result = _stage(tmp_path, origin)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _git(install, "config", "--get", "remote.origin.promisor") == "true"
+    assert _git(install, "config", "--get", "remote.origin.partialclonefilter") == expected
+
+
 def test_rerun_stops_when_local_work_cannot_be_parked(tmp_path):
     origin = _origin(tmp_path / "origin")
     assert _stage(tmp_path, origin).returncode == 0

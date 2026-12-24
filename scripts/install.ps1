@@ -1133,7 +1133,24 @@ function Stage-Repository {
         Invoke-Native { git -C $InstallDir config core.longpaths true } | Out-Null
         # An explicit HERMES_REPO_URL names the source for reruns too, not
         # just the first clone.
-        if ($env:HERMES_REPO_URL) {
+        # A checkout with no origin URL (removed, or never cloned from one) gets it back. `remote add`
+        # refuses an origin that only lost its URL, so that one is set directly.
+        Invoke-Native { git -C $InstallDir config --get remote.origin.url 2>$null } | Out-Null
+        if ($LASTEXITCODE) {
+            Invoke-Native { git -C $InstallDir remote add origin $RepoUrl 2>$null }
+            if ($LASTEXITCODE) {
+                Invoke-Native { git -C $InstallDir config remote.origin.url $RepoUrl }
+                if ($LASTEXITCODE) { Fail "cannot add the origin remote" git_fetch_failed }
+            }
+            # `git remote remove` also drops the partial-clone settings, while blobs are still absent.
+            # A filter still recorded stays: tree:0 must reach the treeless refetch below.
+            $packs = Join-Path $InstallDir '.git\objects\pack'
+            if ((Test-Path -LiteralPath $packs) -and (Get-ChildItem -LiteralPath $packs -Filter 'pack-*.promisor')) {
+                Invoke-Native { git -C $InstallDir config remote.origin.promisor true }
+                Invoke-Native { git -C $InstallDir config --get remote.origin.partialclonefilter 2>$null } | Out-Null
+                if ($LASTEXITCODE) { Invoke-Native { git -C $InstallDir config remote.origin.partialclonefilter blob:none } }
+            }
+        } elseif ($env:HERMES_REPO_URL) {
             Invoke-Native { git -C $InstallDir remote set-url origin $RepoUrl }
             if ($LASTEXITCODE) { Fail "cannot update origin URL" git_fetch_failed }
         }
