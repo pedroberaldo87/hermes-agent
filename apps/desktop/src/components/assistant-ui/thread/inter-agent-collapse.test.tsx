@@ -195,3 +195,14 @@ describe('inter-agent collapse gate', () => {
     expect(screen.queryByText(/Replied to/)).toBeNull()
   })
 })
+
+describe('inter-agent delivery note', () => {
+  it('lets the delivered message text be selected and copied', async () => {
+    // The shell is user-select: none; only marked surfaces opt back in.
+    render(<Harness messages={[user('u1', DELIVERY)]} />)
+
+    const body = await screen.findByText('please check the build')
+
+    expect(body.closest('[data-selectable-text="true"]')).toBeTruthy()
+  })
+})
