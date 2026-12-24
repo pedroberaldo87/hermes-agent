@@ -10,6 +10,7 @@ import asyncio
 import json
 import sys
 import threading
+from dataclasses import replace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -202,3 +203,19 @@ async def test_interaction_names_the_user_as_the_text_lane_would_now(member, exp
     adapter.handle_message = AsyncMock()
     await adapter._on_inbound(_message({"chat_id": "ch1", "chat_type": "group"}))
     assert (await _slash(adapter, member=member)).source.user_name == expected
+
+
+def test_labels_observed_without_a_database_survive_a_restart(tmp_path):
+    config = GatewayConfig(platforms={Platform.DISCORD: PlatformConfig(enabled=True, token="x")})
+    source = _message({"chat_id": "ch1", "chat_type": "group"}).source
+    store = SessionStore(tmp_path, config)
+    store.record_chat_labels(replace(source, chat_name="Hermes Server / #old"))
+    store._db = None  # state.db cannot be opened: the store runs on its JSONL fallback
+    assert store.record_chat_labels(source) is False
+
+    restarted = SessionStore(tmp_path, config)
+    restarted._db = None
+    assert restarted.chat_labels(Platform.DISCORD, "g1", "ch1") == (source.chat_name, source.chat_topic)
+    # A recovered database still holds the older labels: the fallback observation wins.
+    assert SessionStore(tmp_path, config).chat_labels(Platform.DISCORD, "g1", "ch1") == (
+        source.chat_name, source.chat_topic)

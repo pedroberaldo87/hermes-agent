@@ -24,6 +24,9 @@ logger = logging.getLogger("gateway.session")
 # ``store._db = x`` (a store handle the readers use as is, or None for the JSONL fallback).
 _DB_UNPINNED = object()
 
+# Chat labels observed while there was no database handle (see ``record_chat_labels``).
+_CHAT_LABELS_FALLBACK = "chat_labels_fallback.json"
+
 # Turn state a delegate route drops when it is handed back to its chat session (``_owner_route_entry``),
 # and every field that hand-back rewrites.
 RESUME_RESET: dict[str, Any] = dict(
@@ -598,29 +601,58 @@ class SessionPersistenceMixin(SessionStoreHost):
     def _chat_labels_meta_key(platform, scope_id, chat_id) -> str:
         return f"gateway_chat_labels:{getattr(platform, 'value', platform)}:{scope_id or ''}:{chat_id}"
 
+    def _fallback_chat_labels(self) -> dict:
+        """Labels observed with no database handle, kept beside the JSONL routing fallback."""
+        try:
+            data = json.loads((Path(self.sessions_dir) / _CHAT_LABELS_FALLBACK).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _set_fallback_chat_labels(self, key: str, labels: Optional[list]) -> None:
+        """Keep *labels* under *key* in the fallback file; None drops the entry."""
+        with self._state.save_lock:
+            data = self._fallback_chat_labels()
+            if data.get(key) == labels:
+                return
+            if labels is None:
+                del data[key]
+            else:
+                data[key] = labels
+            atomic_json_write(Path(self.sessions_dir) / _CHAT_LABELS_FALLBACK, data, mode=0o600)
+
     def record_chat_labels(self, source: SessionSource) -> bool:
         """Persist *source*'s ``chat_name`` / ``chat_topic`` as the chat's current labels, at the
-        moment they are observed; True once written. A session origin cannot answer "what is this
-        chat called now": it is written when its session is created, which can be after a newer
-        observation (a delayed first turn), and a reset inherits it under a fresh ``created_at``.
+        moment they are observed; True once written to the database. A session origin cannot answer
+        "what is this chat called now": it is written when its session is created, which can be after
+        a newer observation (a delayed first turn), and a reset inherits it under a fresh ``created_at``.
 
-        False when there is no database handle right now (open failed, backoff, JSONL fallback):
-        nothing was written, so the caller must not treat these labels as recorded."""
+        False when there is no database handle right now (open failed, backoff, JSONL fallback): the
+        labels go to the fallback file so a restart still reads them, and the caller tries again."""
+        key = self._chat_labels_meta_key(source.platform, source.scope_id, source.chat_id)
+        labels = [source.chat_name, source.chat_topic]
         store = self._routing_persistence
         if store is None:
+            self._set_fallback_chat_labels(key, labels)
             return False
-        store.state_meta.set(self._chat_labels_meta_key(source.platform, source.scope_id, source.chat_id),
-                             json.dumps([source.chat_name, source.chat_topic]))
+        store.state_meta.set(key, json.dumps(labels))
+        self._set_fallback_chat_labels(key, None)  # the database now holds the newest observation
         return True
 
     def chat_labels(self, platform, scope_id, chat_id) -> Optional[tuple]:
-        """The ``(chat_name, chat_topic)`` last recorded for a chat, or None when none was. Raises
-        when the store cannot be read, including when there is no database handle right now:
-        "unreadable now" is not "never labelled"."""
+        """The ``(chat_name, chat_topic)`` last recorded for a chat, or None when none was. A fallback
+        entry is newer than the database row (a database write drops it). Without one, raises when the
+        store cannot be read, including when there is no database handle right now: "unreadable now"
+        is not "never labelled"."""
+        key = self._chat_labels_meta_key(platform, scope_id, chat_id)
         store = self._routing_persistence
+        fallback = self._fallback_chat_labels().get(key)
+        if fallback is not None:
+            chat_name, chat_topic = fallback
+            return chat_name, chat_topic
         if store is None:
             raise LookupError("session database unavailable")
-        raw = store.state_meta.get(self._chat_labels_meta_key(platform, scope_id, chat_id))
+        raw = store.state_meta.get(key)
         if not raw:
             return None
         chat_name, chat_topic = json.loads(raw)
