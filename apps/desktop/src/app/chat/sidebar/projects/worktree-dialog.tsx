@@ -171,7 +171,12 @@ export function WorktreeDialog() {
 
   // Give the new worktree to a fresh session, then close the dialog.
   const started = (path: string) => {
-    requestStartWorkSession(path, undefined, { owner })
+    if (state?.onCreated) {
+      state.onCreated(path)
+    } else {
+      requestStartWorkSession(path, undefined, { owner })
+    }
+
     closeWorktreeDialog()
   }
 

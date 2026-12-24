@@ -1793,6 +1793,8 @@ export interface WorktreeDialogState {
   base?: string
   /** The gateway owning `repoPath` when it is another gateway's project: git runs there. */
   owner?: GitOwnerRoute
+  /** The opener's own hand-off for the new worktree (a composer carries its draft). */
+  onCreated?: (path: string) => void
 }
 
 export const $worktreeDialog = atom<null | WorktreeDialogState>(null)

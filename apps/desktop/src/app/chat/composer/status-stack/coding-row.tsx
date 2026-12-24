@@ -163,7 +163,7 @@ export const CodingStatusRow = memo(function CodingStatusRow({
   // publish the intent. They pin the repo of THIS rail, so the kebab of a tile
   // targets the worktree of that tile.
   const startBranch = (base: string | undefined) => {
-    void openWorktreeDialog({ base, repoPath: resolvedRepoPath })
+    void openWorktreeDialog({ base, onCreated: onOpenWorktree, repoPath: resolvedRepoPath })
   }
 
   if (!status) {
