@@ -145,3 +145,35 @@ def test_sealed_bundle_refuses_instead_of_returning_its_own_bridge_dir(tmp_path,
     with pytest.raises(RuntimeError, match="out of the desktop app"):
         whatsapp_common.resolve_whatsapp_bridge_dir()
     assert sorted(p.name for p in install_bridge.iterdir()) == ["bridge.js", "package.json"]
+
+
+def test_mirror_of_read_only_modes_is_owner_writable(tmp_path, monkeypatch):
+    """The image ships the bridge without write bits; npm install and its lock need them in the mirror."""
+    install_root = tmp_path / "install"
+    install_bridge = install_root / "scripts" / "whatsapp-bridge"
+    _seed_install_tree(install_bridge)
+    hermes_home = tmp_path / "hermes_home"
+    hermes_home.mkdir()
+    monkeypatch.setattr("hermes_cli._startup_fast.project_root_str", lambda: str(install_root))
+    monkeypatch.setattr("hermes_constants.get_hermes_home", lambda: hermes_home)
+    monkeypatch.setattr("hermes_cli.steward.is_bundled_payload", lambda _root: False)
+    real_touch = Path.touch
+
+    def fake_touch(self, *a, **kw):
+        if self.name == ".write_test" and install_bridge in self.parents:
+            raise PermissionError("read-only install tree")
+        return real_touch(self, *a, **kw)
+
+    monkeypatch.setattr(Path, "touch", fake_touch)
+    sources = [install_bridge / "bridge.js", install_bridge / "package.json"]
+    for path in sources:
+        path.chmod(0o444)
+    install_bridge.chmod(0o555)
+    try:
+        first = whatsapp_common.resolve_whatsapp_bridge_dir()
+        second = whatsapp_common.resolve_whatsapp_bridge_dir()  # refresh of an existing mirror
+        assert first == second
+        for path in (second, second / "bridge.js", second / "package.json"):
+            assert path.stat().st_mode & 0o200, path
+    finally:
+        install_bridge.chmod(0o755)

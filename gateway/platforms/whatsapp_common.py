@@ -15,6 +15,8 @@ import json
 import logging
 import os
 import re
+import stat
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -370,6 +372,19 @@ class WhatsAppBridgeUnavailable(RuntimeError):
     """A sealed desktop bundle's bridge could not be mirrored out of the bundle."""
 
 
+def _make_owner_writable(tree: Path) -> None:
+    """``copytree`` carries the source's read-only modes, which would block the npm install lock and the
+    next refresh of a mirror taken from a read-only install."""
+    for current, dirs, files in os.walk(tree):
+        dirs[:] = [d for d in dirs if d != "node_modules"]
+        for name in (".", *files):
+            path = os.path.join(current, name)
+            with suppress(OSError):
+                mode = os.lstat(path).st_mode
+                if not stat.S_ISLNK(mode):
+                    os.chmod(path, mode | stat.S_IWUSR)
+
+
 def resolve_whatsapp_bridge_dir() -> Path:
     """Bridge directory for CLI and adapter. A sealed desktop bundle or read-only
     install tree (e.g. Docker /opt/hermes) is mirrored to HERMES_HOME so npm install works."""
@@ -394,15 +409,18 @@ def resolve_whatsapp_bridge_dir() -> Path:
         # Refresh the source on every resolve: a mirror frozen at its first copy would keep spawning a pre-update
         # bridge (one without /auth-proof can never pass the adapter's token proof). node_modules is the mirror's
         # own install (re-run by the adapter when package.json changes), so it is left alone.
+        _make_owner_writable(hermes_home_bridge)  # or a read-only mirror can never be overwritten
         try:
             shutil.copytree(install_bridge, hermes_home_bridge, dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns("node_modules"))
         except (OSError, shutil.Error):
             pass  # unreadable install tree: the mirror as it stands is still the best runnable copy
+        _make_owner_writable(hermes_home_bridge)
         return hermes_home_bridge
     try:
         mkdir_under_hermes_home(hermes_home_bridge.parent)
         shutil.copytree(install_bridge, hermes_home_bridge, dirs_exist_ok=False)
+        _make_owner_writable(hermes_home_bridge)
         return hermes_home_bridge
     except Exception as exc:
         if bundled:  # callers npm install into the dir they get, which would break the bundle's code seal

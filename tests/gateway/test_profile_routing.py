@@ -240,3 +240,25 @@ class TestGatewayConfigRoundtrip:
         assert [(r.name, r.user_id, r.enabled, r.specificity) for r in restored] == [
             ("sender", "aad-456", True, 16), ("off", None, False, 4),
         ]
+
+
+def test_tied_routes_to_one_profile_do_not_refuse_admission():
+    """Two equally specific routes are ambiguous only when they name different profiles."""
+    from types import SimpleNamespace
+
+    from gateway.session_ingress_context import _runtime_profile
+    from persistence.core.errors import AuthorityRefusal
+
+    chat = "15550001111@s.whatsapp.net"
+    source = SimpleNamespace(platform=SimpleNamespace(value="whatsapp"), scope_id=None, chat_id=chat,
+                             thread_id=None, parent_chat_id=None, user_id=None, profile=None)
+
+    def resolve(second_profile):
+        routes = [ProfileRoute(name="a", platform="whatsapp", profile="work", chat_id=chat),
+                  ProfileRoute(name="b", platform="whatsapp", profile=second_profile, chat_id=chat)]
+        runner = SimpleNamespace(config=SimpleNamespace(profile_routes=routes))
+        return _runtime_profile(runner, source, None, "default", {}, False)
+
+    assert resolve("work") == "work"
+    with pytest.raises(AuthorityRefusal):
+        resolve("other")

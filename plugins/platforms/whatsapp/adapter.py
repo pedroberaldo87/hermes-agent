@@ -919,7 +919,9 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
                 return self._bridge_died(died_msg.format(code=self._bridge_process.returncode)), http_ready, data
             try:
                 ok, d = await self._probe_bridge_health()
-                if ok:
+                if not ok:
+                    self._startup_probe_unproven = True  # something answered, without the token proof
+                else:
                     http_ready = True
                     if d is not None:
                         data = d
@@ -932,11 +934,18 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
 
     async def _wait_for_bridge(self) -> bool:
         """Phase 1: HTTP up (≤15s). Phase 2: ``status: connected`` (≤15s more; warns but proceeds if still connecting)."""
+        self._startup_probe_unproven = False
         connected, http_ready, data = await self._poll_bridge_health("Bridge process died (exit code {code})")
         if connected is False:
             return False
         if not http_ready:
-            return self._bridge_died("Bridge HTTP server did not start in 15s", "whatsapp_bridge_timeout")
+            detail = "Bridge HTTP server did not start in 15s"
+            if self._startup_probe_unproven:
+                detail = (f"A server on port {self._bridge_port} answered but failed the session token check. "
+                          "If whatsapp bridge_script points to an older or custom bridge.js, it predates that "
+                          "check: remove bridge_script or use the bundled bridge. Otherwise another process "
+                          "holds the port")
+            return self._bridge_died(detail, "whatsapp_bridge_timeout")
         if data.get("status") != "connected":
             print(f"[{self.name}] Bridge HTTP ready, waiting for WhatsApp connection...")
             connected, _, _ = await self._poll_bridge_health("Bridge process died during connection")

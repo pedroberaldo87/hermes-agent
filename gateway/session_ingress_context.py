@@ -124,7 +124,7 @@ def _runtime_profile(runner, source, profile, owner_name, homes, relay):
     if matches:
         rank = max(route.specificity for route in matches)
         best = [route for route in matches if route.specificity == rank]
-        if len(best) != 1:
+        if len({route.profile for route in best}) != 1:  # tied routes to one profile agree
             raise AuthorityRefusal('admission_conflict')
         return best[0].profile
     if relay and profile is None and source.profile in homes:
