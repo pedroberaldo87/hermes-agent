@@ -280,6 +280,11 @@ def _trim_tool_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return items
 
 
+_INTERRUPTED_REPLY = (
+    "[This request was interrupted before a reply was recorded. Some of its actions may already "
+    "have run; do not repeat them unless asked.]")
+
+
 class _ResponsesStream:
     """Per-request state and event emitters for the POST /v1/responses SSE writer.
 
@@ -415,7 +420,9 @@ class _ResponsesStream:
         history = self._history_with_user()
         if text:
             items.append(_message_item(text))
-            history.append({"role": "assistant", "content": text})
+        # A history ending on the user message reads as an open request: the next turn merges it
+        # into its own message and carries it out again. Close it as interrupted.
+        history.append({"role": "assistant", "content": text or _INTERRUPTED_REPLY})
         await self.persist_snapshot(self.terminal_envelope("incomplete", items), history=history)
 
     async def emit_created(self) -> None:

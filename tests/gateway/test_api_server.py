@@ -1297,6 +1297,57 @@ class TestResponsesStreaming:
         assert stored is not None, "snapshot must survive client disconnect"
         assert stored["response"]["status"] == "incomplete"
 
+    @pytest.mark.asyncio
+    async def test_stream_disconnect_before_any_text_closes_the_stored_turn(self, adapter):
+        """A client that hangs up during a tool call, before any reply text, must
+        not leave the stored history ending on an open user request."""
+        fake_request = MagicMock()
+        fake_request.headers = {}
+        writes = {"n": 0}
+
+        class _DisconnectingStreamResponse:
+            async def prepare(self, req):
+                pass
+
+            async def write(self, payload):
+                # response.created goes out; the tool call event finds the client gone.
+                writes["n"] += 1
+                if writes["n"] >= 2:
+                    raise ConnectionResetError("simulated client disconnect")
+
+        import gateway.platforms.api_server as api_mod
+
+        stream_q = api_mod.ThreadSafeAsyncQueue()
+        stream_q.put_nowait(("__tool_started__", {
+            "tool_call_id": "call_1", "name": "terminal", "arguments": {"command": "sleep 20"}}))
+
+        async def _agent_coro():
+            await asyncio.sleep(10)
+
+        agent_task = asyncio.ensure_future(_agent_coro())
+        response_id = f"resp_{uuid.uuid4().hex[:28]}"
+
+        with patch.object(api_mod.web, "StreamResponse", return_value=_DisconnectingStreamResponse()):
+            await adapter._write_sse_responses(
+                request=fake_request,
+                response_id=response_id,
+                model="hermes-agent",
+                created_at=int(time.time()),
+                stream_q=stream_q,
+                agent_task=agent_task,
+                agent_ref=[None],
+                conversation_history=[],
+                user_message="restart the service",
+                instructions=None,
+                conversation=None,
+                store=True,
+                session_id=None,
+            )
+
+        history = adapter._response_store.get(response_id)["conversation_history"]
+        assert [m["role"] for m in history] == ["user", "assistant"]
+        assert history[-1]["content"]
+
 
 # ---------------------------------------------------------------------------
 # Auth on endpoints
