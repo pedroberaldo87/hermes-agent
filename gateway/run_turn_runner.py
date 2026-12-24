@@ -30,7 +30,7 @@ from gateway.platforms.base import _AUDIO_EXTS, BasePlatformAdapter
 from gateway.platforms.base_exec_approval import (
     approval_kind_scope, card_reason_with_why, ea_default_reason_text, with_approval_kind)
 from gateway.run_resume_evidence import ResumeEvidence, resume_evidence_history
-from gateway.turn_context import TurnAbandoned, TurnContext, turn_abandoned
+from gateway.turn_context import TurnAbandoned, TurnContext, turn_abandoned, verdict_display_kind
 from hermes_cli.config import cfg_get
 from hermes_cli.plugins_dispatch import stream_held
 from session_rules.display_kinds import PRODUCER_NOTICE_DISPLAY_KINDS
@@ -1352,7 +1352,7 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
                 # Where a bare marker would become the "needed a reply" warning, the agent ends a
                 # marker that follows a written reply on that reply, before transform/persistence.
                 agent._silence_marker_needs_reply = not silence_allowed(
-                    ctx.persist_user_display_kind, ctx.reply_expected)
+                    verdict_display_kind(ctx), ctx.reply_expected)
                 if (not agent._silence_marker_needs_reply and not ctx.mute_notification_reply
                         and ctx.source.platform == Platform.LOCAL and _accepts_keyword(agent.run_conversation, "hold_silence_reply")):
                     kwargs["hold_silence_reply"] = True

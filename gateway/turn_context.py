@@ -24,6 +24,14 @@ def turn_abandoned(ctx) -> bool:
     return isinstance(flag, threading.Event) and flag.is_set()
 
 
+def verdict_display_kind(turn, event=None) -> Optional[str]:
+    """The display kind the silence verdict judges: a turn a person's message joined is theirs,
+    whatever machinery started it. *turn* carries ``persist_user_display_kind``, which the persisted
+    row keeps; the mark is read from *event* when given, else from *turn*."""
+    joined = turn if event is None else event
+    return None if getattr(joined, "person_joined", False) else turn.persist_user_display_kind
+
+
 @dataclass
 class TurnContext:
     # read-only turn identity / wiring
@@ -79,6 +87,8 @@ class TurnContext:
     # display_kind of the persisted user row for a self-injected turn; DB-only, never sent.
     # "internal_notification" for async-delegation/background notifications (#82888).
     persist_user_display_kind: Optional[str] = None
+    # A person's message was steered/redirected into this turn (``verdict_display_kind``).
+    person_joined: bool = False
     persist_user_display_metadata: Optional[dict] = None
     # The wire ``turn_id`` the claim's ``message.start`` carried; a background notice's
     # persisted user row reuses it as ``message_uid`` so Desktop's hydrate-then-replay

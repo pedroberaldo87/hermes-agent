@@ -42,7 +42,7 @@ from gateway.session import (
 )
 from gateway.session_transcript import TranscriptReadError
 from gateway.run_turn_bubble_cleanup import register_bubble_cleanup, settle_turn_senders
-from gateway.turn_context import TurnContext
+from gateway.turn_context import TurnContext, verdict_display_kind
 from gateway.turn_setup_io import read_display_settings
 from gateway.turn_lease import DEFAULT_LEASE_WAIT, TurnLeaseTimeoutError
 from gateway.run_turn_runner import run_turn_stream_consumer
@@ -231,14 +231,14 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
 
             if not self._is_session_run_current(_quick_key, run_generation):
                 if source.platform == Platform.LOCAL:
-                    await settle_stale_local_reply(self, agent_result, prepared.persist_user_display_kind, event.reply_expected)
+                    await settle_stale_local_reply(self, agent_result, verdict_display_kind(prepared, event), event.reply_expected)
                 self._hmwa_discard_stale_result(source, _quick_key, run_generation)
                 return None
 
             response, _intentional_silence, agent_messages = await self._hmwa_shape_agent_response(
                 agent_result, source, history, session_entry, session_key,
                 _quick_key, run_generation, _run_start_session_id, _platform_name, _msg_start_time,
-                persist_user_display_kind=prepared.persist_user_display_kind,
+                persist_user_display_kind=verdict_display_kind(prepared, event),
                 reply_expected=event.reply_expected,
             )
             if _intentional_silence:
@@ -267,7 +267,7 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
             )
             await self._record_room_silence_decision(
                 session_key, agent_result, _intentional_silence,
-                display_kind=prepared.persist_user_display_kind, reply_expected=event.reply_expected)
+                display_kind=verdict_display_kind(prepared, event), reply_expected=event.reply_expected)
             return await self._deliver_turn_response_then_limit_offer(
                 event, source, session_entry, session_key, run_generation,
                 agent_result, agent_messages, response, _footer_line, _intentional_silence,
@@ -1497,7 +1497,7 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
         _silent = False
         if self._is_intentional_silence(_delivery_result, first_response):
             _silent = self._silence_allowed_for_source(
-                turn_ctx.source, turn_ctx.persist_user_display_kind, turn_ctx.reply_expected, _delivery_result)
+                turn_ctx.source, verdict_display_kind(turn_ctx), turn_ctx.reply_expected, _delivery_result)
             if _silent:
                 logger.info(
                     "Queued follow-up for session %s: suppressing intentional silence marker before continuing.",
@@ -1515,7 +1515,7 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
             _silent, first_response = await settle_queued_local_reply(self, turn_ctx, _delivery_result, first_response, result, _silent)
         await self._record_room_silence_decision(
             session_key, _delivery_result, _silent,
-            display_kind=turn_ctx.persist_user_display_kind, reply_expected=turn_ctx.reply_expected)
+            display_kind=verdict_display_kind(turn_ctx), reply_expected=turn_ctx.reply_expected)
         # Failed turns deliver their text but never their attachments (completed-turn parity).
         _deliver_media = not _delivery_result.get("failed")
         if first_response:
@@ -1694,8 +1694,8 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
             merged = {
                 **merged,
                 "queued_terminal_inbound_id": next_inbound_id,
-                "queued_terminal_display_kind": next_display_kind,
-                "queued_terminal_reply_expected": next_reply_expected,
+                "queued_terminal_display_kind": None if getattr(pending_event, "person_joined", False) else next_display_kind,  # steered into while it ran
+                "queued_terminal_reply_expected": pending_event.reply_expected if getattr(pending_event, "person_joined", False) else next_reply_expected,
                 "queued_terminal_source": next_source, "queued_terminal_reply_private": _private,
                 "queued_terminal_notification_category": (
                     (pending_event.metadata or {}).get("notification_category", "result")

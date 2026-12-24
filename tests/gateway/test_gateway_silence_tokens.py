@@ -355,3 +355,40 @@ async def test_agent_end_hook_includes_model_and_provider(monkeypatch, tmp_path)
     )
     assert end_context["model"] == "gpt-5.6-terra"
     assert end_context["provider"] == "openai-codex"
+
+
+@pytest.mark.asyncio
+async def test_a_steered_notification_turn_does_not_end_on_a_bare_marker(monkeypatch, tmp_path):
+    """Both reply lanes of a notification turn a person steered into: final and queued-follow-up."""
+    key = "agent:main:telegram:group:-1001:12345"
+    agent = object()
+    runner = _runner(monkeypatch, tmp_path)
+    wake = _event(internal=True)
+    turn = runner._session_state(key).turn
+    turn.agent, turn.event = agent, wake
+
+    async def steered_then_silent(**_kwargs):
+        runner._fold_into_running_turn(agent, key, _event())
+        return {"final_response": "[SILENT]", "messages": [], "tools": [], "history_offset": 0,
+                "last_prompt_tokens": 0, "api_calls": 1, "failed": False}
+
+    runner._run_agent = steered_then_silent
+    response = await runner._handle_message_with_agent(wake, _source(), key, 1)
+    assert response and not is_intentional_silence_response(response)
+
+    runner = _runner(monkeypatch, tmp_path)
+    runner._deliver_queued_first_response = AsyncMock()
+    turn_ctx = SimpleNamespace(
+        session_key=key, stream_consumer_holder=[None], mute_notification_reply=False,
+        persist_user_display_kind="internal_notification", reply_expected=None, source=_source(),
+        _status_thread_metadata=None, event_message_id=None, inbound_message_id="msg-42", run_generation=1)
+    turn = runner._session_state(key).turn
+    turn.agent, turn.event, turn.ctx = agent, _event(internal=True), turn_ctx
+    runner._fold_into_running_turn(agent, key, _event())
+    result = {"final_response": "[SILENT]", "failed": False}
+
+    await runner._run_agent_deliver_first_response(turn_ctx, None, result, result, None)
+
+    runner._deliver_queued_first_response.assert_awaited_once()
+    delivered = runner._deliver_queued_first_response.await_args.args[0]
+    assert delivered and not is_intentional_silence_response(delivered)

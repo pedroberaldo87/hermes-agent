@@ -13,6 +13,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional, cast
 
+from gateway.bot_peer_notices import automatic_notices_allowed
 from gateway.session import SessionSource
 
 _UNSET_SOURCE: SessionSource = cast(SessionSource, None)
@@ -231,6 +232,9 @@ class MessageEvent:
     # Restart recovery skips this turn (``GatewayBusySessionMixin._rotate_durable_active_turn``).
     _no_restart_resume: bool = field(default=False, init=False, repr=False, compare=False)
     _interrupt_accepted: bool = field(default=False, init=False, repr=False, compare=False)
+    # A person's message joined this event's running turn: its final reply is owed to them, so the
+    # silence verdict no longer reads the turn as the machinery kind it started as.
+    person_joined: bool = field(default=False, init=False, repr=False, compare=False)
     _adapter_drains_after: bool = field(default=False, init=False, repr=False, compare=False)
     # Adapter tick owner for completion if setup ends before session resolution.
     _loop_session_id: Optional[str] = field(default=None, init=False, repr=False, compare=False)
@@ -383,6 +387,20 @@ class MessageEvent:
         if self.sender_id() != other.sender_id():
             self.user_id = self.user_name = ""
         self._absorb_voice_consult(other)
+
+    def mark_person_joined(self, turn_ctx: Any) -> None:
+        """A person's input joined this event's running turn; *turn_ctx* is that turn's context, or
+        None before it is built."""
+        self.person_joined = True
+        if turn_ctx is not None:
+            turn_ctx.person_joined = True
+
+    def join_running_turn(self, other: "MessageEvent", turn_ctx: Any) -> None:
+        """A steer or redirect folded *other* into the turn running this event. A sender who expects
+        an answer is now owed one: not an unaddressed message, a Hermes producer or a bot peer."""
+        self.absorb_turn_input(other)
+        if not other.internal and other.reply_expected is not False and automatic_notices_allowed(other.source):
+            self.mark_person_joined(turn_ctx)
 
     def _absorb_voice_consult(self, other: "MessageEvent") -> None:
         """A realtime voice consult and a typed message share one turn: it keeps BOTH contracts.

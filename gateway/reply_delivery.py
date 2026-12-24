@@ -3,6 +3,8 @@ import asyncio
 import json
 import logging
 
+from gateway.turn_context import verdict_display_kind
+
 logger = logging.getLogger(__name__)
 
 
@@ -32,7 +34,8 @@ async def settle_stale_local_reply(runner, result, kind, expected):
 
 async def settle_queued_local_reply(runner, context, result, text, original, candidate):
     from gateway.response_filters import is_intentional_silence_response, strip_trailing_silence_marker
-    silent = local_silence_verdict(result, context.persist_user_display_kind, context.reply_expected, candidate=candidate)
+    kind = verdict_display_kind(context)
+    silent = local_silence_verdict(result, kind, context.reply_expected, candidate=candidate)
     if not silent and not text:
         from gateway.run import _normalize_empty_agent_response
         text = _normalize_empty_agent_response(result, '', history_len=0)
@@ -47,7 +50,7 @@ async def settle_queued_local_reply(runner, context, result, text, original, can
         if silent:
             original.update(final_response='', pre_transform_response=None)
         elif runner._silence_allowed_for_source(
-            context.source, context.persist_user_display_kind, context.reply_expected, result,
+            context.source, kind, context.reply_expected, result,
         ):
             original['final_response'] = strip_trailing_silence_marker(original.get('final_response'))
     return silent, text

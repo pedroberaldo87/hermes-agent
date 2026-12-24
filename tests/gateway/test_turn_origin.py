@@ -313,6 +313,27 @@ async def test_a_person_s_accepted_steer_or_redirect_clears_the_wake_turn_s_orig
     assert wake.internal is True  # execution trust is not the origin: untouched
 
 
+@pytest.mark.parametrize('reply_expected,is_bot,silent_ok',
+                         [(None, False, False), (True, False, False), (False, False, True), (True, True, True)])
+def test_a_person_s_steer_into_a_notification_turn_owes_them_a_reply(reply_expected, is_bot, silent_ok):
+    import dataclasses
+
+    from gateway.response_filters import silence_allowed
+    from gateway.run import GatewayRunner
+    from gateway.turn_context import TurnContext, verdict_display_kind
+    runner = GatewayRunner(config=GatewayConfig())
+    receiver = _Receiver()
+    wake, person = _wake_turn(runner, 'key', receiver)
+    person.reply_expected = reply_expected
+    person.source = dataclasses.replace(person.source, is_bot=is_bot)  # a bot peer is owed no runtime notice
+    turn = runner._session_state('key').turn
+    turn.ctx = TurnContext(persist_user_display_kind='internal_notification')
+    runner._fold_into_running_turn(receiver, 'key', person)
+    assert wake.person_joined is not silent_ok
+    assert silence_allowed(verdict_display_kind(turn.ctx), turn.ctx.reply_expected) is silent_ok
+    assert turn.ctx.persist_user_display_kind == 'internal_notification'  # the stored row stays a notice
+
+
 @pytest.mark.asyncio
 async def test_a_refused_steer_or_a_turn_nobody_steered_keeps_its_origin():
     from gateway.run import GatewayRunner
@@ -353,3 +374,4 @@ async def test_session_steer_and_redirect_clear_the_origin_only_once_accepted(ve
                           {'session_id': 's', 'text': 'use the staging db', 'execution_generation': 1}, verb=verb)
     assert (reply['status'] != 'rejected') is clears
     assert wake.turn_origin() == (None if clears else 'delegation_result')
+    assert wake.person_joined is clears  # the sender is owed a reply, whatever started the turn

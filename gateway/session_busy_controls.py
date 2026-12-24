@@ -265,7 +265,8 @@ def adopts_owner_agent(authority, ref):
 def person_input_joined(authority, ref, *, client=None):
     """An accepted ``session.steer``/``session.redirect``/``prompt.steer_queued`` joined the running
     turn: its event no longer answers only a Hermes producer, so ``turn_origin()`` reads ``None``
-    for the rest of it. When *client* is supplied, ``turn_client()`` reflects it as well."""
+    for the rest of it, and a bare silence marker is judged as on a person's turn. When *client*
+    is supplied, ``turn_client()`` reflects it as well."""
     from gateway.session_detached import running_key
     live = authority.sessions.get(ref.session_id)
     if live is None:
@@ -274,8 +275,9 @@ def person_input_joined(authority, ref, *, client=None):
     peek = getattr(runner, '_peek_session_state', None)
     state = peek(running_key(runner, live.route, ref.session_id)) if peek else None
     running = state.turn.running_event() if state is not None else None
-    if running is not None:
+    if state is not None and running is not None:
         running.clear_turn_origin()
+        running.mark_person_joined(state.turn.ctx)
         if client is not None:
             setter = getattr(running, 'set_turn_client', None)
             if callable(setter):
