@@ -55,6 +55,23 @@ def test_messaging_card_shows_mirrored_api_server_enabled_without_local_config(s
     assert payload["ingress_url"] == "http://127.0.0.1:45719/p/alpha/v1", payload
 
 
+@pytest.mark.parametrize(("writer_pid", "expected"), [
+    (os.getpid(), (True, True, "connected")),
+    # Left in the record by a previous gateway process: says nothing about the running one.
+    (os.getpid() + 1, (False, False, "disabled")),
+])
+def test_messaging_card_counts_a_connected_adapter_as_configured_without_env_file(served_root, writer_pid, expected):
+    """A token supplied only to the gateway's process (systemd credential) is in no ``.env``."""
+    from hermes_cli.web_routers import messaging
+    record = json.loads((served_root / "gateway_state.json").read_text(encoding="utf-8"))
+    record["platforms"]["alpha:telegram"]["writer_pid"] = writer_pid
+    (served_root / "gateway_state.json").write_text(json.dumps(record), encoding="utf-8")
+    entry = {"id": "telegram", "name": "Telegram", "description": "", "docs_url": "", "env_vars": [],
+             "required_env": ["TELEGRAM_BOT_TOKEN"]}
+    [payload] = messaging._platform_payloads(served_root / "profiles" / "alpha", [entry])
+    assert (payload["enabled"], payload["configured"], payload["state"]) == expected, payload
+
+
 def test_served_profile_projects_the_default_listener_mirrors_with_their_url(served_root):
     from gateway.status import profile_platforms_from_multiplexer, resolve_gateway_liveness
     alpha = served_root / "profiles" / "alpha"

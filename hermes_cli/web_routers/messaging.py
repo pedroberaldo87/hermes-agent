@@ -158,14 +158,17 @@ def _require_platform(platform_id: str) -> dict[str, Any]:
 
 def _platform_enablement(
     platform_id: str, entry: dict[str, Any], env_on_disk: dict[str, str], scoped: bool,
-    source_keys: Collection[str] = (),
+    source_keys: Collection[str] = (), live_connected: bool = False,
 ) -> tuple[bool, bool, dict | None]:
     """(enabled, configured, home_channel). Profile-scoped: the profile's config.yaml, .env and
-    enabled secret sources only, never ``load_gateway_config()`` (see ``builtin_platform_status``)."""
+    enabled secret sources only, never ``load_gateway_config()`` (see ``builtin_platform_status``).
+    ``live_connected``: this profile's running gateway holds the adapter, so it is configured even
+    when its credentials exist only in the gateway's own environment."""
     required = entry["required_env"]
     if scoped:
         # ``source_keys``: names the profile's enabled secret sources resolved (1Password, Bitwarden, a plugin).
-        configured = bool(required) and all(env_on_disk.get(key) or key in source_keys for key in required)
+        configured = live_connected or (
+            bool(required) and all(env_on_disk.get(key) or key in source_keys for key in required))
         try:
             config = load_config()
             plat_cfg = (config.get("platforms") or {}).get(platform_id)
@@ -199,7 +202,7 @@ def _platform_enablement(
     except Exception:
         enabled, home_channel = False, None
         configured = all(env_on_disk.get(key) or os.getenv(key, "") for key in required)
-    return enabled, configured, home_channel
+    return enabled, configured or live_connected, home_channel
 
 
 def _relay_disabled_platform_ids(scoped: bool) -> frozenset[str]:
@@ -262,7 +265,15 @@ def _messaging_platform_payload(
             "value": value if info["is_list"] else None, **info,
         })
 
-    enabled, configured, home_channel = _platform_enablement(platform_id, entry, env_on_disk, scoped, source_keys)
+    # A mirror is another profile's adapter. A restart keeps the previous process's entries in the
+    # record, so only one stamped by the record's current writer says what this gateway holds.
+    live_connected = (
+        runtime_platform.get("state") == "connected" and not runtime_platform.get("mirrored_from")
+        and runtime_platform.get("writer_pid") is not None
+        and (runtime_platform.get("writer_pid"), runtime_platform.get("writer_start_time"))
+        == (rt.get("pid"), rt.get("start_time")))
+    enabled, configured, home_channel = _platform_enablement(
+        platform_id, entry, env_on_disk, scoped, source_keys, live_connected)
     if gateway_running and runtime_platform.get("mirrored_from") and platform_id in _LISTENER_MIRRORS:
         # Served secondary: the default's shared listener already answers this platform at
         # /p/<profile>/... (enabling it locally 409s), so the secondary's own empty config
