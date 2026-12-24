@@ -117,3 +117,14 @@ def test_template_seeded_config_changes_no_shipped_default_but_the_model(tmp_pat
     seeded = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
     assert {row["setting"].split(".")[0] for row in off_default_settings(seeded)} <= {"model"}
     assert cfg.load_config()["agent"]["max_turns"] == DEFAULT_CONFIG["agent"]["max_turns"]
+
+
+def test_example_config_documents_the_approval_defaults():
+    import hermes_yaml
+    from hermes_cli.config_defaults import DEFAULT_CONFIG
+
+    text = (cfg.get_project_root() / "cli-config.yaml.example").read_text(encoding="utf-8")
+    block = text[text.index("# approvals:"):].split("\n\n", 1)[0]
+    shown = hermes_yaml.safe_load("\n".join(line[2:] for line in block.splitlines()))["approvals"]
+    assert shown == {key: DEFAULT_CONFIG["approvals"][key] for key in shown}
+    assert {"mode", "cron_mode", "single_query_mode", "timeout"} <= set(shown)

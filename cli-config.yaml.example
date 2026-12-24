@@ -893,14 +893,32 @@ compression:
 #   cache_ttl: "auto"   # or pin "5m" / "1h" for every session, or "off"
 
 # =============================================================================
+# Command Approvals
+# =============================================================================
+# What happens when the agent proposes a command flagged as dangerous.
+#   mode: "smart"  (default) an auxiliary model judges it and may APPROVE it without asking you.
+#                  Unless auxiliary.approval names another model, that is the SAME main model
+#                  that proposed the command.
+#         "manual" always ask you.
+#         "off"    never ask.
+# cron_mode / single_query_mode / unattended_mode apply where nobody can answer: "deny" or "approve".
+# timeout is how many seconds a prompt waits for your answer.
+#
+# approvals:
+#   mode: "smart"
+#   timeout: 300
+#   cron_mode: "deny"
+#   single_query_mode: "deny"
+#   unattended_mode: "deny"
+
+# =============================================================================
 # Auxiliary Models (Advanced — Experimental)
 # =============================================================================
 # Hermes uses lightweight "auxiliary" models for side tasks: image analysis,
 # browser screenshot analysis, web page summarization, TTS audio-tag insertion,
 # and context compression.
 #
-# By default these use Gemini Flash via OpenRouter or Nous Portal and are
-# auto-detected from your credentials.  You do NOT need to change anything
+# By default these run on your main provider and model.  You do NOT need to change anything
 # here for normal usage.
 #
 # WARNING: Overriding these with providers other than OpenRouter or Nous Portal
@@ -913,7 +931,8 @@ compression:
 # local endpoint for compression (just needs text).
 #
 # Provider options:
-#   "auto"       - Best available: OpenRouter → Nous Portal → main endpoint (default)
+#   "auto"       - The main provider and model (default); other providers are tried only when
+#                  no main provider is usable
 #   "openrouter" - Force OpenRouter (requires OPENROUTER_API_KEY)
 #   "nous"       - Force Nous Portal (requires: hermes auth add nous)
 #   "gemini"      - Force Google AI Studio direct (requires: GOOGLE_API_KEY or GEMINI_API_KEY)
