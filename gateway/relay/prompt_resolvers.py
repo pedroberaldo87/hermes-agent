@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from agent.i18n import t
 from gateway.platforms.base_exec_approval import is_schedule_kind
 
 
@@ -82,9 +83,10 @@ async def resolve_clarify(adapter, state, option_id, chat_id, ack_meta) -> None:
     from approval.clarify_gateway import mark_awaiting_text, resolve_gateway_clarify
 
     clarify_id = str(state.get("clarify_id") or "")
+    # The waiter can end long before the card's record expires: ack success only when it was still there.
     if option_id == "other":
-        mark_awaiting_text(clarify_id)
-        adapter._send_lifecycle_ack(chat_id, "✏️ Type your answer:", ack_meta)
+        ack = "✏️ Type your answer:" if mark_awaiting_text(clarify_id) else t("platform.relay.prompt_expired")
+        adapter._send_lifecycle_ack(chat_id, ack, ack_meta)
         return
     choices = state.get("choices") or []
     try:
@@ -92,11 +94,12 @@ async def resolve_clarify(adapter, state, option_id, chat_id, ack_meta) -> None:
     except ValueError:
         idx = -1
     if 0 <= idx < len(choices):
-        resolve_gateway_clarify(clarify_id, str(choices[idx]))
-        adapter._send_lifecycle_ack(chat_id, f"✅ {choices[idx]}", ack_meta)
-    else:
+        resolved = resolve_gateway_clarify(clarify_id, str(choices[idx]))
+        ack = f"✅ {choices[idx]}" if resolved else t("platform.relay.prompt_expired")
+        adapter._send_lifecycle_ack(chat_id, ack, ack_meta)
+    elif not mark_awaiting_text(clarify_id):
         # Unmappable option: flip to text capture (never dead-end a clarify).
-        mark_awaiting_text(clarify_id)
+        adapter._send_lifecycle_ack(chat_id, t("platform.relay.prompt_expired"), ack_meta)
 
 
 # prompt kind -> resolver (order-independent: kinds are distinct keys).
