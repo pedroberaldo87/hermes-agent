@@ -264,6 +264,11 @@ def end_and_release_cron_session(sessions, store, agent, job_id, session_id, wor
     if workdir:
         try:
             sessions.update_cwd(session_id, workdir)
+            # Git provenance (#79623), after the cwd stamp so a failed probe cannot lose it.
+            from tui_gateway import git_probe
+            branch, root = git_probe.branch(workdir), git_probe.common_repo_root(workdir)
+            if branch or root:
+                sessions.update_cwd(session_id, workdir, branch or None, root or None)
         except (Exception, KeyboardInterrupt) as e:
             logger.debug("Job '%s': failed to stamp workdir on session row: %s", job_id, e, exc_info=True)
     try:

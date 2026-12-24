@@ -10,7 +10,9 @@ same before-end_session ordering as the title write (#50536).
 from __future__ import annotations
 
 import contextlib
+import os
 import sqlite3
+import subprocess
 from unittest.mock import patch
 
 from cron.scheduler import run_job
@@ -82,6 +84,26 @@ def test_run_job_stamps_workdir_on_cron_session_row(tmp_path):
         rows = _cron_rows(tmp_path)
         assert len(rows) == 1
         assert rows[0]["cwd"] == str(repo)
+    finally:
+        db.close()
+
+
+def test_run_job_stamps_git_provenance_of_a_repo_workdir(tmp_path):
+    """Regression for #79623."""
+    db = open_persistence(profile_scope(home=tmp_path))
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", "-b", "trunk", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t",
+                    "commit", "-q", "--allow-empty", "-m", "c"], check=True)
+    job = {"id": "git-job", "name": "git job", "prompt": "hello", "workdir": str(repo)}
+
+    try:
+        success, _output, _final, error = _run_job_with_real_db(job, db, tmp_path)
+
+        assert success is True, error
+        [row] = _cron_rows(tmp_path)
+        assert row["git_branch"] == "trunk"
+        assert os.path.realpath(row["git_repo_root"]) == os.path.realpath(repo)
     finally:
         db.close()
 
