@@ -64,6 +64,17 @@ def _safe_find_spec(module_name: str) -> bool:
 
 _HAS_FASTER_WHISPER, _HAS_OPENAI, _HAS_MISTRAL, _HAS_PILK = map(
     _safe_find_spec, ("faster_whisper", "openai", "mistralai", "pilk"))
+_FASTER_WHISPER_ABSENT_AT_IMPORT = not _HAS_FASTER_WHISPER
+
+
+def _has_faster_whisper() -> bool:
+    """The import-time flag, re-probed when the package was absent then: an install into a running
+    process must show up without a restart. Passive, never installs."""
+    global _HAS_FASTER_WHISPER
+    if not _HAS_FASTER_WHISPER and _FASTER_WHISPER_ABSENT_AT_IMPORT:
+        _HAS_FASTER_WHISPER = _safe_find_spec("faster_whisper")
+    return _HAS_FASTER_WHISPER
+
 
 # Local model singleton; the lock guards check-then-load against concurrent voice messages.
 _local_model: Optional[object] = None
@@ -174,7 +185,7 @@ def _detect_local_backend() -> Optional[str]:
     the per-install lock, so ``wake.status`` and ``/voice status`` could hold a sibling profile's
     backend off its port for the length of a venv rebuild. A missing faster-whisper now reports
     unavailable; the install happens on first transcription, in ``_transcribe_local``."""
-    if _HAS_FASTER_WHISPER:
+    if _has_faster_whisper():
         return "local"
     return "local_command" if _has_local_command() else None
 
@@ -190,7 +201,7 @@ def _resolve_explicit_local() -> str:
 def _resolve_explicit_local_command() -> str:
     if _has_local_command():
         return "local_command"
-    if _HAS_FASTER_WHISPER:
+    if _has_faster_whisper():
         logger.info("Local STT command unavailable, using local faster-whisper")
         return "local"
     logger.warning("STT provider 'local_command' configured but unavailable")
@@ -644,7 +655,7 @@ def transcribe_audio_local_fallback(file_path: str, model: Optional[str] = None)
     if error:
         return error
     local_model = model or (_load_stt_config().get("local") or {}).get("model", DEFAULT_LOCAL_MODEL)
-    if _HAS_FASTER_WHISPER:
+    if _has_faster_whisper():
         return _transcribe_local(file_path, _normalize_local_model(local_model))
     if _has_local_command():
         return _transcribe_local_command(file_path, _normalize_local_model(local_model))

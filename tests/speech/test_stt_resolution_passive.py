@@ -128,6 +128,16 @@ def test_an_install_that_succeeded_elsewhere_ends_the_backoff(monkeypatch):
     assert transcription_tools._HAS_FASTER_WHISPER is True
 
 
+def test_a_package_installed_after_startup_is_seen_by_status_resolution(monkeypatch):
+    """A manual pip install into a running gateway must not need a restart to be reported."""
+    monkeypatch.setattr(transcription_tools, "_HAS_FASTER_WHISPER", False)
+    monkeypatch.setattr(transcription_tools, "_FASTER_WHISPER_ABSENT_AT_IMPORT", True, raising=False)
+    monkeypatch.setattr(transcription_tools, "_has_local_command", lambda: False)
+    monkeypatch.setattr(transcription_tools, "_safe_find_spec", lambda name: name == "faster_whisper")
+
+    assert transcription_tools._detect_local_backend() == "local"
+
+
 def test_autodetect_names_the_credential_it_bills_and_an_off_state(monkeypatch):
     """Unset + OpenAI only ever rides the managed gateway (a direct key is never billed by
     default), so the report names Nous; with speech-to-text off there is nothing to autodetect."""

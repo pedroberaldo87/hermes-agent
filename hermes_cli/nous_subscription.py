@@ -231,9 +231,9 @@ def _local_stt_backend_available() -> bool:
     if get_env_value("HERMES_LOCAL_STT_COMMAND"):
         return True
     try:
-        from speech.transcription.transcriber import _HAS_FASTER_WHISPER
+        from speech.transcription.transcriber import _has_faster_whisper
 
-        return bool(_HAS_FASTER_WHISPER)
+        return bool(_has_faster_whisper())
     except Exception:
         return False
 
