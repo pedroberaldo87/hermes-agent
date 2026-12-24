@@ -595,7 +595,10 @@ def _reject_all_turns(agent: Any, api_error: Exception) -> bool:
 
 def _pool_error_context(agent, classified: Any, error_context: Any) -> Any:
     """What the credential pool sees: a plan limit (usage-window 402) benches only the refused model on the
-    credential, until its reset; every other failure passes the error context through unchanged."""
+    credential, until its reset; a model sold on usage credits is marked as such; every other failure passes the error
+    context through unchanged."""
+    if (getattr(classified, "error_context", None) or {}).get("usage_credits"):
+        return {**(error_context if isinstance(error_context, dict) else {}), "usage_credits": True}
     if not (getattr(classified, "error_context", None) or {}).get("usage_window"):
         return error_context
     return {**(error_context if isinstance(error_context, dict) else {}), "usage_window": True,

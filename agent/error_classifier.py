@@ -1422,6 +1422,18 @@ def _status_429(c: _Ctx) -> Verdict:
     # this handler always returns, so _by_error_code never sees the code.
     if c.code in _BILLING_ERROR_CODES:
         return _V_BILLING
+    # Anthropic sends a model that is only sold on usage credits as a ``rate_limit_error``; the
+    # refusal is in ``details``. The included allowance is intact, so it is not a rate limit.
+    # Fast mode words the same code differently and is not a verdict about the model.
+    details = _error_payload(c.body).get("details")
+    if (isinstance(details, dict) and details.get("error_code") == "credits_required"
+            and details.get("exhausted_included_allowance") is False and "fast mode" not in c.msg):
+        disabled = " (currently disabled)" if details.get("disabled_reason") else ""
+        # ``usage_credits`` tells the pool this can be turned on later (``pool_failure_reason``).
+        return _v(_R.model_entitlement, retryable=False, **_ROTATE_FALLBACK, error_context={
+            "usage_credits": True,
+            "display_message": (f"{c.model or 'This model'} needs Anthropic usage credits on this account{disabled}; "
+                                "your included allowance is not exhausted.")})
     # Z.AI/Zhipu reuse 429 for server-wide overload: back off on the same
     # key instead of burning the pool (#14038).
     if any(p in c.msg for p in _OVERLOADED_PATTERNS):

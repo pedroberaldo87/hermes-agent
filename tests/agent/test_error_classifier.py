@@ -191,6 +191,28 @@ class TestClassifyApiError:
         assert result.reason == FailoverReason.rate_limit
         assert result.should_fallback is True
 
+    def test_anthropic_429_model_sold_on_usage_credits_is_entitlement_not_rate_limit(self):
+        from agent.credential_pool_model_cooldowns import pool_failure_reason
+        from agent.turn_recovery import _pool_error_context
+
+        e = MockAPIError(
+            "Usage credits are required for this model.",
+            status_code=429,
+            body={"type": "error", "error": {
+                "type": "rate_limit_error",
+                "message": "Usage credits are required for this model.",
+                "details": {"error_code": "credits_required", "exhausted_included_allowance": False,
+                            "disabled_reason": "org_level_disabled"},
+            }},
+        )
+        result = classify_api_error(e, provider="anthropic", model="claude-fable-5-2")
+        assert result.reason == FailoverReason.model_entitlement
+        assert result.retryable is False
+        assert "included allowance is not exhausted" in result.error_context["display_message"]
+        # Credits can be turned on at any time: the pool must not apply the year-long entitlement bench.
+        context = _pool_error_context(None, result, {})
+        assert pool_failure_reason(result.reason, context, result.billing_unverified) == "rate_limit"
+
     @pytest.mark.parametrize("spelling", [
         "resource exhausted",
         "RESOURCE_EXHAUSTED",
