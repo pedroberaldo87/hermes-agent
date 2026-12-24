@@ -43,6 +43,9 @@ class LoginBackend(ABC):
         metadata re-check, secret resolution and the CDP write."""
         return nullcontext()
 
+    #: Set by ``list_items``: why some of the manager's items were left out, for the user ("" = none).
+    unlisted_note: str = ""
+
     @abstractmethod
     def list_items(self) -> list[VaultItemMeta]:
         """Metadata only. Locked external backends return [] (the agent sees a lock hint instead)."""

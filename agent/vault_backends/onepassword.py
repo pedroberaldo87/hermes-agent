@@ -3,8 +3,8 @@
 Unlock: ``op signin --raw`` with the master password on stdin (desktop-app
 integration or account-level auth) mints an ``OP_SESSION_<account>`` token.
 A configured service-account token skips the prompt entirely (headless).
-List: ``op item list --categories Login --format json`` → title, urls,
-username, vault. Resolve: ``op item get <id> --vault <vault-id> ...`` (service
+List: ``op item list --format json`` → title, urls, username, vault of the
+Login items with a website; the others are only counted (``unlisted_note``). Resolve: ``op item get <id> --vault <vault-id> ...`` (service
 accounts reject an item read without a vault query).
 """
 
@@ -108,16 +108,22 @@ class OnePasswordLoginBackend(LoginBackend):
     def list_items(self) -> list[VaultItemMeta]:
         if not self.is_unlocked():
             return []
-        raw = json.loads(self._run("item", "list", "--categories", "Login", "--format", "json") or "[]")
+        # Every category is listed so the ones that cannot be filled can be counted, not silently absent.
+        raw = json.loads(self._run("item", "list", "--format", "json") or "[]")
         out: list[VaultItemMeta] = []
         self._item_vaults = {}
+        no_website = not_login = 0
         for item in raw if isinstance(raw, list) else []:
+            if str(item.get("category") or "LOGIN").upper() != "LOGIN":
+                not_login += 1
+                continue
             vault = item.get("vault") or {}
             if item.get("id"):
                 self._item_vaults[str(item["id"])] = str(vault.get("id") or "") if isinstance(vault, dict) else ""
             urls = [str(u["href"]) for u in item.get("urls") or [] if isinstance(u, dict) and u.get("href")]
             origins = _all_origins(urls)
             if not origins:
+                no_website += 1
                 continue
             username = str(item.get("additional_information") or "").strip() or None
             out.append(VaultItemMeta(
@@ -125,6 +131,10 @@ class OnePasswordLoginBackend(LoginBackend):
                 origin=origins[0], created_at=str(item.get("created_at") or ""),
                 identifier_type="username" if username else None, identifier=username,
                 allowed_origins=_web_origins(origins)))
+        reasons = [f"{count} {reason}" for count, reason in (
+            (no_website, "Login item(s) with no usable website"),
+            (not_login, "item(s) of a category other than Login")) if count]
+        self.unlisted_note = f"Not listed, cannot be filled: {', '.join(reasons)}." if reasons else ""
         return out
 
     def get_meta(self, handle: str) -> Optional[VaultItemMeta]:

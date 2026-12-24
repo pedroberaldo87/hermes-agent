@@ -491,7 +491,7 @@ def browser_vault_list() -> str:
     from agent.vault_backends import enabled_backends
     from agent.vault_backends.unlock import can_prompt_here
 
-    items, locked, errors = [], [], []
+    items, locked, errors, unlisted = [], [], [], []
     for backend in enabled_backends():
         if backend.needs_unlock and not backend.is_unlocked():
             locked.append({"backend": backend.name, "display_name": backend.display_name,
@@ -502,6 +502,8 @@ def browser_vault_list() -> str:
         except Exception as exc:
             errors.append({"backend": backend.name, "error": str(exc)[:200]})
             continue
+        if backend.unlisted_note:
+            unlisted.append({"backend": backend.name, "note": backend.unlisted_note})
         for meta in metas:
             entry = {"handle": meta.id, "backend": backend.name, "label": meta.label, "kind": meta.kind,
                      "origin": meta.origin, "available": meta.kind == "login" or bool(meta.origin)}
@@ -521,6 +523,8 @@ def browser_vault_list() -> str:
         out["locked"] = locked
     if errors:
         out["errors"] = errors
+    if unlisted:
+        out["unlisted"] = unlisted
     return json.dumps(out, ensure_ascii=False)
 
 

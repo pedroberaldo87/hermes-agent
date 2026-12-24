@@ -258,6 +258,24 @@ def test_onepassword_multi_url_item_binds_every_saved_web_origin():
     assert _web_origins(["androidapp://com.x"]) == ("androidapp://com.x",)
 
 
+def test_onepassword_counts_the_items_it_cannot_list():
+    """#155909: website-less Logins and other categories are reported, never silently absent."""
+    from agent.vault_backends.onepassword import OnePasswordLoginBackend
+
+    backend = OnePasswordLoginBackend({"enabled": True})
+    items_json = json.dumps([
+        {"id": "web", "category": "LOGIN", "urls": [{"href": "https://shop.example.com"}]},
+        {"id": "bare", "category": "LOGIN"},
+        {"id": "key", "category": "API_CREDENTIAL", "urls": [{"href": "https://api.example.com"}]},
+    ])
+    with patch.object(OnePasswordLoginBackend, "is_unlocked", return_value=True), \
+         patch.object(backend, "_run", return_value=items_json):
+        assert [m.id for m in backend.list_items()] == ["op:web"]
+    assert "1 Login item(s) with no usable website" in backend.unlisted_note
+    assert "1 item(s) of a category other than Login" in backend.unlisted_note
+    assert "key" not in backend._item_vaults
+
+
 def test_onepassword_backend_env_forwards_config_directory(monkeypatch):
     """Vault reads use the same explicit 1Password CLI config location."""
     from agent.vault_backends.onepassword import OnePasswordLoginBackend

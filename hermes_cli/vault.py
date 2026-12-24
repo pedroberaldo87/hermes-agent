@@ -116,13 +116,17 @@ def _cmd_list(args) -> None:
     from agent.vault_backends import enabled_backends
 
     c = _console()
-    rows, locked = [], []
+    rows, locked, unlisted = [], [], []
     for backend in enabled_backends():
         if backend.needs_unlock and not backend.is_unlocked():
             locked.append(backend.display_name)
             continue
         rows.extend((backend.display_name, meta) for meta in backend.list_items())
-    if not rows and not locked:
+        if backend.unlisted_note:
+            unlisted.append((backend.display_name, backend.unlisted_note))
+    for name, note in unlisted:
+        c.print(f"[yellow]{name}[/]: {note}")
+    if not rows and not locked and not unlisted:
         c.print("[dim]Vault is empty. Add an item with `hermes vault add`.[/]")
         return
     if rows:
