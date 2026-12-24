@@ -60,7 +60,16 @@ function runTask(task: QuitTeardownTask): Promise<unknown> {
  * Coordinates Electron's before-quit teardown without cancelling a quit that
  * has no asynchronous work to wait for.
  */
-export function createQuitTeardownCoordinator(requestFinalQuit: () => void): QuitTeardownCoordinator {
+export function createQuitTeardownCoordinator(
+  requestFinalQuit: () => void,
+  // The final quit must come from a later task. For a native quit (Quit menu,
+  // Cmd+Q, SIGTERM) Electron drains microtasks inside Browser::Quit(), before it
+  // stores before-quit's result: a quit requested there is overwritten, the last
+  // window closes without will-quit, and macOS keeps the process alive.
+  deferFinalQuit: (callback: () => void) => void = callback => {
+    setImmediate(callback)
+  }
+): QuitTeardownCoordinator {
   let started = false
   let finished = false
 
@@ -88,8 +97,11 @@ export function createQuitTeardownCoordinator(requestFinalQuit: () => void): Qui
       }
 
       void Promise.allSettled(executions.map(task => task.promise)).then(() => {
-        finished = true
-        requestFinalQuit()
+        deferFinalQuit(() => {
+          // A quit arriving before this runs stays held; this one must pass.
+          finished = true
+          requestFinalQuit()
+        })
       })
 
       return true

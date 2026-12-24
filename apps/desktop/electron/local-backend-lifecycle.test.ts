@@ -144,6 +144,9 @@ test('the quit barrier cancels real first-run startup and waits for both local a
     await Promise.resolve()
   }
 
+  // The final quit comes from a later task, not from these continuations (#158781).
+  await new Promise<void>(resolve => setImmediate(resolve))
+
   assert.equal(finalQuit.mock.calls.length, 1)
   assert.equal(quit.begin([]), false)
 })

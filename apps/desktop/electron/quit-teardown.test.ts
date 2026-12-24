@@ -14,6 +14,8 @@ function deferred() {
   return { promise, resolve }
 }
 
+const inline = (callback: () => void) => callback()
+
 test('remote-only cleanup does not cancel the original quit', () => {
   const cleanup = vi.fn()
   const requestFinalQuit = vi.fn()
@@ -56,7 +58,7 @@ test('one final quit waits for every required teardown branch', async () => {
   const requestFinalQuit = vi.fn()
   const backendRun = vi.fn(() => backend.promise)
   const sshRun = vi.fn(() => ssh.promise)
-  const coordinator = createQuitTeardownCoordinator(requestFinalQuit)
+  const coordinator = createQuitTeardownCoordinator(requestFinalQuit, inline)
 
   const tasks = [
     { run: backendRun, waitForCompletion: true },
@@ -84,7 +86,7 @@ test('one final quit waits for every required teardown branch', async () => {
 
 test('teardown failure still releases the final quit after all branches settle', async () => {
   const requestFinalQuit = vi.fn()
-  const coordinator = createQuitTeardownCoordinator(requestFinalQuit)
+  const coordinator = createQuitTeardownCoordinator(requestFinalQuit, inline)
 
   assert.equal(
     coordinator.begin([
@@ -114,7 +116,7 @@ test('only a teardown that brings a backend back may announce it', () => {
 
 test('a synchronous reentrant quit cannot start a second teardown', async () => {
   const finalQuit = vi.fn()
-  const coordinator = createQuitTeardownCoordinator(finalQuit)
+  const coordinator = createQuitTeardownCoordinator(finalQuit, inline)
   const duplicate = vi.fn()
   assert.equal(
     coordinator.begin([
@@ -131,4 +133,22 @@ test('a synchronous reentrant quit cannot start a second teardown', async () => 
   await Promise.resolve()
   assert.equal(duplicate.mock.calls.length, 0)
   assert.equal(finalQuit.mock.calls.length, 1)
+})
+
+test('the final quit waits for a later task and holds quits that arrive first (#158781)', async () => {
+  const requestFinalQuit = vi.fn()
+  const coordinator = createQuitTeardownCoordinator(requestFinalQuit)
+
+  assert.equal(coordinator.begin([{ run: () => undefined, waitForCompletion: true }]), true)
+
+  for (let tick = 0; tick < 20; tick += 1) {
+    await Promise.resolve()
+  }
+
+  assert.equal(requestFinalQuit.mock.calls.length, 0, 'no final quit while microtasks drain')
+  assert.equal(coordinator.begin([]), true, 'a quit in the gap is still held')
+
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(requestFinalQuit.mock.calls.length, 1)
+  assert.equal(coordinator.begin([]), false)
 })
