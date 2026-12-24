@@ -17,6 +17,7 @@ import re
 import sqlite3
 import threading
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
@@ -272,6 +273,21 @@ def _resolve_open(job_id: str, type_clause: str) -> int:
             (now, str(job_id or ""), DELIVERY_FAILURE_TYPE),
         )
         return int(cursor.rowcount or 0)
+
+
+def recovered_since(job_id: str, since: float) -> bool:
+    """True when the job has no open run incident and one was resolved or acked after ``since``
+    (epoch seconds), i.e. a failure notice written then is stale. Delivery incidents are ignored:
+    they track the send, not the failure a notice reports."""
+    with _transaction() as conn:
+        rows = conn.execute(
+            "SELECT state, closed_at FROM cron_incidents WHERE job_id=? AND failure_type != ?",
+            (str(job_id or ""), DELIVERY_FAILURE_TYPE),
+        ).fetchall()
+    if any(row["state"] in ("detected", "alerted") for row in rows):
+        return False
+    return any(row["closed_at"] and datetime.fromisoformat(row["closed_at"]).timestamp() > since
+               for row in rows)
 
 
 def _state_filter(state: Optional[str]) -> tuple[str, tuple]:

@@ -125,6 +125,21 @@ def _malformed(record: dict) -> str:
     return ""
 
 
+def _stale_failure_notice(record: dict) -> bool:
+    """A parked failure notice whose job recovered (or was acked) while it waited."""
+    from cron.incidents import recovered_since
+
+    job_id = (record.get("job") or {}).get("id")
+    parked_ns = record.get("sequence")
+    if not job_id or not parked_ns:
+        return False
+    try:
+        return recovered_since(job_id, parked_ns / 1e9)
+    except Exception:
+        logger.debug("Incident lookup for parked notice of job %s failed", job_id, exc_info=True)
+        return False
+
+
 def _dispose(path: Path, record: dict) -> bool:
     """Decide one queued record in place; False leaves it queued for a later tick."""
     from cron.scheduler_delivery import BOT_CHAT_POLICY_PLATFORM, bot_chat_message
@@ -139,6 +154,9 @@ def _dispose(path: Path, record: dict) -> bool:
         return True
     home = Path(record["home"]).resolve()
     for_failure = bool(record.get("for_failure"))
+    if for_failure and _stale_failure_notice(record):
+        record.update(status="suppressed", error=None, superseded="incident closed while parked")
+        return True
     if not (home / "state.db").is_file():
         # No send attempted: an inaccessible store is not evidence of a
         # missing session. Retry discovery next tick without spending budget.
