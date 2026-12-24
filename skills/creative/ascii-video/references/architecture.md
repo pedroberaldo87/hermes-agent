@@ -713,6 +713,9 @@ def render_batch(batch_id, frame_start, frame_end, features, seg_path):
     pipe.stdin.close()
     pipe.wait()
     stderr_fh.close()
+    if pipe.returncode != 0:
+        raise RuntimeError(f"ffmpeg failed for batch {batch_id} (exit {pipe.returncode})")
+    return seg_path  # the caller concatenates these, so each batch needs its own path
 ```
 
 Concatenate segments + mux audio:

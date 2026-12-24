@@ -478,15 +478,20 @@ noise = np.repeat(np.repeat(noise, 2, axis=0), 2, axis=1)[:H, :W]
 ### Worker Architecture
 
 ```python
+import tempfile
+
 hw = detect_hardware()
 N_WORKERS = hw["workers"]
 
 # Batch splitting (for non-clip architectures)
 batch_size = (n_frames + N_WORKERS - 1) // N_WORKERS
-batches = [(i, i*batch_size, min((i+1)*batch_size, n_frames), features, seg_path) ...]
+segments_dir = tempfile.mkdtemp(prefix="segments_", dir=workdir)  # fresh per run
+batches = [(i, start, min(start + batch_size, n_frames), features,
+            os.path.join(segments_dir, f"seg_{i:06d}.mp4"))  # one file per batch
+           for i, start in enumerate(range(0, n_frames, batch_size))]
 
 with multiprocessing.Pool(N_WORKERS) as pool:
-    segments = pool.starmap(render_batch, batches)
+    segments = pool.starmap(render_batch, batches)  # paths, in frame order
 ```
 
 ### Per-Clip Parallelism (Preferred for Segmented Videos)
