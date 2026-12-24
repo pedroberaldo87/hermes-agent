@@ -151,8 +151,9 @@ def _normalize_lang(value: Any, home: str | None = None) -> str:
     return resolve_language_id(value, home) or DEFAULT_LANGUAGE
 
 
-def _load_bundled(lang: str) -> dict[str, str]:
-    """One bundled locale YAML flattened to dotted keys (empty dict on any failure — never crashes)."""
+def _load_bundled(lang: str) -> dict[str, str] | None:
+    """One bundled locale YAML flattened to dotted keys. A missing file is an empty dict; a failed load is
+    None, so the caller can retry it rather than remember it. Never crashes."""
     path = _locales_dir() / f"{lang}.yaml"
     if not path.is_file():
         logger.debug("i18n catalog missing for %s at %s", lang, path)
@@ -160,8 +161,9 @@ def _load_bundled(lang: str) -> dict[str, str]:
     try:
         return i18n_layers.parse_locale_file(path)
     except Exception as exc:
-        logger.warning("Failed to load i18n catalog %s: %s", path, exc)
-        return {}
+        # %r: str(MemoryError()) and friends are empty.
+        logger.warning("Failed to load i18n catalog %s: %r", path, exc)
+        return None
 
 
 def _flatten_into(node: Any, prefix: str, out: dict[str, str]) -> None:
@@ -177,11 +179,13 @@ def _load_catalog(lang: str, home: str | None = None) -> dict[str, str]:
         cached = _catalog_cache.get(key)
         if cached is not None:
             return cached
-    merged = _load_bundled(lang)
+    bundled = _load_bundled(lang)
+    merged = dict(bundled or {})
     merged.update(i18n_layers.overlay_layer(home, lang))
     merged.update(i18n_layers.pack_layer(lang))
-    with _catalog_lock:
-        _catalog_cache[key] = merged
+    if bundled is not None:
+        with _catalog_lock:
+            _catalog_cache[key] = merged
     return merged
 
 
@@ -194,7 +198,7 @@ def surface_catalog(lang: str, surface: str = i18n_layers.CORE_SURFACE) -> dict[
     lang = _normalize_lang(lang)
     merged: dict[str, str] = {}
     if surface != i18n_layers.CORE_SURFACE:
-        merged.update(_load_bundled(f"{lang}.{surface}"))
+        merged.update(_load_bundled(f"{lang}.{surface}") or {})
     merged.update(i18n_layers.surface_catalog(_current_home(), lang, surface))
     return merged
 

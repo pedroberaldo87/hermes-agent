@@ -168,6 +168,23 @@ def test_t_missing_key_in_non_english_falls_back_to_english(tmp_path, monkeypatc
 
 
 
+def test_a_transient_bundled_load_failure_is_not_cached(monkeypatch):
+    real_parse = i18n.i18n_layers.parse_locale_file
+
+    def fail_once(path):
+        monkeypatch.setattr(i18n.i18n_layers, "parse_locale_file", real_parse)
+        raise MemoryError
+
+    i18n.reset_language_cache()
+    monkeypatch.setattr(i18n.i18n_layers, "parse_locale_file", fail_once)
+    try:
+        key = "approval.denied"
+        assert i18n.t(key, lang="en") == key
+        assert i18n.t(key, lang="en") != key
+    finally:
+        i18n.reset_language_cache()
+
+
 def test_locales_dir_env_override_ignored_when_missing(tmp_path, monkeypatch):
     """A bogus HERMES_BUNDLED_LOCALES falls through to source/wheel resolution
     instead of returning a path that doesn't exist."""
