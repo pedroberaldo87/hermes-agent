@@ -3,6 +3,7 @@ watch_match, watch_disabled, watch_overflow_*, async_delegation, hook_wake) into
 ``[IMPORTANT: ...]`` / ``[ASYNC DELEGATION ...]`` text the CLI drain loop, gateway and
 TUI inject into the agent conversation."""
 
+import re
 import sys
 import time
 from dataclasses import dataclass
@@ -577,6 +578,13 @@ def heartbeat_output_text(evt: dict) -> str:
     """A tick's output as the agent reads it: the cut marker, rendered here only, then the tail."""
     omitted, output = int(evt.get("omitted") or 0), str(evt.get("output") or "")
     return f"...({omitted} earlier characters omitted)\n{output}" if omitted else output
+
+
+def is_heartbeat_notice(text: str) -> bool:
+    """True for the model text of a background-process heartbeat: a status tick, not a user turn.
+
+    The gateway may put bracketed labels in front (``[Name] `` in a session several people share)."""
+    return re.match(r"(?:\[[^\]\n]*\]\s*)*\[Background process \S+ heartbeat #", text.lstrip()) is not None
 
 
 def heartbeat_display_text(evt: dict) -> str:

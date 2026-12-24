@@ -102,6 +102,13 @@ def _scrub(text: str, *, urls: bool = True) -> str:
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_\-./+]{16,}")
 
 
+def _is_heartbeat_turn(user_text: Any) -> bool:
+    """A background-process heartbeat opens a turn but is not the user's: no recall, no retain."""
+    from agent.completion_notices.rendering import is_heartbeat_notice
+
+    return isinstance(user_text, str) and is_heartbeat_notice(user_text)
+
+
 def _redact_for_provider(*values: Any, urls: bool = True) -> Any:
     """Copies of ``values`` with every string scrubbed before it reaches a memory provider.
 
@@ -367,7 +374,7 @@ class MemoryManager:
 
     def prefetch_all(self, query: str, *, session_id: str = "") -> str:
         """Merge non-empty prefetch context from all providers (failures are non-fatal)."""
-        if self._fork_turn_hooks_suppressed():
+        if self._fork_turn_hooks_suppressed() or _is_heartbeat_turn(query):
             return ""
         clean_query = self._strip_skill_scaffolding(query)
         if not clean_query or not self._owner_allows("prefetch"):
@@ -445,7 +452,7 @@ class MemoryManager:
 
     def queue_prefetch_all(self, query: str, *, session_id: str = "") -> None:
         """Queue background prefetch on all providers for the next turn (see ``sync_all``)."""
-        if self._fork_turn_hooks_suppressed() or not self._cron_retention.admits_followups():
+        if self._fork_turn_hooks_suppressed() or _is_heartbeat_turn(query) or not self._cron_retention.admits_followups():
             return
         providers = list(self._providers)
         clean_query = self._strip_skill_scaffolding(query) if providers else None
@@ -477,7 +484,8 @@ class MemoryManager:
         (tool outputs included) go through ``_redact_for_provider`` so secrets are never archived
         verbatim in a provider's store (#115104).
         """
-        if self._fork_turn_hooks_suppressed() or not self._cron_retention.admit_turn(assistant_content):
+        if (self._fork_turn_hooks_suppressed() or _is_heartbeat_turn(user_content)
+                or not self._cron_retention.admit_turn(assistant_content)):
             return
         providers = list(self._providers)
         clean_user_content = self._strip_skill_scaffolding(user_content) if providers else None

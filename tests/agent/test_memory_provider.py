@@ -1283,3 +1283,20 @@ class TestSystemPromptGateParity:
         assert added == 1
         names = {t["function"]["name"] for t in agent.tools}
         assert "mnemosyne_remember" in names
+
+
+def test_heartbeat_wake_is_neither_recalled_nor_retained():
+    from agent.completion_notices.rendering import format_process_notification
+
+    mgr = MemoryManager()
+    provider = FakeMemoryProvider("external")
+    mgr.add_provider(provider)
+    wake = format_process_notification({"type": "heartbeat", "session_id": "proc_1", "command": "make", "seq": 1})
+
+    for text in (wake, f"[Alice] {wake}"):  # the gateway labels the sender in a shared session
+        mgr.prefetch_all(text)
+        mgr.queue_prefetch_all(text)
+        mgr.sync_all(text, "still building")
+    mgr.flush_pending(timeout=5)
+
+    assert provider.prefetch_queries == provider.queued_prefetches == provider.synced_turns == []
