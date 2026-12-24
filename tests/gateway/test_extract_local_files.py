@@ -147,6 +147,17 @@ class TestTextCleanup:
         _, cleaned = _extract(text)
         assert "\n\n\n" not in cleaned
 
+    def test_only_the_delivered_occurrence_is_removed(self):
+        """Code samples and URLs that repeat a delivered path keep it."""
+        text = (
+            "Saved to /tmp/out.csv. Load it with `read_csv('/tmp/out.csv')`.\n"
+            "```\ndf = read_csv('/tmp/out.csv')\n```\n"
+            "Mirror: https://cdn.example.com/tmp/out.csv"
+        )
+        paths, cleaned = _extract(text)
+        assert paths == ["/tmp/out.csv"]
+        assert cleaned == text.replace("Saved to /tmp/out.csv.", "Saved to .")
+
 
 # ---------------------------------------------------------------------------
 # Edge cases
