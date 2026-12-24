@@ -776,3 +776,35 @@ async def test_a_deferred_model_pick_that_was_refused_is_no_pick_when_an_open_ad
         release.set()
         await owner.close()
         store.close_all_db_handles()
+
+
+@pytest.mark.asyncio
+async def test_an_adopted_bot_chat_drops_its_creation_turn_cap(home):
+    from gateway.session_policy import policy_for_source
+    _profile(home, 'model', 1, 'key', agent={'max_turns': 150})
+    store, runner, authority, owner = _owner(home)
+    runner._peek_session_state = lambda key: None
+    try:
+        ref, _ = _frozen_bot_chat(authority, owner.actor, home, max_turns=3)
+        live = authority.sessions[ref.session_id]
+        assert policy_for_source(runner, live.source).max_turns == 3
+        await _open(authority, ref)
+        assert policy_for_source(runner, live.source).max_turns == 150
+    finally:
+        await owner.close()
+        store.close_all_db_handles()
+
+
+@pytest.mark.parametrize('bot_chat, expected', [(True, 150), (False, 3)])
+def test_only_a_bot_chat_loses_its_creation_turn_cap_when_marked_as_following(bot_chat, expected):
+    """A guest-model session carries the same follow mark; its ``--max-turns`` stays."""
+    from types import SimpleNamespace
+    from gateway.session_policy import FOLLOW_ADOPTED
+    from gateway.session_policy_refresh import _settings
+    policy = SimpleNamespace(request_json=json.dumps({'max_turns': 3, 'toolsets': []}), editor_mcp_json=None,
+                             toolsets=())
+    config = {'agent': {'max_turns': 3}, FOLLOW_ADOPTED: True}
+
+    _settings(policy, config, {'agent': {'max_turns': 150}}, (), bot_chat)
+
+    assert config['agent']['max_turns'] == expected

@@ -27,7 +27,7 @@ def _follow(target, live, key):
         target.pop(key, None)
 
 
-def refreshed_policy(policy, live, terminal, *, picked=(), mcp_only=False):
+def refreshed_policy(policy, live, terminal, *, picked=(), mcp_only=False, bot_chat=False):
     """``(policy, secrets, replaced)``: *policy* with its config-derived fields from *live* (the profile's
     config) and *terminal* (its terminal scope), or only its MCP servers (*mcp_only*); explicit picks (launch
     flags, the *picked* policy edits) stay. *secrets* are the refreshed sections' private values, *replaced*
@@ -40,7 +40,7 @@ def refreshed_policy(policy, live, terminal, *, picked=(), mcp_only=False):
     if mcp_only:
         toolsets, terminal = policy.toolsets, json.loads(policy.terminal_json)
     else:
-        toolsets = _settings(policy, config, live, picked)
+        toolsets = _settings(policy, config, live, picked, bot_chat)
         terminal = _terminal(policy, terminal, picked)
         _extract_config_secrets(terminal, secrets, (None,))
         replaced.add(None)
@@ -52,13 +52,16 @@ def refreshed_policy(policy, live, terminal, *, picked=(), mcp_only=False):
     return policy, secrets, replaced
 
 
-def _settings(policy, config, live, picked):
+def _settings(policy, config, live, picked, bot_chat=False):
     """Follow the config-derived settings into *config*; the toolsets they select."""
-    from gateway.session_policy import _resolve_toolsets, session_pinned
+    from gateway.session_policy import FOLLOW_ADOPTED, _resolve_toolsets, session_pinned
     request = json.loads(policy.request_json)
     live_agent = live.get('agent') or {}
     agent = dict(config.get('agent') or {})
-    keys = [] if 'max_turns' in request else ['max_turns']
+    # An adopted Bot Chat follows its profile; the cap of the one-shot run that happened to create it is
+    # not a pick for the life of the chat. A guest-model chat also carries the mark and keeps its cap.
+    pinned_turns = 'max_turns' in request and not (bot_chat and config.get(FOLLOW_ADOPTED) is True)
+    keys = [] if pinned_turns else ['max_turns']
     # The session's own record (a pick, or a reset back to the profile) wins over the receipt history.
     chosen = session_pinned(config, 'reasoning', 'reasoning' in request or 'reasoning' in picked)
     keys += [] if chosen else ['reasoning_effort', 'reasoning_overrides']
@@ -71,7 +74,7 @@ def _settings(policy, config, live, picked):
         _follow(agent, live_agent, key)
     if agent or 'agent' in config:
         config['agent'] = agent
-    if 'max_turns' not in request:
+    if not pinned_turns:
         _follow(config, live, 'max_turns')
     _follow(config, live, 'checkpoints')
     if request.get('checkpoints') is True:
@@ -154,15 +157,17 @@ def _prepare(authority, session_id, mcp_only=False, adopt_only=False):
     home = store.scope.profile_dir
     terminal = {} if mcp_only or adopt_only else build_profile_terminal_scope(home)
     live, picked = load_profile_config(home), store.runtime.policy_picks(session_id)
-    base = old
+    base, bot_chat = old, False
     if not mcp_only:
         # Opening a Bot Chat an earlier build froze adopts it: it follows its profile from now on.
         # The canonical Bot Chat committed on a terminal surface moves to the Desktop's on the same open.
-        from gateway.session_local_migration import desktop_bot_chat, follow_bot_chat
+        from gateway.session_local_migration import canonical_bot_chat, desktop_bot_chat, follow_bot_chat
         base = desktop_bot_chat(authority, session_id, follow_bot_chat(authority, session_id, old, live, picked))
+        bot_chat = canonical_bot_chat(store, session_id)
     if adopt_only:
         return None if base is old else (stored, old, base, {}, set(), generation)
-    policy, secrets, replaced = refreshed_policy(base, live, terminal, picked=picked, mcp_only=mcp_only)
+    policy, secrets, replaced = refreshed_policy(base, live, terminal, picked=picked, mcp_only=mcp_only,
+                                                 bot_chat=bot_chat)
     return None if policy is old else (stored, old, policy, secrets, replaced, generation)
 
 
