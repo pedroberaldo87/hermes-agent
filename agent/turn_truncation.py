@@ -391,16 +391,25 @@ def _model_output_limit(agent: Any) -> Optional[int]:
     return None
 
 
-def boosted_output_cap(agent: Any, requested_cap: Optional[int], n: int, base: Optional[int] = None) -> int:
+def boosted_output_cap(
+    agent: Any, requested_cap: Optional[int], n: int, base: Optional[int] = None, response: Any = None,
+) -> int:
     """Output budget for truncation retry ``n`` (1-based): ``base·2ⁿ``, never below the
     failed request's cap, at most ``max(32768, 2×cap)``, and never above the model's
-    known output limit. ``base`` defaults to max_tokens, else the cap actually sent.
+    known output limit. ``base`` defaults to max_tokens, else the cap actually sent, else
+    what the truncated ``response`` produced (the server's own default cap), floor 4096.
 
     A ceiling equal to the requested cap would re-send the same budget (#72770); a
     ceiling past the model limit only buys a provider 400 (#79715).
     """
     if base is None:
-        base = agent.max_tokens or requested_cap or 4096
+        base = agent.max_tokens or requested_cap
+    if not base:
+        usage = getattr(response, "usage", None)
+        observed = 0 if usage is None else normalize_usage(
+            usage, provider=agent.provider, api_mode=agent.api_mode
+        ).output_tokens
+        base = max(observed, 4096)
     anchor = requested_cap or base
     limit = _model_output_limit(agent)
     if limit and anchor >= limit:
@@ -422,7 +431,8 @@ def _retry_truncated_tool_call(st: _Trunc, api_kwargs: Any) -> TruncationVerdict
         else:
             agent._buffer_vprint(f"⚠️  Truncated tool call detected — retrying API call ({n}/4)...")
         agent._ephemeral_max_output_tokens = boosted_output_cap(
-            agent, agent._requested_output_cap_from_api_kwargs(api_kwargs), n
+            agent, agent._requested_output_cap_from_api_kwargs(api_kwargs), n,
+            response=getattr(st, "response", None),
         )
         return st.done("continue")  # don't append the broken response
     agent._flush_status_buffer()

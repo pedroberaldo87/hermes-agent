@@ -69,3 +69,14 @@ def test_boost_clamped_to_known_model_output_limit(site):
 
 def test_small_explicit_max_tokens_ladder_still_capped_at_floor():
     assert _tool_call_budgets(_agent(4096, None)) == [8192, 16384, 32768, 32768]
+
+
+def test_uncapped_request_escalates_above_what_the_truncated_response_produced():
+    """With no cap sent, the server's own default is the first response's output: the retry must exceed it."""
+    agent = _agent(None, None, provider="custom", api_mode="chat_completions", model="fake-model")
+    response = SimpleNamespace(usage=SimpleNamespace(prompt_tokens=10, completion_tokens=16384))
+    st = SimpleNamespace(agent=agent, truncated_tool_call_retries=0, is_stub=False, response=response)
+    st.done = lambda action, result=None: action
+
+    assert _retry_truncated_tool_call(st, {}) == "continue"
+    assert agent._ephemeral_max_output_tokens > 16384

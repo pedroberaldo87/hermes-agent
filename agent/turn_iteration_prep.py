@@ -602,7 +602,8 @@ def apply_retry_restarts(
     if _retry.restart_with_length_continuation:
         # Boost the output budget per retry (shared ladder, see boosted_output_cap).
         agent._ephemeral_max_output_tokens = boosted_output_cap(
-            agent, agent._requested_output_cap_from_api_kwargs(api_kwargs), length_continue_retries
+            agent, agent._requested_output_cap_from_api_kwargs(api_kwargs), length_continue_retries,
+            response=response,
         )
         return _verdict("continue")
 
