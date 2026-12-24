@@ -247,6 +247,18 @@ def test_branches_include_remote_tracking_refs(client, repo_with_remote):
     assert all(not branch["name"].endswith("/HEAD") for branch in branches)
 
 
+@pytest.mark.parametrize("route", ["/api/git/branches", "/api/git/base-branches"])
+def test_branch_lists_leave_out_the_origin_head_symref(client, repo_with_remote, route):
+    """git shortens refs/remotes/origin/HEAD to a bare ``origin``, which is not a branch."""
+    _git(repo_with_remote, "remote", "set-head", "origin", "main")
+
+    branches = client.get(route, params={"path": str(repo_with_remote)}).json()["branches"]
+    names = {branch["name"] for branch in branches}
+
+    assert "origin/feature" in names
+    assert not names & {"origin", "origin/HEAD"}
+
+
 def test_worktree_add_existing_remote_branch_tracks_not_detaches(client, repo_with_remote):
     added = client.post(
         "/api/git/worktree/add",

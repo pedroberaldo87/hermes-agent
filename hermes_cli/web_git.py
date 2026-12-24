@@ -849,7 +849,12 @@ def worktree_remove(cwd: str, worktree_path: str, force: bool) -> dict:
     return {"removed": worktree_path}
 
 
-def _ref_names(cwd: str, *patterns: str, fmt: str = "%(refname:short)") -> list[str]:
+# A symbolic ref (``refs/remotes/origin/HEAD``) is an alias, not a branch. Its short name is
+# the bare remote (``origin``), so it cannot be recognized by name: print nothing.
+_BRANCH_NAME_FORMAT = "%(if)%(symref)%(then)%(else)%(refname:short)%(end)"
+
+
+def _ref_names(cwd: str, *patterns: str, fmt: str = _BRANCH_NAME_FORMAT) -> list[str]:
     """Non-empty ``for-each-ref`` lines, newest commit first."""
     out = _git_out(cwd, ["for-each-ref", f"--format={fmt}", "--sort=-committerdate", *patterns])
     return [line.strip() for line in out.split("\n") if line.strip()]
@@ -867,10 +872,9 @@ def branch_list(cwd: str) -> list[dict]:
     path_by_branch = {t["branch"]: t["path"] for t in worktree_list(cwd) if t["branch"]}
     trunk = _default_branch(cwd)
     local_set = set(locals_)
-    # "origin/HEAD" is a symbolic alias, not a branch; a remote branch tracked locally is
-    # reachable via its head (checking out the remote ref detaches).
+    # A remote branch tracked locally is reachable via its head (checking out the remote ref detaches).
     remotes = [name for name in _ref_names(cwd, "refs/remotes")
-               if not name.endswith("/HEAD") and name.split("/", 1)[-1] not in local_set]
+               if name.split("/", 1)[-1] not in local_set]
     return [
         *({"name": name, "checkedOut": name in path_by_branch, "isDefault": bool(trunk and name == trunk),
            "isRemote": False, "worktreePath": path_by_branch.get(name)} for name in locals_),
@@ -891,7 +895,9 @@ def branch_switch(cwd: str, branch: str) -> dict:
 def base_branch_list(cwd: str) -> list[dict]:
     """Local heads + remote-tracking refs for the base-branch picker; the remote default
     (origin/HEAD) is flagged so the UI can preselect it."""
-    lines = _ref_names(cwd, "refs/heads", "refs/remotes", fmt="%(refname:short)\t%(committerdate:iso)")
+    # The whole line stays empty for a symbolic ref (see _BRANCH_NAME_FORMAT).
+    lines = _ref_names(cwd, "refs/heads", "refs/remotes",
+                       fmt="%(if)%(symref)%(then)%(else)%(refname:short)\t%(committerdate:iso)%(end)")
     if not lines:
         return []
     # origin/HEAD when a remote exists; else the local default so a no-remote repo still flags its trunk.
