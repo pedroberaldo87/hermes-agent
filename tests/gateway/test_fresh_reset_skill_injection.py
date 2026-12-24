@@ -67,6 +67,21 @@ def test_only_the_first_message_after_reset_opens_a_new_session(tmp_path):
     assert _open(store.get_or_create_session(source)) is False  # the flag is consumed
 
 
+def test_goal_command_opening_a_session_leaves_the_first_turn_new(tmp_path):
+    """#130316: ``/goal`` creates the session without a turn; its kickoff must still load skills."""
+    store = _make_store(tmp_path)
+    source = _make_source()
+    runner = object.__new__(GatewayRunner)
+    runner.session_store = store
+    runner._warm_goals_session_db = AsyncMock()
+    event = SimpleNamespace(source=source, internal=False)
+
+    asyncio.run(runner._session_entry_for_manager(event, "goal manager"))
+
+    assert _open(store.get_or_create_session(source)) is True
+    assert _open(store.get_or_create_session(source)) is False
+
+
 # ---------------------------------------------------------------------------
 # Persistence through sessions.json round-trip
 # ---------------------------------------------------------------------------

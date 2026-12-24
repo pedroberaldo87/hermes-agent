@@ -90,7 +90,14 @@ class GatewayGoalsMixin:
         except Exception as exc:
             logger.debug("%s: session lookup failed: %s", label, exc)
             return None
-        return session_entry if getattr(session_entry, "session_id", None) else None
+        if not getattr(session_entry, "session_id", None):
+            return None
+        # This lookup opened the session but runs no agent turn: keep it new for the first one, which
+        # loads bound skills. The next touch would otherwise make it look like an ongoing session.
+        created = getattr(session_entry, "created_at", None)
+        if created is not None and created == getattr(session_entry, "updated_at", None):
+            session_entry.is_fresh_reset = True
+        return session_entry
 
     async def _manager_for_event(self, event: MessageEvent, kind: str, load):
         """``(manager, session_entry)`` for *kind* ("goal"/"heartbeat"), or ``(None, None)``.
