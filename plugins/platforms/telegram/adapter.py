@@ -2009,11 +2009,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 await asyncio.sleep(next_interval)
                 if self._teardown_started or self.has_fatal_error:
                     return
-                # A recovery task hung on an unbounded await gates every other recovery path forever
-                # (alive but deaf): force retryable-fatal so the reconnector rebuilds the adapter.
-                # Independent wedged-recovery watchdog (#66377): if the tracked recovery task has hung (any
-                # await no local bound covers), every other recovery path is gated behind it and returns
-                # early forever — the gateway stays alive but deaf.
+                # Wedged-recovery watchdog (#66377): a hung recovery task gates every other path, so force retryable-fatal.
                 recovery_task = self._polling_error_task
                 if recovery_task is not None and not recovery_task.done():
                     now = time.monotonic()
@@ -2034,18 +2030,19 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                             retryable=True)
                         await self._handoff_polling_fatal_error()
                         return
-                else:
-                    stuck_task_ref = None
+                    # The running recovery owns polling: skip the probes so none can hold up this watchdog.
+                    self._polling_not_running_count = 0
+                    next_interval = HEARTBEAT_INTERVAL
+                    continue
+                stuck_task_ref = None
                 bot = self._app.bot if self._app else None
                 if bot is None:
                     continue
                 # No get_me() ⇒ not a live polling client (torn down / test double): exit, don't spin.
                 if not callable(getattr(bot, "get_me", None)):
                     return
-                # Thread deadline, not wait_for: a probe that absorbs cancellation would park this loop
-                # and the wedged-recovery watchdog above would never run again.
-                await _await_with_thread_deadline(
-                    bot.get_me(), timeout=PROBE_TIMEOUT, label="heartbeat get_me", dump_on_blocked_loop=False)
+                # Thread deadline: wait_for keeps waiting on a probe that absorbs cancellation.
+                await _await_with_thread_deadline(bot.get_me(), PROBE_TIMEOUT, label="heartbeat get_me", dump_on_blocked_loop=False)
                 # get_me() refreshes PTB's cached bot user: adopt a BotFather rename before routing on it.
                 self._bot_identity_checked_at = time.monotonic()
                 self._note_bot_username(getattr(bot, "username", None))
@@ -2170,8 +2167,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 reason="polling progress verifier: updater not running")
             return
         try:
-            await _await_with_thread_deadline(
-                app.bot.get_me(), timeout=PROBE_TIMEOUT, label="verifier get_me", dump_on_blocked_loop=False)
+            await _await_with_thread_deadline(app.bot.get_me(), PROBE_TIMEOUT, label="verifier get_me", dump_on_blocked_loop=False)
         except Exception as probe_err:
             if self._verifier_stale(generation, progress):
                 return

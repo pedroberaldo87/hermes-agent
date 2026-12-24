@@ -616,7 +616,6 @@ async def test_heartbeat_loop_skips_reconnect_if_already_in_progress():
     adapter._handle_polling_network_error = AsyncMock()
 
     mock_app = MagicMock()
-    mock_app.bot.get_me = AsyncMock(side_effect=TimeoutError())
     adapter._app = mock_app
 
     sleep_call = 0
@@ -627,8 +626,14 @@ async def test_heartbeat_loop_skips_reconnect_if_already_in_progress():
         if sleep_call >= 3:
             raise asyncio.CancelledError()
 
+    async def timeout_wait_for(coro, timeout):
+        if asyncio.iscoroutine(coro):
+            coro.close()
+        raise TimeoutError()
+
     with patch("asyncio.sleep", side_effect=fast_sleep):
-        await adapter._polling_heartbeat_loop()
+        with patch("plugins.platforms.telegram.adapter.asyncio.wait_for", side_effect=timeout_wait_for):
+            await adapter._polling_heartbeat_loop()
 
     # _handle_polling_network_error must NOT have been called — existing task still running.
     adapter._handle_polling_network_error.assert_not_awaited()
