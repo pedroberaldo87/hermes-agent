@@ -27,6 +27,12 @@ class TestSymlinkAliasNormalization:
             str(alias)
         ) == acp_session._normalize_cwd_for_compare(str(real))
 
+    @pytest.mark.platforms("windows")
+    def test_windows_native_path_compares_in_mount_form(self, tmp_path):
+        normalized = acp_session._normalize_cwd_for_compare(str(tmp_path))
+        assert normalized.startswith("/mnt/")
+        assert normalized == acp_session._normalize_cwd_for_compare(normalized + "/")
+
     def test_distinct_dirs_still_compare_different(self, tmp_path):
         a = tmp_path / "a"
         b = tmp_path / "b"

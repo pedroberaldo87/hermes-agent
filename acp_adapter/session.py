@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 from datetime import datetime, UTC
 from typing import Any
@@ -18,6 +19,11 @@ def _translate_acp_cwd(cwd: str) -> str:
 
 def _normalize_cwd_for_compare(cwd: str | None) -> str:
     expanded = os.path.expanduser(str(cwd or ".").strip() or ".")
+    # A Windows host resolves aliases while the path is still native: its realpath prefixes
+    # the current drive onto a ``/mnt/...`` spelling instead of resolving it.
+    windows_host = os.name == "nt"
+    if windows_host and not expanded.startswith("/"):
+        expanded = os.path.realpath(expanded)
 
     # Windows drive paths -> WSL mount form so history filters match across hosts.
     translated = windows_path_to_wsl(expanded)
@@ -25,6 +31,9 @@ def _normalize_cwd_for_compare(cwd: str | None) -> str:
         expanded = translated
     elif re.match(r"^/mnt/[A-Za-z]/", expanded):
         expanded = f"/mnt/{expanded[5].lower()}/{expanded[7:]}"
+
+    if windows_host and expanded.startswith("/") and not expanded.startswith("//"):
+        return posixpath.normpath(expanded)
 
     # realpath resolves symlink aliases (macOS ``/var`` vs ``/private/var``, ``/tmp`` vs
     # ``/private/tmp``) that otherwise drop a workspace's own sessions; it is lexical
