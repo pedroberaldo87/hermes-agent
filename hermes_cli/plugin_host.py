@@ -40,6 +40,7 @@ import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 
+from hermes_cli._subprocess_compat import windows_hide_flags
 from hermes_cli.middleware import SdkMiddleware
 from hermes_cli.plugin_host_wire import (
     Channel, HostCallableReleased, Opaque, PluginHostUnavailable, PluginHostUnsupported, declared_return,
@@ -244,7 +245,8 @@ class PluginHost:
                 raise PluginHomeMoved(moved)
             self._context_stale = False
             proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    env=env, cwd=str(self._home), bufsize=0)
+                                    env=env, cwd=str(self._home), bufsize=0,
+                                    creationflags=windows_hide_flags())  # no console window on Windows
             threading.Thread(target=_pump_stderr, args=(proc, self._home.name), daemon=True,
                              name=f"plugin-host-{proc.pid}-stderr").start()
             self._generation += 1

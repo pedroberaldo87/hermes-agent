@@ -58,3 +58,21 @@ def test_extraction_cache_skips_a_deleted_or_renamed_profile_home(tmp_path, monk
     monkeypatch.setattr(plugin_host_profiles, "_extract", lambda *_a: {"profiles": []})
     assert plugin_host_profiles._cached_extraction(plugin_dir, "_hermes_test_deadprobe") == {"profiles": []}
     assert not home.exists()
+
+
+def test_profile_extraction_child_gets_no_console_window_on_windows(tmp_path, monkeypatch):
+    from hermes_cli import _subprocess_compat, plugin_host_profiles
+
+    seen = {}
+
+    def _run(argv, **kwargs):
+        seen.update(kwargs)
+        raise OSError("not spawned")
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setattr(_subprocess_compat, "IS_WINDOWS", True)
+    monkeypatch.setattr(plugin_host_profiles.subprocess, "run", _run)
+
+    plugin_host_profiles._extract(tmp_path, "_hermes_test_noconsole")
+
+    assert seen["creationflags"] & 0x08000000  # CREATE_NO_WINDOW

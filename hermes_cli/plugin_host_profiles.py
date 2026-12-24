@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List
 
+from hermes_cli._subprocess_compat import windows_hide_flags
 from hermes_cli.plugin_host_wire import Opaque, PluginHostUnavailable, decode, signature_from
 from hermes_cli._startup_fast import project_root_str
 
@@ -153,7 +154,8 @@ def _extract(plugin_dir: Path, module_name: str) -> dict[str, Any]:
         return {"error": moved}
     try:
         done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, env=env,
-                              cwd=home, timeout=_EXTRACT_TIMEOUT_SECS, check=False)
+                              cwd=home, timeout=_EXTRACT_TIMEOUT_SECS, check=False,
+                              creationflags=windows_hide_flags())
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"error": f"profile extraction failed: {exc}"}
     try:
