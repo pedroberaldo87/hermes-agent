@@ -21,10 +21,18 @@ from rich.panel import Panel
 from rich.table import Table
 
 from hermes_cli.config import load_config, save_config
+from hermes_constants import profile_cli_selector
 from hermes_cli.secret_prompt import masked_secret_prompt
 
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def gateway_restart_note() -> str:
+    """Secret sources are loaded once per process, and this command is not the running gateway."""
+    return (
+        "  A running gateway keeps the secrets it already loaded: run "
+        f"[cyan]hermes {profile_cli_selector()}gateway restart[/cyan] to apply this change.")
 
 
 def console_safe(text: str) -> str:

@@ -17,7 +17,7 @@ from rich.table import Table
 
 from hermes_constants import is_launch_only_env_key
 from hermes_cli._secrets_common import (
-    arg, cfg_str, cli_version, console_safe, disable_secret_source, flag, print_status_panel,
+    arg, cfg_str, cli_version, console_safe, disable_secret_source, flag, gateway_restart_note, print_status_panel,
     print_table, prompt_index, register_subcommands, require_enabled, rotate_token, secret_cli_env,
     section_cfg, yn,
 )
@@ -388,6 +388,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
                       "to export into the current shell instead.")
     else:
         console.print(f"\n  [green]Exported {applied} secret(s) into current process.[/green]")
+        console.print(gateway_restart_note())
     return 0
 
 

@@ -26,6 +26,7 @@ from hermes_cli._secrets_common import (
     console_safe,
     disable_secret_source,
     flag,
+    gateway_restart_note,
     print_status_panel,
     print_table,
     register_subcommands,
@@ -235,6 +236,8 @@ def cmd_set(args: argparse.Namespace) -> int:
             "  [yellow]Note: the integration is disabled — run "
             "[cyan]hermes secrets onepassword setup[/cyan] to turn it on.[/yellow]"
         )
+    else:
+        console.print(gateway_restart_note())
     return 0
 
 
@@ -249,6 +252,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
     del env_map[args.env_var]
     save_config(cfg)
     console.print(f"[green]✓[/green] removed mapping for [cyan]{args.env_var}[/cyan]")
+    console.print(gateway_restart_note())
     return 0
 
 
@@ -338,6 +342,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
             result.warnings,
         )
         console.print(f"\n  [green]Exported {len(result.applied)} secret(s) into current process.[/green]")
+        console.print(gateway_restart_note())
         return 0
 
     # Dry-run: resolve fresh (no cache) and preview, mutating nothing. Only the refs --apply
