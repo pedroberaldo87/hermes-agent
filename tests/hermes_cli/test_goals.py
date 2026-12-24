@@ -129,6 +129,22 @@ class TestGoalManager:
 # ──────────────────────────────────────────────────────────────────────
 
 
+class TestResumeClearsJudgeFailures:
+    def test_resume_resets_both_failure_counts(self, hermes_home):
+        from hermes_cli.goals import GoalManager
+
+        mgr = GoalManager(session_id="resume-clears-failures", default_max_turns=5)
+        mgr.set("ship the feature")
+        mgr.state.consecutive_transport_failures = 5
+        mgr.state.consecutive_parse_failures = 3
+        mgr.pause("judge API unreachable")
+
+        resumed = mgr.resume()
+
+        assert resumed.consecutive_transport_failures == 0
+        assert resumed.consecutive_parse_failures == 0
+
+
 class TestJudgeParseFailureAutoPause:
     """Regression: weak judge models (e.g. deepseek-v4-flash) that return
     empty strings or non-JSON prose must auto-pause the loop after N turns

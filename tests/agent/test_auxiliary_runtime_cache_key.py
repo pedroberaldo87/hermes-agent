@@ -154,3 +154,17 @@ def test_client_cache_key_is_scoped_per_profile_home(tmp_path):
         finally:
             hermes_constants.reset_hermes_home_override(tok)
     assert keys[0] != keys[1]
+
+
+def test_auto_cache_key_follows_config_default_without_live_runtime(monkeypatch):
+    """No live runtime: a changed config.yaml ``model.default`` must not reuse the old client."""
+    model = {"value": "old-model"}
+    monkeypatch.setattr(aux, "_read_main_provider", lambda: "custom")
+    monkeypatch.setattr(aux, "_read_main_model", lambda: model["value"])
+    monkeypatch.setattr(aux, "_read_main_base_url", lambda: "http://main.test/v1")
+    monkeypatch.setattr(aux, "_read_main_api_key", lambda: "k")
+
+    before = aux._client_cache_key("auto", async_mode=False, task="goal_judge")
+    model["value"] = "new-model"
+
+    assert aux._client_cache_key("auto", async_mode=False, task="goal_judge") != before
