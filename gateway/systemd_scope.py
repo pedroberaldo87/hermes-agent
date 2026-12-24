@@ -34,6 +34,8 @@ _IS_LINUX = platform.system() == "Linux"
 _SYSTEMD_SCOPE_AVAILABLE: Optional[bool] = None
 _SYSTEMD_SCOPE_PROBE_LOCK = threading.Lock()
 _SYSTEMD_SCOPE_PROBED_AT = 0.0
+# Why the last probe failed, for the warning/refusal an operator actually reads ("" after a success).
+_SYSTEMD_SCOPE_PROBE_ERROR = ""
 # Both verdicts expire: the user bus can vanish after a True (session logout without linger,
 # #110803) and reappear after a False (linger enabled later, #104893).
 _SYSTEMD_SCOPE_PROBE_TTL_SECONDS = 60.0
@@ -226,6 +228,7 @@ def _systemd_run_user_scope_available() -> bool:
     Use ``/bin/sh`` and its builtins only: NixOS provides ``/bin/sh`` but not ``/bin/true``
     (#105365), regardless of the gateway service's PATH."""
     global _SYSTEMD_SCOPE_AVAILABLE, _SYSTEMD_SCOPE_PROBED_AT, _SYSTEMD_RUN_NO_EXPAND, _OOM_PREFERENCE_PREFIX
+    global _SYSTEMD_SCOPE_PROBE_ERROR
     verdict = _systemd_scope_cached()
     if verdict is not None:
         return verdict
@@ -236,6 +239,7 @@ def _systemd_run_user_scope_available() -> bool:
         if verdict is not None:
             return verdict
         available = False
+        error = ""
         if _IS_LINUX:
             try:
                 import shutil
@@ -272,12 +276,13 @@ def _systemd_run_user_scope_available() -> bool:
                             consequence="if this host runs out of memory, the kernel may kill the gateway "
                                         "instead of the command that used it up")
                     if not available:
-                        logger.debug(
-                            "systemd-run --user --scope probe failed (rc=%s): %s",
-                            result.returncode, (result.stderr or b"").decode("utf-8", "replace").strip(),
-                        )
+                        stderr = (result.stderr or b"").decode("utf-8", "replace").strip()
+                        error = f"rc={result.returncode}: {stderr[-300:]}"
+                        logger.debug("systemd-run --user --scope probe failed (%s)", error)
             except Exception as exc:
-                logger.debug("systemd-run --user --scope probe error: %s", exc)
+                error = f"{type(exc).__name__}: {str(exc)[-300:]}"
+                logger.debug("systemd-run --user --scope probe error: %s", error)
+        _SYSTEMD_SCOPE_PROBE_ERROR = error
         _SYSTEMD_SCOPE_AVAILABLE = available
         _SYSTEMD_SCOPE_PROBED_AT = time.monotonic()
         return available
@@ -436,10 +441,12 @@ def restart_safe_gateway_child_argv(
         return GatewayChildDispatch("degraded", command)
 
     if not _systemd_run_user_scope_available():
+        probe = f" Probe failed with {_SYSTEMD_SCOPE_PROBE_ERROR}" if _SYSTEMD_SCOPE_PROBE_ERROR else ""
         return _degrade(
             "systemd-run --user --scope is unavailable (usually no reachable user D-Bus session at "
             f"/run/user/{os.getuid()}/bus). On a system-level service install, run "  # windows-footgun: ok — behind the _IS_LINUX return above
             "`sudo loginctl enable-linger <gateway-user>` and restart the gateway."
+            f"{probe}"
         )
     scoped = _build_systemd_scope_argv(command, unit_suffix=unit_suffix)
     if scoped == command:

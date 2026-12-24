@@ -91,3 +91,20 @@ def test_scoped_command_is_preferred_oom_victim_and_always_runs(monkeypatch, tmp
     served = subprocess.run(server, capture_output=True, text=True, encoding="utf-8", timeout=120,
                             stdin=subprocess.DEVNULL, check=True, env={**os.environ, "PYTHONPATH": root})
     assert served.stdout.strip() == ("200" if "1000" in (score, inherited) else inherited)
+
+
+def test_scope_refusal_carries_the_probe_failure(monkeypatch):
+    """An operator sees only the refusal, so the probe's own stderr has to ride on it."""
+    monkeypatch.setattr(systemd_scope, "_IS_LINUX", True)
+    monkeypatch.setattr(systemd_scope, "_SYSTEMD_SCOPE_AVAILABLE", None)
+    monkeypatch.setattr(systemd_scope, "_SYSTEMD_SCOPE_PROBE_ERROR", "", raising=False)
+    monkeypatch.setattr(systemd_scope, "_is_supervised_gateway_process", lambda: True)
+    monkeypatch.setattr(systemd_scope, "systemd_user_bus_env", lambda base_env=None: {})
+    monkeypatch.setattr(systemd_scope.os, "getuid", lambda: 1000, raising=False)
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: "/usr/bin/systemd-run" if name == "systemd-run" else None)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
+        a, 1, b"", b"Failed to start transient scope unit: Permission denied"))
+    monkeypatch.setenv("INVOCATION_ID", "test")
+
+    with pytest.raises(systemd_scope.RestartSafeScopeUnavailable, match="rc=1: Failed to start transient scope unit"):
+        systemd_scope.restart_safe_gateway_child_argv(["true"], unit_suffix="t", require_restart_safe_scope=True)
