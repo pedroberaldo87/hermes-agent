@@ -238,3 +238,20 @@ def test_a_start_interrupted_after_launch_keeps_its_worker_counted_until_it_fini
     release.set()
     assert teardown_scope.wait_for_finalizers(timeout=10)
     assert teardown_scope._finalizers_pending == 0
+
+
+@pytest.mark.platforms("posix")
+def test_a_synced_env_collected_on_a_plain_thread_syncs_back_on_a_worker(make_ssh_env):
+    ran_on, finished = [], threading.Event()
+
+    def download(dest):
+        ran_on.append(threading.current_thread().name)
+        _write_empty_tar(dest)
+        finished.set()
+
+    env = make_ssh_env(download)
+    del env
+    gc.collect()
+
+    assert finished.wait(10)
+    assert ran_on[0].startswith("hermes-env-finalize-")

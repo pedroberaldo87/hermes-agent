@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 import terminal_backends.ssh as ssh_mod
+from terminal_backends import teardown_scope
 
 
 @pytest.fixture
@@ -133,6 +134,7 @@ def test_last_cleanup_of_a_cyclic_env_still_has_its_fallback_dir(shared_root, mo
     del env
     gc.collect()
 
+    assert teardown_scope.wait_for_finalizers(timeout=10)  # a synced env cleans up on a worker
     assert seen and all(seen)
     assert not fallback_dir.exists()
 
