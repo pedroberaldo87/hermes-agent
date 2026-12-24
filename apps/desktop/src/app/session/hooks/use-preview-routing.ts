@@ -110,7 +110,9 @@ export function usePreviewRouting({ baseHandleGatewayEvent, currentCwd, requestG
         const target = typeof url === 'string' ? url.trim() : ''
 
         if (target && (!event.session_id || sessionIsOnScreen(event.session_id))) {
-          void normalizeOrLocalPreviewTarget(target, $currentCwd.get() || currentCwd || undefined).then(
+          void normalizeOrLocalPreviewTarget(target, $currentCwd.get() || currentCwd || undefined, {
+            sessionId: event.session_id
+          }).then(
             async resolved => {
               if (!resolved) {
                 return
@@ -162,7 +164,9 @@ export function usePreviewRouting({ baseHandleGatewayEvent, currentCwd, requestG
           return
         }
 
-        void normalizeOrLocalPreviewTarget(target, $currentCwd.get() || currentCwd || undefined).then(
+        void normalizeOrLocalPreviewTarget(target, $currentCwd.get() || currentCwd || undefined, {
+          sessionId: event.session_id
+        }).then(
           async resolved => {
             const candidates = [target]
 

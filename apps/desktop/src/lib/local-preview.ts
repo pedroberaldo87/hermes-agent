@@ -5,7 +5,8 @@ import {
   type DesktopFsSessionScope,
   isDesktopFsRemoteMode,
   readDesktopFileDataUrl,
-  readDesktopFileText
+  readDesktopFileText,
+  readsGatewayFs
 } from '@/lib/desktop-fs'
 import { isWindowsAbsolutePath } from '@/lib/path-compare'
 import { classifyLocalPreviewFile, fileBasename } from '@/lib/preview-file-target'
@@ -906,7 +907,7 @@ export async function prepareRemoteHtmlTarget(
 
 async function enrichPreviewTarget(target: PreviewTarget | null, scope?: DesktopFsSessionScope): Promise<PreviewTarget | null> {
   if (
-    !isDesktopFsRemoteMode() ||
+    !readsGatewayFs(scope) ||
     !target ||
     target.kind !== 'file' ||
     target.previewKind === 'image' ||
@@ -941,6 +942,8 @@ export async function normalizeOrLocalPreviewTarget(
   scope?: DesktopFsSessionScope,
   options?: { includeLocalDirectory?: boolean }
 ): Promise<PreviewTarget | null> {
+  const gateway = readsGatewayFs(scope)
+
   try {
     const normalized = await window.hermesDesktop?.normalizePreviewTarget?.(rawTarget, cwd || undefined)
 
@@ -951,12 +954,17 @@ export async function normalizeOrLocalPreviewTarget(
       // that cannot be previewed. A remote backend's paths are not on this
       // machine, so remote mode keeps the fabricated fallback the gateway
       // read resolves later.
-      if (options?.includeLocalDirectory && normalized.previewKind === 'directory' && !isDesktopFsRemoteMode()) {
+      if (options?.includeLocalDirectory && normalized.previewKind === 'directory' && !gateway) {
         return normalized
       }
 
       if (normalized.previewKind === 'directory' || normalized.previewKind === 'missing') {
-        return isDesktopFsRemoteMode() ? enrichPreviewTarget(localPreviewTarget(rawTarget, cwd), scope) : null
+        return gateway ? enrichPreviewTarget(localPreviewTarget(rawTarget, cwd), scope) : null
+      }
+
+      // A local window's remote chat: a same-named file on this computer is not the one meant.
+      if (gateway && !isDesktopFsRemoteMode() && normalized.kind === 'file') {
+        return enrichPreviewTarget(localPreviewTarget(rawTarget, cwd), scope)
       }
 
       return enrichPreviewTarget(normalized, scope)
@@ -968,7 +976,7 @@ export async function normalizeOrLocalPreviewTarget(
     // is authoritative — the fallback below can only fabricate a broken
     // preview tab (#101683). Remote-backend paths, and a dev server without
     // the bridge, keep it.
-    if (!isDesktopFsRemoteMode() && normalized === null) {
+    if (!gateway && normalized === null) {
       return null
     }
   } catch {

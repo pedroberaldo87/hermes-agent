@@ -13,6 +13,8 @@ const { isDesktopFsRemoteMode } = vi.hoisted(() => ({
 
 vi.mock('@/lib/desktop-fs', () => ({
   isDesktopFsRemoteMode,
+  readsGatewayFs: (scope?: { owner?: { connectionId?: string } }) =>
+    isDesktopFsRemoteMode() || Boolean(scope?.owner?.connectionId),
   readDesktopDir: vi.fn(),
   readDesktopFileDataUrl: vi.fn(),
   readDesktopFileText: vi.fn()
@@ -49,6 +51,21 @@ describe('normalizeOrLocalPreviewTarget non-previewable results', () => {
     })
 
     await expect(normalizeOrLocalPreviewTarget('/work/reports/historical')).resolves.toBeNull()
+  })
+
+  it("keeps a remote chat's missing path for its gateway to read, from a local window", async () => {
+    stubNormalization({
+      kind: 'file',
+      label: 'example.md',
+      path: '/srv/reports/example.md',
+      previewKind: 'missing',
+      source: '/srv/reports/example.md',
+      url: 'file:///srv/reports/example.md'
+    })
+
+    await expect(
+      normalizeOrLocalPreviewTarget('/srv/reports/example.md', undefined, { owner: { connectionId: 'cloud' } })
+    ).resolves.toMatchObject({ path: '/srv/reports/example.md' })
   })
 
   it('returns null for a missing path in local mode', async () => {

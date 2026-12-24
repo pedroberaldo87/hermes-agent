@@ -126,6 +126,11 @@ function readsThisMachine(route: FsRoute): boolean {
   return !isDesktopFsRemoteMode() && (!connectionId || connectionId === LOCAL_CONNECTION_ID)
 }
 
+/** Whether `scope`'s files live behind a gateway: the window is remote, or the owning session is. */
+export function readsGatewayFs(scope?: DesktopFsSessionScope): boolean {
+  return !readsThisMachine(fsRoute(scope))
+}
+
 /** Canonical key for the exact filesystem backend + profile that a read, write,
  *  or rename request actually targets. Used to coordinate concurrent spot-editor
  *  saves and renames on the same host/profile while keeping genuinely distinct

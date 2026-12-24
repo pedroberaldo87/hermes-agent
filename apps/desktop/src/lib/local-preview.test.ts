@@ -7,6 +7,7 @@ const { readDesktopFileDataUrl } = vi.hoisted(() => ({ readDesktopFileDataUrl: v
 
 vi.mock('@/lib/desktop-fs', () => ({
   isDesktopFsRemoteMode: () => true,
+  readsGatewayFs: () => true,
   readDesktopFileDataUrl,
   readDesktopFileText: vi.fn()
 }))

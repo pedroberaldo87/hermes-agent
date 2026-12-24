@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { useSessionView } from '@/app/chat/session-view'
 import { useI18n } from '@/i18n'
-import { isDesktopFsRemoteMode } from '@/lib/desktop-fs'
+import { readsGatewayFs } from '@/lib/desktop-fs'
 import { Download, FolderOpen, MonitorPlay } from '@/lib/icons'
 import { normalizeOrLocalPreviewTarget } from '@/lib/local-preview'
 import { deferNetworkPreview, downloadGatewayMediaFile } from '@/lib/media'
@@ -16,13 +16,13 @@ import { $previewTabSources, closePreviewForSource, openPreview } from '@/store/
  * Download, and a bridge-less dev server can't classify. */
 type LocalTargetState = { path: string; type: 'directory' | 'file' } | { type: 'missing' } | null
 
-async function classifyLocalTarget(rawTarget: string, cwd?: string | null): Promise<LocalTargetState> {
+async function classifyLocalTarget(rawTarget: string, sessionId: string, cwd?: string | null): Promise<LocalTargetState> {
   const bridge = window.hermesDesktop
 
   // Only the Electron host's filesystem is knowable here; a remote backend's
   // paths are not on this machine, so they keep the gateway-backed actions.
   // As with inline media, defer network shares to an explicit action.
-  if (!bridge?.normalizePreviewTarget || isDesktopFsRemoteMode() || deferNetworkPreview(rawTarget)) {
+  if (!bridge?.normalizePreviewTarget || readsGatewayFs({ sessionId }) || deferNetworkPreview(rawTarget)) {
     return null
   }
 
@@ -99,7 +99,7 @@ export function PreviewAttachment({ target }: { target: string }) {
     let current = true
     setLocalTarget(null)
 
-    void classifyLocalTarget(target, cwd).then(state => {
+    void classifyLocalTarget(target, sessionId, cwd).then(state => {
       if (current) {
         setLocalTarget(state)
       }
@@ -108,7 +108,7 @@ export function PreviewAttachment({ target }: { target: string }) {
     return () => {
       current = false
     }
-  }, [cwd, target])
+  }, [cwd, sessionId, target])
 
   async function openInFileManager(path: string, directory: boolean) {
     if (opening) {
