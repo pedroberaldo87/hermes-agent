@@ -299,7 +299,7 @@ registry.register(
         max_iterations=args.get("max_iterations"), role=args.get("role"),
         background=_model_background_value(args, kw.get("parent_agent")), output_schema=args.get("output_schema"),
         images=args.get("images"), action=args.get("action"), subagent_id=args.get("subagent_id"), message=args.get("message"),
-        parent_agent=kw.get("parent_agent"), fail_fast=args.get("fail_fast"),
+        parent_agent=kw.get("parent_agent"), fail_fast=args.get("fail_fast"), profile=args.get("profile"),
     ),
     check_fn=check_delegate_requirements,
     emoji="🔀",

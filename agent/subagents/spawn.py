@@ -677,7 +677,7 @@ def delegate_task(
     output_schema: Optional[dict[str, Any]] = None, images: Optional[list[str]] = None, action: Optional[str] = None,
     subagent_id: Optional[str] = None, message: Optional[str] = None, parent_agent=None,
     credentials_cfg: Optional[dict[str, Any]] = None, fail_fast: Optional[bool] = None,
-    request_id: Optional[str] = None,
+    request_id: Optional[str] = None, profile: Optional[str] = None,
 ) -> str:
     """Spawn child agents (single ``goal`` or ``tasks=[...]`` batch) or control running ones. ``action``
     list/steer/stop run synchronously and bypass the pause gate, depth limit and async dispatch. ``role`` is legacy
@@ -710,14 +710,15 @@ def delegate_task(
     payload = {"goal": goal, "context": context, "tasks": tasks, "role": role, "output_schema": output_schema,
                "images": images, "background": background, "credentials_cfg": credentials_cfg,
                # Only a set fail_fast joins the identity: receipts digested without it still match their resend.
-               **({"fail_fast": fail_fast} if fail_fast is not None else {})}
+               **({"fail_fast": fail_fast} if fail_fast is not None else {}),
+               **({"profile": profile} if profile else {})}
     return admit(parent_agent, request_id, payload, lambda admission: _spawn(
         goal, context, tasks, max_iterations, role, background, output_schema, images, parent_agent,
-        credentials_cfg, admission, fail_fast=fail_fast))
+        credentials_cfg, admission, fail_fast=fail_fast, profile=profile))
 
 
 def _spawn(goal, context, tasks, max_iterations, role, background, output_schema, images, parent_agent,
-           credentials_cfg, admission, *, fail_fast=None) -> str:
+           credentials_cfg, admission, *, fail_fast=None, profile=None) -> str:
     """The spawn path of :func:`delegate_task`, run at most once per caller request (``admission`` is its held
     claim, or None without a request id)."""
     top_role = _normalize_role(role)
@@ -753,6 +754,10 @@ def _spawn(goal, context, tasks, max_iterations, role, background, output_schema
         goal, context, tasks, output_schema, top_role, max_children, delegate_tool_config._get_max_tasks_per_call(cfg))
     if task_list is None or err:
         return tool_error(err or "No tasks to delegate.")
+    if profile:
+        # A flat call names the backend parameter beside ``goal``: it applies to every task that sets none,
+        # so routing honours it or refuses it as undeclared instead of running on the parent's model.
+        task_list = [{**task, "profile": task.get("profile") or profile} for task in task_list]
     task_schemas, err = _coerce_task_schemas(task_list, output_schema)
     if not err:
         task_images, err = _coerce_task_images(task_list, images)

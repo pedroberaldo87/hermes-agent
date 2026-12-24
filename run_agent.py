@@ -1431,6 +1431,7 @@ class AIAgent(
             action=function_args.get("action"), fail_fast=function_args.get("fail_fast"),
             subagent_id=function_args.get("subagent_id"), message=function_args.get("message"), parent_agent=self,
             request_id=request_id,  # the call's tool_call_id: a resend returns the original receipt
+            profile=function_args.get("profile"),
         )
 
     _invoke_tool = _forward("agent.agent_runtime_helpers", "invoke_tool")
