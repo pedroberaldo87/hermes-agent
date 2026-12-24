@@ -7,8 +7,12 @@ only on ``select()``; the fallback restore gates on the two cooldowns and never 
 
 import json
 import time
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from agent.chat_completion_helpers import _candidate_pool_exhausted
 from run_agent import AIAgent
 
 CODEX_URL = "https://chatgpt.com/backend-api/codex"
@@ -127,3 +131,15 @@ def test_a_wrong_restored_verdict_does_not_flip_back_every_turn(tmp_path, monkey
 
     assert _restore(agent, quota_restored=True) is False
     assert agent._fallback_activated is True
+
+
+@pytest.mark.parametrize(("quota_restored", "skipped"), [(True, False), (False, True)])
+def test_fallback_candidate_is_probed_for_an_early_reopen_before_being_skipped(
+    tmp_path, monkeypatch, quota_restored, skipped,
+):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    _write_exhausted_codex_pool(tmp_path, reset_in_seconds=3 * 86400)
+    agent = SimpleNamespace(_credential_pool=None)
+
+    with patch("hermes_cli.auth._probe_codex_quota_restored", return_value=quota_restored):
+        assert _candidate_pool_exhausted(agent, "openai-codex", "gpt-5.5") is skipped

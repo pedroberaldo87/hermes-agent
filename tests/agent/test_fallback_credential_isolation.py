@@ -144,6 +144,7 @@ class TestFallbackCredentialIsolation:
         benched = _make_pool("openai-codex")
         benched.has_available.return_value = False
         benched.next_available_at.return_value = time.time() + 30995
+        benched.lift_reopened_cooldowns.return_value = False
         throttled = _make_pool("openrouter")
         throttled.has_available.return_value = False
         throttled.next_available_at.return_value = time.time() + 30
