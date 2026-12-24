@@ -24,6 +24,8 @@ _TIMESTAMP_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}(?:\s
 # A grandchild that inherited stdout can hold the pipe open after the child exits; the
 # wrapper must still exit with the child's status so launchd KeepAlive sees it.
 _STDOUT_DRAIN_TIMEOUT_S = 5.0
+# Size at which the error log is rotated; one previous generation is kept.
+_ERROR_LOG_MAX_BYTES = 5 * 1024 * 1024
 
 
 def timestamp() -> str:
@@ -48,10 +50,32 @@ def _open_log(log_path: Path) -> TextIO:
     return log_path.open("a", encoding="utf-8", buffering=1)
 
 
+def _rotate_if_full(log_file: TextIO, log_path: Path) -> TextIO:
+    """Move a full error log to ``<name>.1`` and return the handle to keep writing to. This wrapper
+    owns the descriptor, so nothing outside it can rotate the file. Never stops the stderr drain."""
+    try:
+        held = os.fstat(log_file.fileno())
+        if held.st_size < _ERROR_LOG_MAX_BYTES:
+            return log_file
+        # An overlapping wrapper (restart, --replace) may have rotated already. Only move the path
+        # while it is still the file held here, or the kept generation would be overwritten.
+        if log_path.exists() and os.path.samestat(held, log_path.stat()):
+            os.replace(log_path, log_path.with_name(f"{log_path.name}.1"))
+        rotated = _open_log(log_path)
+    except OSError:
+        return log_file
+    log_file.close()
+    return rotated
+
+
 def _copy_stderr_with_timestamps(stderr: BinaryIO, log_path: Path) -> None:
-    with _open_log(log_path) as log_file:
+    log_file = _open_log(log_path)
+    try:
         for raw_line in iter(stderr.readline, b""):
+            log_file = _rotate_if_full(log_file, log_path)
             _write_timestamped_line(log_file, raw_line.decode("utf-8", errors="replace"))
+    finally:
+        log_file.close()
 
 
 def _copy_stdout_with_timestamps(stdout: BinaryIO) -> None:

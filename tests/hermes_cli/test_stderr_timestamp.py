@@ -73,6 +73,35 @@ def test_main_timestamps_each_stderr_line(tmp_path):
     assert lines[2] == "2026-07-15 12:34:56,789 already timestamped"
 
 
+@pytest.mark.platforms("posix")  # launchd wrapper; Windows cannot rename an open file
+def test_error_log_is_rotated_instead_of_growing_without_bound(tmp_path, monkeypatch):
+    monkeypatch.setattr(stderr_timestamp, "_ERROR_LOG_MAX_BYTES", 200)
+    log_path = tmp_path / "gateway.error.log"
+    code = "import sys\nfor i in range(50): sys.stderr.write(f'failure {i}\\n')"
+
+    assert stderr_timestamp.main(["--error-log", str(log_path), "--", sys.executable, "-c", code]) == 0
+
+    assert log_path.stat().st_size < 300
+    assert log_path.with_name("gateway.error.log.1").exists()
+    assert "failure 49" in log_path.read_text(encoding="utf-8")
+
+
+@pytest.mark.platforms("posix")  # launchd wrapper; Windows cannot rename an open file
+def test_overlapping_wrapper_does_not_overwrite_the_kept_generation(tmp_path, monkeypatch):
+    monkeypatch.setattr(stderr_timestamp, "_ERROR_LOG_MAX_BYTES", 10)
+    log_path = tmp_path / "gateway.error.log"
+    log_path.write_text("old generation\n", encoding="utf-8")
+    first = stderr_timestamp._open_log(log_path)
+    second = stderr_timestamp._open_log(log_path)
+
+    first = stderr_timestamp._rotate_if_full(first, log_path)
+    second = stderr_timestamp._rotate_if_full(second, log_path)
+    first.close()
+    second.close()
+
+    assert log_path.with_name("gateway.error.log.1").read_text(encoding="utf-8") == "old generation\n"
+
+
 def test_wrapper_timestamps_child_stdout_into_its_own_stdout(tmp_path):
     """launchd appends the wrapper's stdout to gateway.log; a raw print() there has no stamp,
     so ``hermes logs gateway --since`` can never filter it out."""
