@@ -205,6 +205,15 @@ describe('native signature verification', () => {
     expect(native.listenerCount('update-downloaded')).toBe(0)
   })
 
+  it('keeps waiting for Squirrel past two minutes on a large bundle', async () => {
+    vi.useFakeTimers()
+    const native = Object.assign(new EventEmitter(), { checkForUpdates: vi.fn() })
+    const outcome = expect(prepareMacInstall(native)).resolves.toBeUndefined()
+    await vi.advanceTimersByTimeAsync(180_000)
+    native.emit('update-downloaded')
+    await outcome
+  })
+
   it('pre-stages download in the background and defers Squirrel handoff until apply passes D7b', async () => {
     const { deps, strategy, events } = fixture()
 
