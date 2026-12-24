@@ -1,4 +1,4 @@
-"""A gateway drain holds cron dispatch; a one-shot due during the hold keeps its grace window.
+"""A gateway drain or ``hermes pause`` holds cron dispatch; a one-shot due then keeps its grace window.
 
 While the gateway drains (a restart or ``hermes update`` waiting on in-flight turns, up to
 ``agent.restart_after_turn_timeout``), the in-process ticker skips dispatch (``can_dispatch``).

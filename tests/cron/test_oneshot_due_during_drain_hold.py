@@ -65,6 +65,18 @@ def test_oneshot_due_during_a_drain_fires_once_the_next_gateway_ticks(cron_store
     assert [j["id"] for j in load_jobs()] == ["reminder"]
 
 
+def test_oneshot_due_during_hermes_pause_fires_once_after_resume(cron_store, monkeypatch):
+    """Regression for #153683: the ESTOP hold returns from the tick before any due scan."""
+    monkeypatch.setattr("agent.estop.is_engaged", lambda: True)
+    stop = threading.Event()
+    monkeypatch.setattr(stop, "wait", lambda _timeout=None: stop.set())  # one ticker cycle
+    InProcessCronScheduler().start(stop, interval=1)
+    start = datetime.fromtimestamp(time.time(), UTC)
+    save_jobs([_oneshot("reminder", start - timedelta(seconds=30))])
+
+    assert _scan_at(monkeypatch, start + timedelta(seconds=100)) == ["reminder"]
+
+
 @pytest.mark.parametrize("hold_ticks_ago,due_ago", [
     ((3 * 3600 + 60, 3 * 3600), 3 * 3600 + 30),  # the drain's gateway never came back
     (tuple(range(5 * 3600, 89, -60)), 5 * 3600),  # a live hold (external drain) ticking for hours
