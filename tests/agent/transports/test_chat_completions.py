@@ -284,6 +284,18 @@ class TestChatCompletionsBuildKwargs:
 
 
 
+    @pytest.mark.parametrize(
+        "model, expected",
+        [("x-ai/grok-4.5:online", ["web_extract"]), ("x-ai/grok-4.5", ["web_search", "web_extract"])],
+    )
+    def test_openrouter_xai_online_sends_one_web_search(self, transport, model, expected):
+        tools = [{"type": "function", "function": {"name": n, "parameters": {}}} for n in ("web_search", "web_extract")]
+        kw = transport.build_kwargs(
+            model=model, messages=[{"role": "user", "content": "Hi"}], tools=tools,
+            provider_profile=get_provider_profile("openrouter"),
+        )
+        assert [t["function"]["name"] for t in kw["tools"]] == expected
+
     def test_nous_tags(self, transport):
         from agent.portal_tags import nous_portal_tags
         from providers import get_provider_profile

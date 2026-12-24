@@ -21,6 +21,7 @@ from agent.moonshot_schema import is_moonshot_model, sanitize_moonshot_tools
 from agent.request_compat import resolve_request_compat
 from agent.transports.base import ProviderTransport
 from agent.transports.types import NormalizedResponse, ToolCall, Usage
+from utils import base_url_host_matches
 
 # xAI reserves ``tool_search`` for its server-side tool (HTTP 400 on client
 # declarations); aliased on the wire, mapped back in normalize_response.
@@ -322,6 +323,20 @@ def _apply_max_tokens(api_kwargs: dict, model: str, reasoning_config: Any, param
 
 
 
+def _drop_openrouter_online_web_search(model: str, tools: Any, params: dict, profile: Any) -> Any:
+    """OpenRouter adds its own ``web_search`` to ``x-ai/*:online``; a client one of that name is a 400 (#76481)."""
+    slug = str(model or "").strip().lower()
+    if not tools or not (slug.startswith("x-ai/") and slug.endswith(":online")):
+        return tools
+    if not (
+        params.get("is_openrouter")
+        or getattr(profile, "name", None) == "openrouter"
+        or base_url_host_matches(str(params.get("base_url") or ""), "openrouter.ai")
+    ):
+        return tools
+    return [t for t in tools if (t.get("function") or t).get("name") != "web_search"]
+
+
 def _base_kwargs(model: str, sanitized: list, tools: Any, params: dict, profile: Any = None) -> dict[str, Any]:
     """Shared ``{model, messages[, temperature][, timeout][, tools]}`` scaffold for both build paths.
 
@@ -339,6 +354,7 @@ def _base_kwargs(model: str, sanitized: list, tools: Any, params: dict, profile:
             api_kwargs["temperature"] = params["temperature"]
     if params.get("timeout") is not None:
         api_kwargs["timeout"] = params["timeout"]
+    tools = _drop_openrouter_online_web_search(model, tools, params, profile)
     if tools:
         # Moonshot/Kimi uses a stricter JSON Schema flavor; rewriting here also covers aggregator routes.
         api_kwargs["tools"] = sanitize_moonshot_tools(tools) if is_moonshot_model(model) else tools
