@@ -220,6 +220,7 @@ try {
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hWnd);
 [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int dwProcessId);
 [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hWnd, int nCmdShow);
+[DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr hWnd);
 '@ -ErrorAction Stop
     $script:Win32 = $true
 } catch { $script:Win32 = $false }
@@ -849,6 +850,15 @@ function Restore-UserProxyEnv {
     Remove-Item Env:HERMES_UPDATE_SYSTEM_PROXY -ErrorAction SilentlyContinue
 }
 
+function Show-RelaunchedWindow([System.IntPtr]$Hwnd) {
+    # SW_RESTORE also un-maximizes, and the app has already re-applied its saved
+    # maximized state by the time its handle appears: restore only from minimized.
+    if ([HermesHandoff.Win32]::IsIconic($Hwnd)) {
+        [HermesHandoff.Win32]::ShowWindow($Hwnd, 9) | Out-Null  # SW_RESTORE
+    }
+    [HermesHandoff.Win32]::SetForegroundWindow($Hwnd) | Out-Null
+}
+
 function Start-DesktopRelaunch {
     # Returns $true only when a launch VERIFIABLY happened (WMI accepted and
     # the pid exists, or the fallback spawn returned a live process). The
@@ -909,8 +919,7 @@ function Start-DesktopRelaunch {
                             break
                         }
                         if ($hwnd -ne [System.IntPtr]::Zero) {
-                            [HermesHandoff.Win32]::ShowWindow($hwnd, 9) | Out-Null  # SW_RESTORE
-                            [HermesHandoff.Win32]::SetForegroundWindow($hwnd) | Out-Null
+                            Show-RelaunchedWindow $hwnd
                             Write-HandoffLog "focused relaunched desktop window"
                             break
                         }
@@ -956,8 +965,7 @@ function Start-DesktopRelaunch {
                                 $hwnd = [System.IntPtr]::Zero
                                 try { $hwnd = (Get-Process -Id $fresh[0].Id -ErrorAction Stop).MainWindowHandle } catch { break }
                                 if ($hwnd -ne [System.IntPtr]::Zero) {
-                                    [HermesHandoff.Win32]::ShowWindow($hwnd, 9) | Out-Null  # SW_RESTORE
-                                    [HermesHandoff.Win32]::SetForegroundWindow($hwnd) | Out-Null
+                                    Show-RelaunchedWindow $hwnd
                                     Write-HandoffLog "focused relaunched desktop window"
                                     break
                                 }
