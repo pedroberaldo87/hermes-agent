@@ -191,6 +191,10 @@ export async function desktopSessionCreateParams(
   // Shipping that stale value as an override pins every new chat to the old
   // model. Omit model/provider unless the source is 'manual'.
   const picked = composerPickForCreate(capturedRoute)
+  // Same point for the cwd's provenance: `cwd` was fixed by the caller, so a
+  // fresh draft landing during the handshake must not relabel it as inherited
+  // and let the profile's terminal.cwd replace it (#142347).
+  const cwdExplicit = $currentCwdExplicit.get()
   const isManualSelection = picked.source === 'manual'
 
   const selection = {
@@ -221,7 +225,7 @@ export async function desktopSessionCreateParams(
     ...(cwd && { cwd }),
     // #52589: explicit provenance for the shipped cwd — an inherited app-global
     // workspace must not override the target profile's configured terminal.cwd.
-    ...(cwd && { cwd_explicit: $currentCwdExplicit.get() }),
+    ...(cwd && { cwd_explicit: cwdExplicit }),
     ...(profile ? { profile: capturedRoute?.targetProfile || profile } : {}),
     ...(includeComposerSelection
       ? {
