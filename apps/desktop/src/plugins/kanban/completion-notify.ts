@@ -207,8 +207,10 @@ export async function onKanbanEventsFrame(slug: string, events?: CompletionEvent
     cursor = ev.id
     seenEventIdByBoard.set(slug, cursor)
     const spec = TERMINAL_NOTIFY.get(ev.kind ?? '')
+    // A card created parked (`initial_status=blocked`) is its creator's choice, not a worker's blocker.
+    const parkedAtCreation = ev.kind === 'blocked' && ev.payload?.reason === 'initial_status'
 
-    if (spec) {
+    if (spec && !parkedAtCreation) {
       try {
         notifyOne(ev.kind!, spec, ev)
         fired = true
