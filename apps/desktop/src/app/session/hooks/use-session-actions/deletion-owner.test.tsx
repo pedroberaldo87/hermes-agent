@@ -1,3 +1,4 @@
+import { JsonRpcGatewayError } from '@hermes/shared'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -317,6 +318,20 @@ it.each([true, false])('cleans up a primary-local project session (listed=%s)', 
   expect($backgroundStatusBySession.get()).toEqual({})
   expect($pinnedSessionIds.get()).toEqual([])
   expect($removedSessionIds.get().has(id)).toBe(true)
+})
+
+it('deletes a read-only history mount whose interrupt is refused', async () => {
+  const removed = row(ownerB)
+  setSessions([removed])
+  vi.mocked(requestGatewayForAgent).mockImplementationOnce(async () => {
+    throw new JsonRpcGatewayError('read only', { data: { reason: 'session_read_only' } })
+  })
+  const view = mountDeletion(ownerB)
+
+  await act(() => view.result.current.removeSession(id, removed))
+
+  expect(deleteSession).toHaveBeenCalledWith(id, expect.anything())
+  expect($sessions.get()).toEqual([])
 })
 
 it('preserves shared slots when a bare project row came from another machine', async () => {

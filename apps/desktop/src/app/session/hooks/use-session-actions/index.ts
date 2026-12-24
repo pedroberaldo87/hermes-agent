@@ -1,5 +1,5 @@
 // health: allow FILE_LINES -- #174420: replay-gap resume/recovery lives in this shared session-actions hook; splitting resumeSession's phases out is separate work
-import { mergeUsage, randomUuid } from '@hermes/shared'
+import { jsonRpcErrorReason, mergeUsage, randomUuid } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
 import { useCallback, useEffect, useRef } from 'react'
 
@@ -2965,10 +2965,11 @@ export function useSessionActions({
               session_id: closingRuntimeId
             })
           } catch (error) {
-            // A missing runtime has no turn left to stop. Any other failure means
-            // deletion cannot safely continue: restore the live state and let the
-            // outer rollback put the conversation back in the sidebar.
-            if (!isSessionGoneError(error)) {
+            // A missing runtime has no turn left to stop, and neither does a read-only
+            // history mount (it refuses every control, yet may be deleted). Any other
+            // failure means deletion cannot safely continue: restore the live state and
+            // let the outer rollback put the conversation back in the sidebar.
+            if (!isSessionGoneError(error) && jsonRpcErrorReason(error) !== 'session_read_only') {
               if (ownsRuntime(closingRuntimeId, storedSessionId)) {
                 updateSessionState(closingRuntimeId, state =>
                   previousInterruptState ? { ...state, ...previousInterruptState } : state
