@@ -4,9 +4,12 @@ A quota-exhausted / expired primary raises ``AuthError`` from ``resolve_runtime_
 ``AIAgent`` exists, so the mid-session ``fallback_model`` wiring never gets a chance. The shared
 ``resolve_runtime_with_fallback`` helper gives oneshot the gateway's resolution-time behaviour."""
 
+import time
+
 import pytest
 
-from hermes_cli.auth import AuthError
+from hermes_cli.auth import AuthError, write_credential_pool
+from hermes_cli.auth_constants import MODEL_RATE_LIMITED_CODE
 from hermes_cli.runtime_provider import resolve_runtime_with_fallback
 
 _CFG = {"fallback_providers": [
@@ -40,6 +43,33 @@ class TestResolveRuntimeWithFallback:
         monkeypatch.setattr("hermes_cli.runtime_provider.resolve_runtime_provider", all_fail)
         with pytest.raises(AuthError, match="primary down"):  # primary-error precedence
             resolve_runtime_with_fallback(_CFG, requested="openai-codex")
+
+    def test_rate_limited_primary_skips_a_backup_whose_whole_pool_is_cooling(self, monkeypatch):
+        """#171746: the Codex resolver still returns its stored token while every pool row is benched."""
+        write_credential_pool("openai-codex", [{
+            "id": "benched", "label": "benched", "source": "manual", "auth_type": "api_key",
+            "access_token": "benched-key", "last_status": "exhausted", "last_status_at": time.time(),
+            "last_error_code": 429, "last_error_reset_at": time.time() + 3600,
+        }])
+        quota = AuthError("primary cooling", code=MODEL_RATE_LIMITED_CODE)
+
+        def resolve(**kw):
+            if kw.get("requested") == "anthropic":
+                raise quota
+            return {"provider": kw["requested"], "api_key": "stored-login-token"}
+
+        monkeypatch.setattr("hermes_cli.runtime_provider.resolve_runtime_provider", resolve)
+        codex = {"provider": "openai-codex", "model": "gpt-x"}
+        with pytest.raises(AuthError) as raised:
+            resolve_runtime_with_fallback({"fallback_providers": [codex]}, requested="anthropic")
+        assert raised.value is quota
+        _, entry = resolve_runtime_with_fallback(
+            {"fallback_providers": [codex, {"provider": "openai", "model": "gpt-y"}]}, requested="anthropic")
+        assert entry["provider"] == "openai"
+        # The entry's own key is not the pool's, so the pool's cooldown says nothing about it.
+        _, entry = resolve_runtime_with_fallback(
+            {"fallback_providers": [{**codex, "api_key": "own-key"}]}, requested="anthropic")
+        assert entry["provider"] == "openai-codex"
 
     def test_misconfiguration_is_never_rerouted(self, monkeypatch, caplog):
         def typo(**kw):

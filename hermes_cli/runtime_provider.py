@@ -1544,7 +1544,8 @@ def resolve_runtime_with_fallback(config: Optional[dict[str, Any]], *, requested
     re-raised: a fallback entry's failure is not what the operator configured first (#81209). The entry's
     ``model`` is the model the caller must send.
     """
-    from hermes_cli.auth import AuthError, primary_failure_wording
+    from agent.auxiliary_unavailable import pool_cooldown_message
+    from hermes_cli.auth import AuthError, is_rate_limited_auth_error, primary_failure_wording
     from hermes_cli.fallback_config import effective_runtime_provider, fallback_entry_runtime_kwargs, get_fallback_chain
     try:
         primary = resolve_runtime_provider(requested=requested, target_model=target_model,
@@ -1562,7 +1563,8 @@ def resolve_runtime_with_fallback(config: Optional[dict[str, Any]], *, requested
             if not provider or not model:
                 continue
             try:
-                runtime = resolve_runtime_provider(**fallback_entry_runtime_kwargs(entry))
+                request = fallback_entry_runtime_kwargs(entry)
+                runtime = resolve_runtime_provider(**request)
             except AuthError as fb_exc:
                 logger.debug("Fallback entry %s/%s failed: %s", provider, model, fb_exc)
                 continue
@@ -1575,6 +1577,14 @@ def resolve_runtime_with_fallback(config: Optional[dict[str, Any]], *, requested
                 continue
             # Named custom entries resolve to the bare "custom" class; persist the configured identity (#98739).
             runtime["provider"] = effective_runtime_provider(entry, runtime)
+            # A stored login (Codex singleton) can still resolve while its whole pool is benched. Behind a
+            # rate-limited primary that is no backup: the agent's own chain skips it and a managed worker is
+            # left on a keyless primary (#171746). An entry's own key or URL does not depend on the pool.
+            if (is_rate_limited_auth_error(primary_exc)
+                    and {"explicit_api_key", "explicit_base_url"}.isdisjoint(request)
+                    and pool_cooldown_message(runtime["provider"], rate_limited_only=True)):
+                logger.info("Skipping fallback %s/%s: every pooled credential is rate-limited", provider, model)
+                continue
             # A rate-limit/quota cap is transient (credentials are fine, re-auth cannot help); the log must not
             # mislabel it as an auth failure (#32790).
             logger.warning("Primary provider %s (%s). Falling back to %s/%s",
