@@ -589,7 +589,26 @@ class TestPostToolCallHook:
         pi._on_session_end(session_id="sA", completed=True, interrupted=False)
 
         assert user_file.read_text() == "keep"
+        assert new_file.exists(), "session A's turn end must not delete session B's file"
+        pi._on_session_end(session_id="sB", completed=True, interrupted=False)
         assert not new_file.exists()
+
+    def test_turn_end_deletes_only_the_ending_turns_test_files(self, _isolate_env):
+        """A sibling subagent finishing first leaves a still-running sibling's test file, both
+        when it tracked nothing and when it tracked a file of its own."""
+        pi = _load_plugin_init()
+        busy = _isolate_env / "test_busy.py"
+        done = _isolate_env / "test_done.py"
+        for path, owner in ((busy, "child_busy"), (done, "child_done")):
+            _run_tool(pi, "write_file", {"path": str(path)}, create=lambda p=path: p.write_text("x"),
+                      task_id=owner, session_id=f"s_{owner}")
+
+        pi._on_session_end(session_id="s_idle", task_id="child_idle")
+        assert busy.exists() and done.exists()
+        pi._on_session_end(session_id="s_child_done", task_id="child_done")
+
+        assert busy.exists()
+        assert not done.exists()
 
 
 # ---------------------------------------------------------------------------

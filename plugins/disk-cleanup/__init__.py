@@ -1,7 +1,7 @@
 """disk-cleanup plugin — auto-cleanup of ephemeral Hermes session files.
 
 ``pre_tool_call`` + ``post_tool_call`` silently track test/temp paths CREATED by write_file/patch/terminal;
-``on_session_end`` runs :func:`disk_cleanup.quick` when any test file was tracked this turn;
+``on_session_end`` runs :func:`disk_cleanup.quick` over the test files the ending turn tracked;
 ``/disk-cleanup`` exposes status / dry-run / quick / deep / track / forget.
 """
 
@@ -23,8 +23,8 @@ from . import disk_cleanup as dg
 logger = logging.getLogger(__name__)
 
 
-# Test files newly tracked this turn, keyed by task_id (or session_id) so on_session_end can
-# decide whether to run cleanup. Locked: post_tool_call fires concurrently on parallel calls.
+# Test files newly tracked this turn, filed under task_id and session_id, so on_session_end
+# deletes only the ending turn's own files. Locked: post_tool_call fires concurrently on parallel calls.
 _recent_test_tracks: dict[str, set[str]] = {}
 _lock = threading.Lock()
 
@@ -117,21 +117,25 @@ def _on_post_tool_call(tool_name: str = "", args: Optional[dict[str, Any]] = Non
             continue
         category = dg.guess_category(p) if created else None
         if category is not None and dg.track(str(p), category, silent=True) and category == "test":
+            resolved = str(p.resolve())  # the spelling track() stored
             with _lock:
-                _recent_test_tracks.setdefault(_owner(task_id, session_id), set()).add(str(p))
+                for key in {task_id, session_id} - {""} or {"default"}:
+                    _recent_test_tracks.setdefault(key, set()).add(resolved)
 
 
 def _on_session_end(
-    session_id: str = "", completed: bool = True, interrupted: bool = False, **_: Any) -> None:
-    """Run quick cleanup if any test files were tracked during this turn."""
-    # Drain the session bucket plus every task-scoped bucket (subagents record into their own).
+    session_id: str = "", completed: bool = True, interrupted: bool = False,
+    task_id: str = "", **_: Any) -> None:
+    """Run quick cleanup if the ending turn tracked test files. It fires per turn while other
+    sessions and subagents may still be working, so their test files are left alone."""
+    own: set[str] = set()
     with _lock:
-        had_tracks = bool(_recent_test_tracks.pop(session_id or "default", None) or _recent_test_tracks)
-        _recent_test_tracks.clear()
-    if not had_tracks:
+        for key in {task_id, session_id} - {""} or {"default"}:
+            own |= _recent_test_tracks.pop(key, set())
+    if not own:
         return
     try:
-        summary = dg.quick()
+        summary = dg.quick(test_paths=own)
     except Exception as exc:
         logger.debug("disk-cleanup quick cleanup failed: %s", exc)
         return

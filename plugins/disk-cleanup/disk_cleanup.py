@@ -269,8 +269,11 @@ def dry_run() -> tuple[list[dict], list[dict]]:
     return auto, prompt
 
 
-def quick() -> dict[str, Any]:
-    """Safe deterministic cleanup — no prompts. Returns ``{deleted, empty_dirs, freed, errors}``."""
+def quick(test_paths: Optional[set[str]] = None) -> dict[str, Any]:
+    """Safe deterministic cleanup — no prompts. Returns ``{deleted, empty_dirs, freed, errors}``.
+
+    *test_paths* limits ``test`` deletions to those tracked paths; the others stay tracked.
+    """
     deleted = freed = 0
     new_tracked: list[dict] = []
     errors: list[str] = []
@@ -287,7 +290,8 @@ def quick() -> dict[str, Any]:
         if _is_protected_dir(p):
             _log(f"SKIPPED: {p} (protected top-level dir)")
             continue
-        if not _is_auto_delete(cat, age):
+        foreign = cat == "test" and test_paths is not None and item["path"] not in test_paths
+        if foreign or not _is_auto_delete(cat, age):
             new_tracked.append(item)
             continue
         err = _delete_item(item)
