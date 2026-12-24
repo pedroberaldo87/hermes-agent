@@ -716,6 +716,29 @@ async def test_disconnect_releases_token_lock_before_wedged_app_shutdown(monkeyp
 
 
 @pytest.mark.asyncio
+async def test_disconnect_closes_transports_of_an_app_that_never_initialized(monkeypatch):
+    """A connect cancelled inside initialize() leaves app.shutdown() a no-op; disconnect must
+    still close both request transports, or each failed reconnect keeps them (#157984)."""
+    adapter = _make_adapter()
+    monkeypatch.setattr(adapter, "_set_status_indicator", AsyncMock())
+    monkeypatch.setattr(adapter, "_cancel_pending_delivery_tasks", AsyncMock())
+
+    requests = (MagicMock(shutdown=AsyncMock()), MagicMock(shutdown=AsyncMock()))
+    app = MagicMock()
+    app.updater = None
+    app.running = False
+    app.shutdown = AsyncMock()  # PTB's no-op before initialize()
+    app.bot._request = requests
+    adapter._app = app
+
+    await adapter.disconnect()
+
+    for request in requests:
+        request.shutdown.assert_awaited_once()
+    assert adapter._app is None
+
+
+@pytest.mark.asyncio
 async def test_disconnect_advances_past_cancellation_swallowing_lifecycle(monkeypatch):
     """#80598: lifecycle tasks that swallow CancelledError must not wedge disconnect."""
     adapter = _make_adapter()

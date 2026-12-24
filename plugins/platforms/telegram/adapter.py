@@ -3182,7 +3182,10 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 # Detach-on-timeout so disconnect always returns (#80598).
                 if self._app.running:
                     await self._await_disconnect_step(self._app.stop(), _DISCONNECT_STEP_TIMEOUT, "app.stop()")
-                await self._await_disconnect_step(self._app.shutdown(), _DISCONNECT_STEP_TIMEOUT, "app.shutdown()")
+                # A connect cancelled before initialize() finished leaves app.shutdown() a no-op, so
+                # the request transports are closed too; else every failed reconnect keeps them.
+                await self._await_disconnect_step(
+                    _shutdown_abandoned_app(self._app), _DISCONNECT_STEP_TIMEOUT, "app.shutdown()")
             except Exception as e:
                 logger.warning("[%s] Error during Telegram disconnect: %s", self.name, _redact_telegram_error_text(e))
         self._app = None
