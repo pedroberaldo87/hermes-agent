@@ -85,6 +85,13 @@ def test_show_defaults_to_env_task_id(worker_env):
     assert "runs" in d
 
 
+@pytest.mark.parametrize("placeholder", ["$HERMES_KANBAN_TASK", "${HERMES_KANBAN_TASK}"])
+def test_comment_resolves_literal_task_placeholder(worker_env, placeholder):
+    from tools import kanban_tools as kt
+    out = json.loads(kt._handle_comment({"task_id": placeholder, "body": "hello"}))
+    assert out.get("task_id") == worker_env, out
+
+
 def test_show_bare_call_outside_worker_returns_orientation_not_error(monkeypatch, worker_env):
     """#91431: chat profiles with the kanban toolset call kanban_show bare to orient
     themselves; with no dispatcher task in scope there is nothing to show, so the

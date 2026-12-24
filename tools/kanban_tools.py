@@ -187,11 +187,15 @@ def _reject_delegated_child_mutation(tool_name: str) -> None:
             "configured Kanban orchestrator must perform board mutations.")
 
 
+# The worker guidance names the variable, and models sometimes send the name itself as the id.
+_TASK_ID_PLACEHOLDERS = frozenset({"$HERMES_KANBAN_TASK", "${HERMES_KANBAN_TASK}"})
+
+
 def _default_task_id(arg: Any) -> Optional[str]:
     """Resolve ``task_id`` arg or fall back to the env var the dispatcher set."""
     if arg is not None:
         val = str(arg).strip()
-        if val:
+        if val and val not in _TASK_ID_PLACEHOLDERS:
             return val
     if _is_delegated_child_context():
         return None
@@ -989,6 +993,8 @@ def _handle_comment(args: dict, **kw) -> str:
     """Append a comment to a task's thread."""
     _reject_delegated_child_mutation("kanban_comment")
     tid = args.get("task_id")
+    if str(tid).strip() in _TASK_ID_PLACEHOLDERS:
+        tid = _default_task_id(tid)
     if not tid:
         # A comment writes to the board, so a bare call must stay an error — but
         # point at kanban_list, not an env var a chat caller cannot set (#91431).
