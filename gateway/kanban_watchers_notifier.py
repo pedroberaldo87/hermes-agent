@@ -604,8 +604,13 @@ class _KanbanNotification:
             # subscriber registered). task.session_id may be a WORKER session
             # for child tasks; use it only for legacy rows.
             self.session_key = sub["chat_id"] or getattr(task, "session_id", None) or ""
+        # A later ``gave_up`` overrides the "dispatcher will retry" wording of the failures before it.
+        events = self.d["events"]
+        gave_up_at = max((i for i, ev in enumerate(events) if ev.kind == "gave_up"), default=0)
+        reported = {ev.kind for i, ev in enumerate(events)
+                    if i >= gave_up_at or ev.kind not in ("crashed", "timed_out")}
         # i18n keys: gateway.kanban.wake.<kind> for each _WAKE_KINDS entry.
-        _parts = [t(f"gateway.kanban.wake.{k}") for k in _WAKE_KINDS if k in self.wake_kinds]
+        _parts = [t(f"gateway.kanban.wake.{k}") for k in _WAKE_KINDS if k in self.wake_kinds & reported]
         _status = t("gateway.kanban.wake.status_joiner").join(_parts) or t("gateway.kanban.wake.status_default")
         synth = t(
             "gateway.kanban.wake.message",

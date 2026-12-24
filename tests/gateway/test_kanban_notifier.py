@@ -1,5 +1,7 @@
 import asyncio
+from types import SimpleNamespace
 
+import pytest
 
 from gateway.config import Platform
 from gateway.kanban_watchers_common import (
@@ -719,3 +721,23 @@ def test_block_loop_detected_wakes_the_origin_session(tmp_path, monkeypatch):
 
     assert len(adapter.sent) == 1
     assert tid in _wake_text(adapter)
+
+
+@pytest.mark.parametrize("kinds, promises_retry", [
+    (["crashed", "gave_up"], False),
+    (["timed_out", "gave_up"], False),
+    (["gave_up", "crashed"], True),
+])
+def test_wake_status_does_not_promise_a_retry_after_giving_up(kinds, promises_retry):
+    from gateway.kanban_watchers_notifier import _KanbanNotification
+
+    batch = {
+        "sub": {"task_id": "t_1", "platform": "telegram", "chat_id": "1", "delivery_mode": "wake"},
+        "task": None,
+        "events": [SimpleNamespace(kind=kind, payload={}) for kind in kinds],
+    }
+    note = _KanbanNotification(None, batch, platform_cls=None, sub_fail_counts={})
+    note.build_wake_text()
+
+    assert ("will retry" in note.synth) is promises_retry
+    assert "gave up" in note.synth
