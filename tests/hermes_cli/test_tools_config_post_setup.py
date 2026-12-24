@@ -56,6 +56,23 @@ def test_browser_setup_respects_provider_and_native_owner(monkeypatch, capsys, t
             assert 'https://playwright.dev/python/docs/browsers#install-system-dependencies' in output
 
 
+@pytest.mark.platforms('linux')
+def test_chromium_with_unresolved_libraries_is_not_reported_ready(capsys, tmp_path):
+    chrome = tmp_path / 'chrome'
+    chrome.write_bytes(b'\x7fELF')
+    listing = '\tlibc.so.6 => /lib/libc.so.6 (0x1)\n\tlibnspr4.so => not found\n'
+    with (
+        patch('tools.browser_use_cli._find_cli', return_value=['harness']),
+        patch('hermes_cli.browser_runtime.chromium_executable', return_value=str(chrome)),
+        patch('hermes_constants.is_termux', return_value=False),
+        patch('subprocess.run', return_value=SimpleNamespace(stdout=listing, returncode=0)),
+    ):
+        assert _run_post_setup('chromium') is False
+    output = capsys.readouterr().out
+    assert 'libnspr4.so' in output and 'libc.so.6' not in output
+    assert 'Chromium ready' not in output
+
+
 @pytest.mark.parametrize('harness,chromium,ready', [
     (True, '/pm/chromium/chrome', True), (True, None, False), (False, '/pm/chromium/chrome', False),
 ])

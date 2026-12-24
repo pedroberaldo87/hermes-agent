@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 from typing import Set
 
@@ -53,6 +54,20 @@ def _post_setup_lightpanda() -> None:
             _print_info("    Lightpanda has no native Windows build; run Hermes under WSL2.")
 
 
+def _missing_shared_libraries(executable: str) -> list[str]:
+    """Libraries the Linux loader cannot resolve for *executable*. Empty when ``ldd`` cannot tell
+    (absent, or a wrapper script), so only a positive finding blocks setup."""
+    if not os.path.isfile(executable):
+        return []
+    try:
+        result = subprocess.run(["ldd", executable], capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", stdin=subprocess.DEVNULL, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return sorted({line.split("=>")[0].strip() for line in result.stdout.splitlines()
+                   if line.rstrip().endswith("=> not found")})
+
+
 def _post_setup_chromium() -> bool:
     """Local Browser row: browser_exec launches pm's Chromium. Termux (system Chromium) and the Hermes
     Docker image (its baked build) own their payloads, so a miss there is a failure to report, not a
@@ -73,10 +88,15 @@ def _post_setup_chromium() -> bool:
     if found is None:
         _print_warning(f"    {chromium_missing_hint()}")
         return False
-    _print_success(f"    Chromium ready: {found}")
+    linux_host = sys.platform == "linux" and not is_termux()
+    missing = _missing_shared_libraries(found) if linux_host else []
+    if missing:
+        _print_warning(f"    Chromium cannot start, missing system libraries: {', '.join(missing)}")
+    else:
+        _print_success(f"    Chromium ready: {found}")
 
     # OS libraries are host-owned. Never download another package manager to install them.
-    if sys.platform == "linux" and not is_termux():
+    if linux_host:
         _info_lines("Chromium also needs system libraries supplied by your distribution.")
         if shutil.which("apt-get") and _module_installed("playwright"):
             command = shlex.join([sys.executable, "-m", "playwright", "install-deps", "chromium"])
@@ -84,7 +104,7 @@ def _post_setup_chromium() -> bool:
         else:
             _info_lines("System dependency installation guide:",
                         "  https://playwright.dev/python/docs/browsers#install-system-dependencies")
-    return True
+    return not missing
 
 
 # The hook key is the UI provider identifier; extra names belong to pyproject.toml.
