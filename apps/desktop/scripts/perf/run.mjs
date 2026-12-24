@@ -29,7 +29,13 @@ import { fileURLToPath } from 'node:url'
 
 import { withCpuProfile } from './lib/cdp.mjs'
 import { compareScenario, loadBaseline, updateBaseline } from './lib/baseline.mjs'
-import { attach, buildProdRenderer, coldStartSamples, startIsolatedInstance } from './lib/launch.mjs'
+import {
+  assertGatewayConnected,
+  attach,
+  buildProdRenderer,
+  coldStartSamples,
+  startIsolatedInstance
+} from './lib/launch.mjs'
 import { cpuProfileTopSelf, median } from './lib/stats.mjs'
 import { CI_SCENARIOS, SCENARIOS } from './scenarios/index.mjs'
 
@@ -165,6 +171,8 @@ async function main() {
     const { cdp, teardown } = connection
 
     try {
+      assertGatewayConnected(connection, flags)
+
       for (const name of liveNames) {
         const scenario = SCENARIOS[name]
         const perRun = []

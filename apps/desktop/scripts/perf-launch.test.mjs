@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { wslgLaunchArgs } from '../electron/wslg-launch.ts'
-import { startIsolatedInstance } from './perf/lib/launch.mjs'
+import { assertGatewayConnected, startIsolatedInstance } from './perf/lib/launch.mjs'
 
 const launch = vi.hoisted(() => ({ spawns: [], nvidia: false }))
 vi.mock('node:module', () => ({ createRequire: () => () => 'fake-electron' }))
@@ -79,5 +79,15 @@ describe.skipIf(process.platform !== 'linux')('perf first-spawn display selectio
       instance?.teardown()
       rmSync(home, { recursive: true, force: true })
     }
+  })
+})
+
+describe('assertGatewayConnected', () => {
+  it('refuses to report numbers from an instance that never reached a gateway', () => {
+    expect(() => assertGatewayConnected({ connected: false })).toThrow(/never connected/)
+    expect(() => assertGatewayConnected({ connected: false }, { 'no-gate': true })).not.toThrow()
+    expect(() => assertGatewayConnected({ connected: true })).not.toThrow()
+    // An attached instance carries no verdict.
+    expect(() => assertGatewayConnected({})).not.toThrow()
   })
 })

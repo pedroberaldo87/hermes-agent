@@ -113,6 +113,22 @@ export async function buildProdRenderer() {
   await runNode('scripts/bundle-electron-main.mjs')
 }
 
+/**
+ * A spawned instance that never reached its gateway may have no chat surface, so
+ * its numbers measure nothing and would gate as improvements. Refuse to report
+ * them unless the caller opted out of gating.
+ */
+export function assertGatewayConnected(connection, flags = {}) {
+  if (connection.connected !== false || flags['no-gate']) {
+    return
+  }
+
+  throw new Error(
+    'the spawned instance never connected to a gateway, so no scenario was measured. ' +
+      'A gateway already running on this host can block the isolated one: stop it, or pass --no-gate.'
+  )
+}
+
 /** Attach to a renderer already listening on `port` (launched via perf:serve or with --remote-debugging-port). */
 export async function attach({ port = 9222, match } = {}) {
   const cdp = await CDP.connect({ port, match })
