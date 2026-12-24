@@ -43,9 +43,11 @@ async def active_list(connection, ref, params):
     authority = connection.authority
     current = str(params.get('current_session_id') or '')
     # The same population as the live ``session.list`` feed, hidden chats included: a hidden chat open
-    # in a pane still needs its turn's liveness.
+    # in a pane still needs its turn's liveness. An internal run (kanban, tool, one-shot) is added only for
+    # the connection viewing it: any other client would paint it busy and then unread, with no row to open.
     entries = [entry for entry in await live_entries(authority, connection.actor)
-               if entry.row.get('source') not in INTERNAL_LISTING_SOURCES and not entry.closed]
+               if not entry.closed and (entry.row.get('source') not in INTERNAL_LISTING_SOURCES
+                                        or connection.actor in entry.live.subscribers.values())]
     if not entries:
         return {'sessions': []}
     statuses = await asyncio.to_thread(_statuses, entries)
@@ -56,6 +58,9 @@ async def active_list(connection, ref, params):
         if authority.sessions.get(entry.session_id) is not entry.live:
             continue  # retired or restored anew during the read, as ``live_entries`` drops one
         row = entry.row
+        # A viewed internal run is listed only while its turn lasts, which is what its silence check asks.
+        if status == 'idle' and row.get('source') in INTERNAL_LISTING_SOURCES:
+            continue
         sid, started = entry.session_id, float(row.get('started_at') or 0)
         rows.append({'current': sid == current, 'id': sid, 'session_key': sid,
                      'last_active': float(row.get('ended_at') or started), 'started_at': started,

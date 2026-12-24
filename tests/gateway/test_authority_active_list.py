@@ -48,7 +48,7 @@ async def owner(tmp_path, monkeypatch):
         await authority.submit(connection.actor, Submission(text, SessionRef('live', 'chat'), {'text': text}, 'queue'))
         await asyncio.wait_for(started.wait(), 5)
 
-    yield SimpleNamespace(authority=authority, active=active, submit=submit, release=release)
+    yield SimpleNamespace(authority=authority, actor=connection.actor, active=active, submit=submit, release=release)
     release.set()
 
 
@@ -76,3 +76,23 @@ async def test_a_turn_blocked_on_a_prompt_reads_waiting(owner, monkeypatch):
     controls = owner.authority.sessions['chat'].controls
     monkeypatch.setattr(controls, 'waiting_kinds', lambda: ['approval'])
     assert (await owner.active())['chat']['status'] == 'waiting'
+
+
+@pytest.mark.asyncio
+async def test_an_internal_source_session_is_listed_only_to_its_viewer_while_its_turn_runs(owner):
+    seed_session(owner.authority.runner._session_db, 'side', 'oneshot')
+    from gateway.config import Platform
+    from gateway.session import SessionSource
+    from gateway.session_authority import LiveSession
+    owner.authority.sessions['side'] = LiveSession(SessionSource(platform=Platform.TELEGRAM, chat_id='side'), 'side')
+    assert 'side' not in await owner.active()
+    from gateway.session_contract import SessionRef, Submission
+    from gateway.session_controls import AuthorityConnection
+    actor = AuthorityConnection(owner.authority, object(), {'user_id': 'viewer'}).actor
+    await owner.authority.submit(actor, Submission('hi', SessionRef('live', 'side'), {'text': 'hi'}, 'queue'))
+    assert 'side' not in await owner.active()  # nobody here is viewing it
+    owner.authority.sessions['side'].subscribers['pane'] = owner.actor
+    assert (await owner.active())['side']['status'] in ('starting', 'working')
+    owner.release.set()
+    await owner.authority.sessions['side'].task
+    assert 'side' not in await owner.active()
