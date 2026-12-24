@@ -89,3 +89,27 @@ def test_sibling_entry_rotation_does_not_churn_selected_entry_key(isolated_home)
     after = aux._pool_cache_hint("anthropic")
     assert after.startswith("anthropic:entry-1:") and after != before
     assert "tok-" not in before + after
+
+
+@pytest.mark.parametrize("change", ["refresh", "cooldown"])
+def test_cache_key_follows_the_row_built_for_the_model(isolated_home, change):
+    """entry-1 is cooled for another model only, so it serves MODEL while a model-less peek names entry-2."""
+    def seed(token: str, cooldowns: dict) -> None:
+        rows = [
+            {"id": f"entry-{idx}", "label": f"pooled-{idx}", "auth_type": "oauth", "priority": idx,
+             "source": "manual", "access_token": value, "refresh_token": f"rt-{value}",
+             "expires_at": time.time() + 3600}
+            for idx, value in ((1, token), (2, "tok-b"))
+        ]
+        rows[0]["model_cooldowns"] = cooldowns
+        write_credential_pool("anthropic", rows)
+
+    other = {"some-other-model": time.time() + 600}
+    seed("tok-a1", other)
+    before = aux._client_cache_key("anthropic", async_mode=False, model=MODEL)
+    if change == "refresh":
+        seed("tok-a2", other)
+    else:
+        seed("tok-a1", {**other, MODEL: time.time() + 600})
+
+    assert aux._client_cache_key("anthropic", async_mode=False, model=MODEL) != before

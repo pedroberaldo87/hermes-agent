@@ -3344,12 +3344,14 @@ def _pool_credential_digest(pool: Any, entry: Any = None) -> str:
     return digest.hexdigest()
 
 
-def _pool_cache_hint(provider: str, *, main_runtime: Optional[dict[str, Any]] = None) -> str:
+def _pool_cache_hint(provider: str, *, main_runtime: Optional[dict[str, Any]] = None, model: Optional[str] = None) -> str:
     """Return a cache discriminator that follows the pooled credential, not just its entry id.
 
     ``<provider>:<entry id>:<digest of that entry's key>`` when ``peek()`` names an entry,
     ``<provider>::<digest of every entry's key>`` when every entry is filtered out (cooldown)
-    but keyed entries exist. A token rotated or
+    but keyed entries exist. With ``model``, the client is built from ``peek(model=...)``; when a
+    per-model cooldown makes that another row than ``peek()``'s, it is appended too, so its refresh
+    or its own cooldown for ``model`` also changes the hint. A token rotated or
     refreshed by another process yields a new client instead of a 401 round trip on the cached
     one; the stale entry ages out through the non-closing FIFO cap (#113022).
     """
@@ -3362,12 +3364,20 @@ def _pool_cache_hint(provider: str, *, main_runtime: Optional[dict[str, Any]] = 
     pool = _load_pool_with_credentials(normalized, " (cache hint)")
     if pool is None:
         return ""
-    entry = main_pool_row(normalized, _normalize_main_runtime(main_runtime), pool) or _peek_pool_entry(normalized, pool)
+    row = main_pool_row(normalized, _normalize_main_runtime(main_runtime), pool)
+    entry = row or _peek_pool_entry(normalized, pool)
     digest = _pool_credential_digest(pool, entry)
     entry_id = str(getattr(entry, "id", "") or "").strip() if entry is not None else ""
     if not entry_id and not digest:
         return ""
-    return f"{normalized}:{entry_id}:{digest}"
+    hint = f"{normalized}:{entry_id}:{digest}"
+    if model and row is None:
+        # Added to the model-less peek, not replacing it: some builders still pick without a model.
+        served = _peek_pool_entry(normalized, pool, model=model)
+        served_id = str(getattr(served, "id", "") or "").strip() if served is not None else ""
+        if served_id != entry_id:
+            hint = f"{hint}:{served_id}:{_pool_credential_digest(pool, served)}"
+    return hint
 
 
 # Ordered (host, provider) tables for inferring a backend from a client base URL (then profile ``hostnames``).
@@ -5515,7 +5525,7 @@ def _client_cache_key(
     # `auto` resolves through the main runtime and task-specific policy, so both join the key.
     runtime_key = tuple(_runtime_cache_discriminator(f, runtime.get(f, "")) for f in _MAIN_RUNTIME_FIELDS) if provider == "auto" else ()
     task_key = (task or "", _task_prefers_fast_model(task)) if provider == "auto" else ""
-    pool_hint = _pool_cache_hint(provider, main_runtime=main_runtime)
+    pool_hint = _pool_cache_hint(provider, main_runtime=main_runtime, model=model)
     # Model MUST be in the key: concurrent calls to the same endpoint with different models would
     # share an entry, and the second builder's _store_cached_client would close the first's client.
     model_key = model or runtime.get("model", "")
