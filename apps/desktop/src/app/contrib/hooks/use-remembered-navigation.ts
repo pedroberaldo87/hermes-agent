@@ -2,6 +2,7 @@ import { useStore } from '@nanostores/react'
 import { useEffect, useRef, useState } from 'react'
 
 import { sessionCreatedThisRun } from '@/app/session/hooks/use-session-actions/created-this-run'
+import { probeStoredSession } from '@/app/session/hooks/use-session-actions/utils'
 import { $diskPluginsScanPending } from '@/contrib/runtime-loader'
 import { getSession } from '@/hermes'
 import { browserDraftOwnerFromHash } from '@/lib/browser-session-url'
@@ -189,8 +190,10 @@ function restoreRememberedSession(
   }
 
   // Unlisted (or delegate row in a list slice): resolve by id. A delegate child
-  // repairs to its parent (#56983), an orphan or foreign-profile id clears, and
-  // a fetch failure keeps the remembered value for the next launch.
+  // repairs to its parent (#56983), an orphan or foreign-profile id clears, as
+  // does one every profile reports as not found (a chat quit before its first
+  // message never got a row). Any other fetch failure keeps the remembered
+  // value for the next launch.
   // The route is `/` here, so only a departure from now on may cancel this restore.
   leftNewChatRef.current = false
   void resolveRememberedSessionId(last, getSession)
@@ -218,7 +221,14 @@ function restoreRememberedSession(
       setRememberedSessionId(remembered, activeProfile)
       navigate(sessionRoute(remembered), { replace: true })
     })
-    .catch(() => undefined)
+    .catch(async () => {
+      const probe = await probeStoredSession(last)
+
+      // A newer chat may have been remembered while the probes were out.
+      if (probe.status === 'gone' && getRememberedSessionId(activeProfile) === last) {
+        setRememberedSessionId(null, activeProfile)
+      }
+    })
 }
 
 /**

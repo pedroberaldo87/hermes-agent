@@ -23,6 +23,7 @@ import { $hubInstalledOverride } from '@/store/hub-actions'
 import { requestMcpInstallFromDeepLink } from '@/store/mcp-deeplink-install'
 import { requestPluginCatalogInstallFromDeepLink } from '@/store/plugin-catalog-install'
 import { openPluginInstallRequest } from '@/store/plugin-install-request'
+import { $profiles } from '@/store/profile'
 import {
   $selectedStoredSessionId,
   _resetLegacyDiscardForTests,
@@ -588,6 +589,23 @@ describe('useDesktopIntegrations', () => {
         expect(window.localStorage.getItem('hermes.desktop.lastSessionId.profile.default')).toBeNull()
       )
       expect(navigate).not.toHaveBeenCalledWith('/unlisted-session', { replace: true })
+    })
+
+    it('forgets a remembered id every profile reports as not found', async () => {
+      // A new chat quit before its first message: the id never got a row.
+      window.localStorage.setItem('hermes.desktop.lastSessionId.profile.default', 'ghost-session')
+      desktopWindow.hermesDesktop!.api = vi.fn(async () => {
+        throw new Error('404: {"detail":"Session not found"}')
+      }) as unknown as Window['hermesDesktop']['api']
+      const profiles = $profiles.get()
+      $profiles.set([{ name: 'default' } as (typeof profiles)[number]])
+
+      render({ profileReady: true, sessions: [session({ id: 'other-session', profile: 'default' })] })
+
+      await waitFor(() =>
+        expect(window.localStorage.getItem('hermes.desktop.lastSessionId.profile.default')).toBeNull()
+      )
+      $profiles.set(profiles)
     })
 
     it('drops a legacy local owner hint when auto-restoring an untagged delegate parent (#97809)', async () => {
