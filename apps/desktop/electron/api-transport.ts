@@ -64,6 +64,20 @@ function jsonAgentFor(protocol, freshSocket = false) {
   return protocol === 'https:' ? HTTPS_JSON_AGENT : HTTP_JSON_AGENT
 }
 
+// A stalled listener wedges every pooled socket at once, and a timeout retires
+// only the one in use (#163235). Drop the idle ones too, so later requests dial
+// afresh; sockets carrying a request are left to their own deadlines.
+function destroyIdleJsonSockets() {
+  for (const agent of [HTTP_JSON_AGENT, HTTPS_JSON_AGENT]) {
+    for (const sockets of Object.values(agent.freeSockets)) {
+      // Copy: destroying may splice the agent's own list.
+      for (const socket of [...(sockets ?? [])]) {
+        socket.destroy()
+      }
+    }
+  }
+}
+
 /** Per-call options of main.ts's fetchJsonForBackend. */
 interface BackendFetchOptions {
   body?: unknown
@@ -254,6 +268,7 @@ function withRequestDeadline<T>(
     const error = new Error(`Timed out connecting to Hermes backend after ${timeoutMs}ms`)
 
     req.destroy(error)
+    destroyIdleJsonSockets()
     fail(error)
   }, timeoutMs)
   timer.unref?.()

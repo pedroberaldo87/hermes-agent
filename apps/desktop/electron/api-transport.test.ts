@@ -468,6 +468,48 @@ describe('htmlResponseError', () => {
   })
 })
 
+describe('live: a timed-out request flushes the idle JSON pool (#163235)', () => {
+  it('lets the next request dial afresh when every pooled socket is wedged', async () => {
+    const seen = new WeakSet<object>()
+
+    // Each connection answers once, then goes silent: a stalled listener as
+    // seen from sockets that were already pooled.
+    const server = http.createServer((req, res) => {
+      if (seen.has(req.socket)) {
+        return
+      }
+
+      seen.add(req.socket)
+      res.setHeader('content-type', 'application/json')
+      res.end('{"ok":true}')
+    })
+
+    const base = await listen(server)
+
+    const get = () =>
+      new Promise((resolve, reject) => {
+        const req = http.request(new URL(base), { agent: jsonAgentFor('http:') })
+        const { reject: fail, resolve: settle } = withRequestDeadline<unknown>(req, 200, resolve, reject)
+
+        req.on('response', res => {
+          res.on('data', () => {})
+          res.on('end', () => settle(true))
+        })
+        req.on('error', fail)
+        req.end()
+      })
+
+    try {
+      await Promise.all([get(), get(), get()])
+      await expect(get()).rejects.toThrow('Timed out')
+      await expect(get()).resolves.toBe(true)
+    } finally {
+      server.closeAllConnections()
+      server.close()
+    }
+  })
+})
+
 describe('withRequestDeadline', () => {
   it('destroys and rejects a request whose socket never arrives, exactly once', async () => {
     vi.useFakeTimers()
