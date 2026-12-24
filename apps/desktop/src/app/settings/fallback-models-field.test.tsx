@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as Hermes from '@/hermes'
-import { setSettingsScope } from '@/store/settings-scope'
+import { $settingsScopeOverride, setSettingsScope } from '@/store/settings-scope'
 
 // Radix Select calls scrollIntoView / pointer-capture APIs jsdom lacks.
 beforeAll(() => {
@@ -159,6 +159,6 @@ it('loads providers for the profile the settings page is editing', async () => {
 
     await waitFor(() => expect(getGlobalModelOptions).toHaveBeenCalledWith(undefined, 'work'))
   } finally {
-    setSettingsScope(null)
+    $settingsScopeOverride.set(null)
   }
 })
