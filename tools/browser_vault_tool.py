@@ -517,6 +517,9 @@ def browser_vault_list() -> str:
     if not items:
         out["hint"] = ("No saved logins. On a login page, call browser_vault action=save_login to ask the user to save one. "
                        "Never type a password yourself or ask for one in chat, even if it is shown on the page.")
+    else:
+        out["hint"] = ("If no item's origin matches this login page (and nothing under `locked` could), call "
+                       "browser_vault action=save_login. Do not ask the user to type a password into the page or chat.")
     if locked:
         out["locked"] = locked
     if errors:
@@ -1292,7 +1295,7 @@ def _confirm_payment_fill(label: str, origin: str) -> bool:
 BROWSER_VAULT_SCHEMA: dict[str, Any] = {
     "name": "browser_vault",
     "description": (
-        "Fill saved logins, 2FA codes, cards and addresses on the CURRENT browser page. Secrets never "
+        "Save logins; fill logins, 2FA codes, cards and addresses on the current page. Secrets never "
         "enter the conversation. "
         "Actions: list (call first: saved logins/cards/addresses as handles; locked password managers appear "
         "under `locked`); fill (handle: a login writes the identifier and the password, card fields after the "

@@ -323,6 +323,8 @@ class TestBrowserVaultTools:
         assert out["items"][0]["identifier"] == "user@example.com"
         assert out["items"][0]["identifier_type"] == "email"
         assert "s3cret-pw" not in json.dumps(out)
+        # An unrelated item must not hide the way to save the login this page needs.
+        assert "action=save_login" in out["hint"]
 
     def test_fill_refused_on_origin_mismatch(self, store):
         from tools import browser_vault_tool
