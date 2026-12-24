@@ -190,19 +190,49 @@ def resolve_launchd_capped_drain(
     return min(drain, max(budget - _seconds(cleanup_reserve_s), 0.0))
 
 
+# A machine that is powering off cannot let a turn finish, and the manager above a user unit
+# (``user@<uid>.service``, TimeoutStopSec=120s) SIGKILLs whatever is still draining.
+HOST_SHUTDOWN_DRAIN_CAP_S = 10.0
+
+
+def host_is_shutting_down(
+    *, environ: Mapping[str, str] | None = None, run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+) -> bool:
+    """True when the systemd manager above this gateway (system or user) reports ``stopping``.
+
+    Only asked when systemd started us (``INVOCATION_ID``); any probe failure reads as False.
+    """
+    env = os.environ if environ is None else environ
+    if not env.get("INVOCATION_ID"):
+        return False
+    for scope in ([], ["--user"]):
+        try:
+            result = run(["systemctl", *scope, "is-system-running"], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", timeout=2)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if (result.stdout or "").strip() == "stopping":
+            return True
+    return False
+
+
 def effective_stop_drain_timeout(runner: object) -> float:
     """Drain budget for the stop in progress on ``runner``.
 
     Signal-driven stops under launchd are timed by launchd's live
-    ``ExitTimeOut`` (``runner._launchd_exit_timeout_s``, set at boot);
-    everything else — in-band SIGUSR1 restart after the turn, ``--replace``
-    takeover, tests — keeps the configured drain. Duck-typed and
-    getattr-guarded on purpose: shutdown-path tests drive ``_stop_impl``
-    from bare doubles that are not ``GatewayRunner`` instances.
+    ``ExitTimeOut`` (``runner._launchd_exit_timeout_s``, set at boot), and
+    are cut to ``HOST_SHUTDOWN_DRAIN_CAP_S`` while the host shuts down
+    (``runner._host_shutting_down``, read at stop time); everything else —
+    in-band SIGUSR1 restart after the turn, ``--replace`` takeover, tests —
+    keeps the configured drain. Duck-typed and getattr-guarded on purpose:
+    shutdown-path tests drive ``_stop_impl`` from bare doubles that are not
+    ``GatewayRunner`` instances.
     """
     drain = getattr(runner, "_restart_drain_timeout", DEFAULT_GATEWAY_RESTART_DRAIN_TIMEOUT)
     if not getattr(runner, "_stop_requested_by_signal", False):
         return drain
+    if getattr(runner, "_host_shutting_down", False) is True:
+        drain = min(drain, HOST_SHUTDOWN_DRAIN_CAP_S)
     return resolve_launchd_capped_drain(drain, getattr(runner, "_launchd_exit_timeout_s", None))
 
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import signal
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -28,6 +29,7 @@ from gateway.restart import (
     resolve_launchd_capped_drain,
 )
 from gateway.shutdown_watchdog import resolve_shutdown_watchdog_delay
+from tests.gateway.restart_test_helpers import make_restart_runner
 
 _CAPPED = 60.0 - LAUNCHD_STOP_CLEANUP_RESERVE_S
 
@@ -122,3 +124,44 @@ def test_sigterm_handler_marks_stop_as_signal_driven_unless_planned_takeover(mon
     run_mod._start_gateway_make_shutdown_signal_handler(runner, [False])(signal.SIGTERM)
     assert runner._stop_requested_by_signal is (not takeover)
     assert effective_stop_drain_timeout(runner) == (180.0 if takeover else 50.0)
+
+
+def test_signal_stop_drain_is_short_while_the_host_shuts_down():
+    runner = _runner(drain=600.0, launchd=None, by_signal=True)
+    runner._host_shutting_down = True
+    assert effective_stop_drain_timeout(runner) == 10.0
+    runner._host_shutting_down = False
+    assert effective_stop_drain_timeout(runner) == 600.0
+
+
+def test_host_shutdown_is_read_from_the_systemd_manager_state():
+    from gateway.restart import host_is_shutting_down
+
+    def answering(state):
+        return lambda argv, **_kwargs: SimpleNamespace(stdout=state + "\n")
+
+    env = {"INVOCATION_ID": "x"}
+    assert host_is_shutting_down(environ=env, run=answering("stopping")) is True
+    assert host_is_shutting_down(environ=env, run=answering("running")) is False
+    assert host_is_shutting_down(environ={}, run=answering("stopping")) is False
+
+
+@pytest.mark.asyncio
+async def test_host_shutdown_bounds_the_cron_drain_without_dropping_it(monkeypatch):
+    """Shipped defaults are a 0s chat drain and a 30s cron floor: a poweroff shortens the floor."""
+    monkeypatch.setattr("gateway.run_shutdown.host_is_shutting_down", lambda: True)
+    runner, _adapter = make_restart_runner()
+    runner._stop_requested_by_signal = True
+    runner._restart_drain_timeout = 0.0
+    runner._cron_drain_timeout = 30.0
+    budgets = []
+
+    async def drain(timeout, cron_timeout=None):
+        budgets.append((timeout, cron_timeout))
+        return {}, False
+
+    runner._drain_active_agents = drain
+    with patch("gateway.status.remove_pid_file"), patch("gateway.status.publish_runtime_status"):
+        await runner.stop()
+
+    assert budgets == [(0.0, 10.0)]
