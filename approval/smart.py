@@ -208,7 +208,8 @@ def _smart_approve(command: str, description: str) -> str:
             reasoning_config=_verdict_reasoning(),
         )
         logger.debug("Smart approvals: LLM call completed in %.1fs", time.monotonic() - _smart_t0)
-        answer = (response.choices[0].message.content or "").strip().upper()
+        reply = (response.choices[0].message.content or "").strip()
+        answer = reply.upper()
         if not answer:
             # WARNING, not DEBUG: an empty-but-200 body is an infrastructure failure, not a
             # verdict — typically finish_reason=="length" after a reasoning model spent the
@@ -219,7 +220,18 @@ def _smart_approve(command: str, description: str) -> str:
             logger.warning("Smart approvals: guardian returned an empty answer "
                            "(finish_reason=%s), escalating", finish_reason)
             return "escalate"
-        return _VERDICTS.get(answer, "escalate")
+        if verdict := _VERDICTS.get(answer):
+            return verdict
+        finish_reason = getattr(response.choices[0], "finish_reason", None)
+        if answer == "ESCALATE":
+            logger.info("Smart approvals: guardian answered ESCALATE (finish_reason=%s)", finish_reason)
+        else:
+            # Without the reply, an approval written in another form looks like a genuine ESCALATE.
+            # The guardian can quote the command back, so redact before cutting the excerpt.
+            from agent.redact import redact_sensitive_text
+            logger.warning("Smart approvals: guardian reply is not a verdict (finish_reason=%s), escalating: %r",
+                           finish_reason, redact_sensitive_text(reply, force=True)[:200])
+        return "escalate"
     except Exception as e:
         # WARNING, not DEBUG: a failed/blocked guardian call is a real event
         # the operator needs to see (the hang was invisible at DEBUG).

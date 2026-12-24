@@ -37,6 +37,14 @@ def test_verdict_goes_out_with_thinking_off():
     assert _verdict_wire({})["reasoning_effort"] == "none"
 
 
+def test_unrecognized_reply_escalates_and_is_logged(caplog):
+    with patch("agent.auxiliary_client.call_llm", return_value=_reply("It only prints. APPROVE")), \
+            caplog.at_level("WARNING", logger="approval.gate"):
+        assert _smart_approve("python -c \"print('hi')\"", "script execution via -c flag") == "escalate"
+
+    assert "It only prints. APPROVE" in caplog.text
+
+
 @pytest.mark.parametrize("task_config", [
     {"reasoning_effort": "high"},
     {"extra_body": {"reasoning": {"enabled": True, "effort": "high"}}},
