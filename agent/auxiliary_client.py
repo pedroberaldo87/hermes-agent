@@ -7106,6 +7106,7 @@ class _ResolvedAuxRoute(NamedTuple):
     final_model: Optional[str]
     resolved_provider: str
     effective_provider: str
+    resolved_model: Optional[str]  # what same-provider retries ask for
 
 
 def _resolve_call_client(
@@ -7126,9 +7127,11 @@ def _resolve_call_client(
         if client is None and resolved_provider != "auto" and not resolved_base_url:
             logger.warning("Vision provider %s unavailable, falling back to auto vision backends",
                            resolved_provider)
-            effective_provider, client, final_model = resolve_vision_provider_client(
-                provider="auto", model=resolved_model, async_mode=async_mode,
-                main_runtime=main_runtime)
+            # The pinned model belongs to the unavailable provider, so each backend picks its own.
+            # Bypass resolve_vision_provider_client: it reads auxiliary.vision.model back in.
+            effective_provider, client, final_model = _vision_auto_route(
+                _normalize_main_runtime(main_runtime), None, None, async_mode)
+            resolved_model = final_model
         if client is not None:
             resolved_provider = effective_provider or resolved_provider
     else:
@@ -7165,7 +7168,7 @@ def _resolve_call_client(
     if client is None:
         raise AuxiliaryClientUnavailable(f"No LLM provider configured for task={task} "
                                          f"provider={resolved_provider}. Run: hermes setup")
-    return _ResolvedAuxRoute(client, final_model, resolved_provider, effective_provider)
+    return _ResolvedAuxRoute(client, final_model, resolved_provider, effective_provider, resolved_model)
 
 
 class _PreparedAuxRequest(NamedTuple):
@@ -7200,7 +7203,7 @@ def _prepare_aux_request(
         resolved_api_mode = api_mode
     effective_extra_body = _get_task_extra_body(task)
     effective_extra_body.update(extra_body or {})
-    client, final_model, resolved_provider, effective_provider = _resolve_call_client(
+    client, final_model, resolved_provider, effective_provider, resolved_model = _resolve_call_client(
         task, provider=provider, model=model, base_url=base_url, api_key=api_key,
         resolved_provider=resolved_provider, resolved_model=resolved_model,
         resolved_base_url=resolved_base_url, resolved_api_key=resolved_api_key,

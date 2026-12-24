@@ -234,6 +234,33 @@ model:
         assert _main_model_supports_vision("nonexistent-provider", "nonexistent-model") is True
 
 
+def test_auto_rescue_drops_unavailable_providers_model(isolated_home, monkeypatch):
+    """#148477: the rescue backend must not be asked for the dead provider's model."""
+    _write_config(isolated_home, """
+model:
+  provider: anthropic
+  default: claude-sonnet-4-6
+auxiliary:
+  vision:
+    provider: openai-codex
+    model: gpt-6.1-sol
+""")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    _seed_models_dev(monkeypatch, {"anthropic": {"id": "anthropic", "models": {}}})
+    _fresh_modules()
+
+    from agent.auxiliary_client import _resolve_call_client
+    route = _resolve_call_client(
+        "vision", provider=None, model="gpt-6.1-sol", base_url=None, api_key=None,
+        resolved_provider="openai-codex", resolved_model="gpt-6.1-sol", resolved_base_url=None,
+        resolved_api_key=None, resolved_api_mode=None, main_runtime=None, async_mode=False,
+    )
+
+    assert route.resolved_provider == "anthropic"
+    assert route.final_model == "claude-sonnet-4-6"
+    assert route.resolved_model == "claude-sonnet-4-6"  # retries must not bring it back
+
+
 # ---------------------------------------------------------------------------
 # Fix 3: check_vision_requirements gating
 # ---------------------------------------------------------------------------
