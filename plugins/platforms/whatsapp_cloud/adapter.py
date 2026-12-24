@@ -110,6 +110,11 @@ _PHONE_ALLOW_ID_DIGITS_RE = re.compile(r"^[1-9][0-9]{5,14}$")
 _BSUID_RE = re.compile(r"^[A-Z]{2}\.[A-Za-z0-9]{1,128}$")
 
 
+def _sender_id(raw_message: dict[str, Any]) -> str:
+    """Phone number, or the business-scoped id Meta sends alone for a username user."""
+    return str(raw_message.get("from") or raw_message.get("from_user_id") or "").strip()
+
+
 def _interactive_inner(raw_message: dict[str, Any]) -> dict[str, Any]:
     """``button_reply`` (type=button) or ``list_reply`` (type=list); both carry id+title."""
     inter = raw_message.get("interactive") or {}
@@ -377,7 +382,9 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
     @staticmethod
     def _outbound_payload(chat_id: str, kind: str, block: Any, reply_to: Optional[str]) -> dict[str, Any]:
         """Common ``/messages`` envelope; ``context`` quotes ``reply_to`` when given."""
-        payload: dict[str, Any] = {"messaging_product": "whatsapp", "recipient_type": "individual", "to": chat_id, "type": kind, kind: block}
+        # A business-scoped user id goes in ``recipient``; ``to`` takes phone numbers only.
+        address = "recipient" if _BSUID_RE.fullmatch(chat_id) else "to"
+        payload: dict[str, Any] = {"messaging_product": "whatsapp", "recipient_type": "individual", address: chat_id, "type": kind, kind: block}
         if reply_to:
             payload["context"] = {"message_id": reply_to}
         return payload
@@ -833,7 +840,8 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
                 contacts_by_waid = {
                     wa_id: str((contact.get("profile") or {}).get("name") or "").strip()
                     for contact in value.get("contacts") or []
-                    if isinstance(contact, dict) and (wa_id := str(contact.get("wa_id") or "").strip())
+                    if isinstance(contact, dict)
+                    and (wa_id := str(contact.get("wa_id") or contact.get("user_id") or "").strip())
                 }
                 for raw_message in value.get("messages") or []:
                     if isinstance(raw_message, dict):
@@ -869,7 +877,7 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         dispatch with the button title — covers stale taps."""
         inner = _interactive_inner(raw_message)
         button_id = str(inner.get("id") or "").strip()
-        sender_id = str(raw_message.get("from") or "").strip()
+        sender_id = _sender_id(raw_message)
         if not button_id:
             return False
         # Taps bypass ``_should_process_message``; re-check the strict DM gate so a stale
@@ -882,7 +890,7 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         # Unknown prefix (maybe a plugin-defined adapter's) — text dispatch is the safe default.
         if handler is None or len(parts) != 3:
             return False
-        return await handler(self, str(raw_message.get("from") or ""), inner, parts)
+        return await handler(self, sender_id, inner, parts)
 
     async def _reply_best_effort(self, to: str, text: str, fail_log: str) -> None:
         try:
@@ -1070,7 +1078,7 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             return None
         extract = _BODY_BY_KIND.get(msg_type_str)
         body = str(extract(raw_message) or "") if extract else ""
-        chat_id = sender_id = str(raw_message.get("from") or "").strip()
+        chat_id = sender_id = _sender_id(raw_message)
         sender_name = contacts_by_waid.get(sender_id, "")
         # DMs only: chat_id == sender wa_id. A ``chat`` field marks a group-shaped
         # payload (capability-gated by Meta) — refuse rather than treat as a DM.

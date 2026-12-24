@@ -1423,3 +1423,25 @@ async def test_media_cache_skips_a_deleted_or_renamed_profile_home(tmp_path, mov
     with _patch.object(wac, "_INBOUND_MEDIA_CACHE", home / "platforms" / "whatsapp_cloud" / "media"):
         assert await adapter._download_media_to_cache("media_dead") == (None, None)
     assert not home.exists()
+
+
+@pytest.mark.asyncio
+async def test_a_username_sender_without_a_phone_number_is_answered_by_bsuid():
+    adapter = _make_adapter()
+    adapter.handle_message = AsyncMock()
+    bsuid = "MY.13491208655302741918"
+    value = {
+        "metadata": {"phone_number_id": adapter._phone_number_id},
+        "contacts": [{"user_id": bsuid, "profile": {"name": "Aisha"}}],
+        "messages": [{"from_user_id": bsuid, "id": "wamid.username1", "type": "text", "text": {"body": "hi"}}],
+    }
+    await adapter._dispatch_payload({
+        "object": "whatsapp_business_account",
+        "entry": [{"id": adapter._waba_id, "changes": [{"field": "messages", "value": value}]}],
+    })
+
+    adapter.handle_message.assert_awaited_once()
+    source = adapter.handle_message.await_args.args[0].source
+    assert (source.chat_id, source.user_id, source.user_name) == (bsuid, bsuid, "Aisha")
+    payload = adapter._outbound_payload(source.chat_id, "text", {"body": "hi"}, None)
+    assert payload["recipient"] == bsuid and "to" not in payload
