@@ -127,6 +127,20 @@ class TestPressureSignalScope:
 
         assert acp.read_anon_rss_mb() == 4_700
 
+    def test_swapped_out_anon_counts_against_the_budget(self, monkeypatch, tmp_path):
+        """Throttled at memory.high, resident anon stays under the limit while the rest sits in swap (#150710)."""
+        acp = self._cgroup(monkeypatch, tmp_path, "anon 4928307200\nfile 5426061312\n")
+        stubbed = acp.Path.read_text
+
+        def read_text(self, *args, **kwargs):
+            if str(self) == "/sys/fs/cgroup/hermes.service/memory.swap.current":
+                return f"{2048 * 1024 * 1024}\n"
+            return stubbed(self, *args, **kwargs)
+
+        monkeypatch.setattr(acp.Path, "read_text", read_text)
+
+        assert acp.read_anon_rss_mb() == 4_700 + 2_048
+
     def test_unreadable_cgroup_stat_keeps_the_self_reading(self, monkeypatch, tmp_path):
         acp = self._cgroup(monkeypatch, tmp_path, None)
         monkeypatch.setattr("hermes_cli.mem_trim.collect_memory_snapshot", lambda: {"rss_anon_kib": 1_600 * 1024})

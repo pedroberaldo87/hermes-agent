@@ -140,7 +140,11 @@ def resolve_agent_cache_bounds(config: Any) -> AgentCacheBounds:
 
 
 def _cgroup_anon_bytes() -> Optional[int]:
-    """Anonymous memory charged to this process's own cgroup v2 (``memory.stat`` ``anon``), or None.
+    """Anonymous memory charged to this process's own cgroup v2, resident (``memory.stat`` ``anon``)
+    plus swapped out (``memory.swap.current``), or None.
+
+    Under ``memory.high`` throttling the kernel holds resident anon near the limit and pushes the
+    rest to swap, so ``anon`` alone saturates below the budget's ceiling (#150710).
 
     The budget is derived from the same cgroup's ``memory.high``/``memory.max``, and the kernel
     charges every process in the unit against it — execute_code kernels, terminal children — so a
@@ -165,8 +169,16 @@ def _cgroup_anon_bytes() -> Optional[int]:
     for line in text.splitlines():
         key, _, value = line.partition(" ")
         if key == "anon" and value.strip().isdigit():
-            return int(value)
+            return int(value) + _cgroup_swap_bytes(root)
     return None
+
+
+def _cgroup_swap_bytes(root: Path) -> int:
+    """``memory.swap.current`` of cgroup *root*; 0 where swap accounting is absent or unreadable."""
+    try:
+        return int(root.joinpath("memory.swap.current").read_text(encoding="utf-8-sig").strip())
+    except (OSError, ValueError):
+        return 0
 
 
 def read_anon_rss_mb() -> Optional[int]:
