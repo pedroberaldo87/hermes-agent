@@ -456,6 +456,17 @@ describe('ChatSidebar empty-profile sections', () => {
     expect(screen.getByPlaceholderText('Search sessions…')).toBeTruthy()
   })
 
+  it('keeps the Pinned section when the only thread is pinned', () => {
+    $messagingSessions.set([telegramThread('tg-one', 60)])
+    $pinnedSessionIds.set(['tg-one'])
+
+    renderSidebar('/', 'chat')
+
+    expect(screen.getByText('tg-one')).toBeTruthy()
+    expect(screen.getByPlaceholderText('Search sessions…')).toBeTruthy()
+    $pinnedSessionIds.set([])
+  })
+
   it('still shows the blank state when a profile has nothing at all', () => {
     $messagingSessions.set([])
     $sidebarMessagingOpenIds.set([])
