@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { $pinnedSessionIds } from '@/store/layout'
 import { $profiles } from '@/store/profile'
 import { $sessions, sessionMatchesStoredId, sessionPinId } from '@/store/session'
+import { sessionOwnerRouteFromRow } from '@/store/session-request-router'
 import { $botChatScopes, type SessionTileWorkspaceScope } from '@/store/session-states'
 import { isAuxiliaryWindow } from '@/store/windows'
 import type { SessionInfo } from '@/types/hermes'
@@ -109,6 +110,7 @@ export function ChatHeader({
           align="start"
           onDelete={selectedSessionId ? onDeleteSelectedSession : undefined}
           onPin={selectedSessionId ? onToggleSelectedPin : undefined}
+          ownerRoute={sessionOwnerRouteFromRow(activeStoredSession ?? undefined)}
           pinned={selectedIsPinned}
           profile={activeStoredSession?.profile}
           sessionId={selectedSessionId || activeSessionId || ''}

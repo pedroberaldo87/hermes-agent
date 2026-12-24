@@ -1207,10 +1207,17 @@ function useTileMenuRow(storedSessionId: string): {
   profile?: string
   renameable: boolean
   title: string
+  ownerRoute?: ReturnType<typeof tileOwnerRoute>
 } {
   const cache = useRef<{
     key: string
-    value: { pinId: string; profile?: string; renameable: boolean; title: string }
+    value: {
+      pinId: string
+      profile?: string
+      renameable: boolean
+      title: string
+      ownerRoute?: ReturnType<typeof tileOwnerRoute>
+    }
   } | null>(null)
 
   const subscribe = useCallback((onChange: () => void) => {
@@ -1231,10 +1238,12 @@ function useTileMenuRow(storedSessionId: string): {
     const title = tileTitle(storedSessionId)
     const profile = stored?.profile
     const renameable = workspaceSessionRenameable(tileWorkspaceScope(storedSessionId))
-    const key = `${pinId}\u0000${title}\u0000${profile ?? ''}\u0000${renameable}`
+    // Without the owner, menu verbs that are per machine (Move to project) read this window's local bucket.
+    const ownerRoute = tileOwnerRoute($sessionTiles.get(), ownerLookupSessionRows(), storedSessionId)
+    const key = `${pinId}\u0000${title}\u0000${profile ?? ''}\u0000${renameable}\u0000${JSON.stringify(ownerRoute ?? null)}`
 
     if (cache.current?.key !== key) {
-      cache.current = { key, value: { pinId, profile, renameable, title } }
+      cache.current = { key, value: { ownerRoute, pinId, profile, renameable, title } }
     }
 
     return cache.current.value
@@ -1257,7 +1266,7 @@ interface SessionTabMenuTarget {
  *  generic over stored ids, primary included). One source for the right-click
  *  menu and the phone picker's button menu, so the two never drift. */
 function useSessionTabActions({ onClose, onHideTabBar, storedSessionId, tabPaneId }: SessionTabMenuTarget) {
-  const { pinId, profile, renameable, title } = useTileMenuRow(storedSessionId)
+  const { ownerRoute, pinId, profile, renameable, title } = useTileMenuRow(storedSessionId)
   const pinnedSessionIds = useStore($pinnedSessionIds)
   const pinned = pinnedSessionIds.includes(pinId)
 
@@ -1268,6 +1277,7 @@ function useSessionTabActions({ onClose, onHideTabBar, storedSessionId, tabPaneI
     onDelete: () => void sessionTileDelegate()?.deleteSession(storedSessionId),
     onHideTabBar,
     onPin: () => (pinned ? unpinSession(pinId) : pinSession(pinId)),
+    ownerRoute,
     pinned,
     profile,
     renameable,
