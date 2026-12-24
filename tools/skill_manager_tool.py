@@ -9,6 +9,7 @@ existing skills (bundled, hub, user) are modified in place. Layout:
 
 from hermes_cli.skill_catalog import provenance
 
+import codecs
 import contextvars as _ctxvars
 import hashlib
 import json
@@ -25,7 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import hermes_yaml as yaml
 from cron import jobs as cron_jobs
 
-from utils import atomic_write_text, is_truthy_value
+from utils import atomic_write_bytes, is_truthy_value
 from hermes_constants import get_default_hermes_root
 from hermes_cli.config import cfg_get
 from agent.skill_utils import (
@@ -457,6 +458,21 @@ def _locate_for_write(name: str, action: str, not_found_suffix: str = ""):
     return (None, guard) if guard else (skill_dir, None)
 
 
+def _encode_like(content: str, original: Optional[bytes]) -> bytes:
+    """``content`` as bytes, keeping the BOM and the all-CRLF line endings of the file it replaces.
+
+    Callers match and edit on newline-normalised text, so without this a one-line patch rewrites
+    every line. No platform newline translation happens either way.
+    """
+    if original is not None:
+        crlf = original.count(b"\r\n")
+        if crlf and crlf == original.count(b"\n"):
+            content = content.replace("\r\n", "\n").replace("\n", "\r\n")
+        if original.startswith(codecs.BOM_UTF8):
+            content = "\ufeff" + content.lstrip("\ufeff")
+    return content.encode("utf-8")
+
+
 def _guarded_write(name: str, skill_dir: Path, target: Path, action: str, label: str,
                    content: str) -> Optional[dict[str, Any]]:
     """Read-before-write guard (existing targets only), the description budget for the root SKILL.md
@@ -466,8 +482,9 @@ def _guarded_write(name: str, skill_dir: Path, target: Path, action: str, label:
     if target.exists():
         if read_guard := _background_review_read_before_write_guard(name, target, action, label):
             return read_guard
-        original = target.read_text(encoding="utf-8-sig")
-    if target == skill_dir / "SKILL.md" and (err := _description_budget_error(content, before=original)):
+        original = target.read_bytes()
+    before = None if original is None else target.read_text(encoding="utf-8-sig")
+    if target == skill_dir / "SKILL.md" and (err := _description_budget_error(content, before=before)):
         return _err(err)
     scope, baseline, scan_error = _scan_baseline(skill_dir, target)
     if scan_error:
@@ -478,7 +495,9 @@ def _guarded_write(name: str, skill_dir: Path, target: Path, action: str, label:
             provenance.refuse(skill_dir, target, name=name if action == 'create' else None)
             mkdir_under_hermes_home(target.parent)
             claim = _provider_claim(skill_dir)
-            atomic_write_text(target, content, preserve_mode=True, create_mode=0o644)
+            # write_file supplies the whole file, so its bytes are taken as given.
+            data = _encode_like(content, None if action == "write_file" else original)
+            atomic_write_bytes(target, data, mode=None if target.exists() else 0o644, preserve_owner=True)
     except provenance.CatalogError as exc:
         return _err(str(exc))
     scan_error = _security_scan_skill(skill_dir, baseline, scope)
@@ -491,7 +510,7 @@ def _guarded_write(name: str, skill_dir: Path, target: Path, action: str, label:
                 return _err(f"{scan_error}\nSkipped restore: provider ownership changed during the scan.")
             provenance.refuse(skill_dir, target)
             if original is not None:
-                atomic_write_text(target, original, preserve_mode=True)
+                atomic_write_bytes(target, original, preserve_owner=True)
             else:  # a dangling symlink's write created its destination: remove that, keep the link
                 target.resolve().unlink(missing_ok=True)
     except provenance.CatalogError as exc:

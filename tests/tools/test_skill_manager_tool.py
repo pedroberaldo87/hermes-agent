@@ -457,6 +457,16 @@ class TestEditSkill:
         assert "A test skill" in content
 
 class TestPatchSkill:
+    def test_patch_keeps_crlf_line_endings_and_bom(self, tmp_path):
+        original = b"\xef\xbb\xbf" + VALID_SKILL_CONTENT.replace("\n", "\r\n").encode()
+        with _skill_dir(tmp_path):
+            _create_skill("my-skill", VALID_SKILL_CONTENT)
+            skill_md = tmp_path / "my-skill" / "SKILL.md"
+            skill_md.write_bytes(original)
+            result = _patch_skill("my-skill", "Do the thing.", "Do the new thing.")
+        assert result["success"] is True
+        assert skill_md.read_bytes() == original.replace(b"Do the thing.", b"Do the new thing.")
+
     def test_patch_unique_match(self, tmp_path):
         with _skill_dir(tmp_path):
             _create_skill("my-skill", VALID_SKILL_CONTENT)
