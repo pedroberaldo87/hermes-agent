@@ -13,7 +13,7 @@ import pytest
 from gateway import local_desktop_ui, local_viewer_events, session_server_requests
 from gateway.session_context import clear_session_vars, set_session_vars
 from tools import desktop_ui
-from terminal_backends.process_registry import process_registry
+from terminal_backends.process_registry import ProcessSession, process_registry
 
 _ANSWERS = {
     "preview.read": {"value": "page text"},
@@ -56,6 +56,7 @@ def window(monkeypatch):
     monkeypatch.setattr(desktop_ui, "_emit", None)
     monkeypatch.setattr(process_registry, "on_output", None)
     monkeypatch.setattr(process_registry, "on_close", None)
+    monkeypatch.setattr(process_registry, "on_transfer", None)
 
     published, streamed, requests, silent = [], [], [], set()
     stream = SimpleNamespace(
@@ -121,6 +122,21 @@ def test_background_process_output_follows_its_session_after_the_turn(window):
     assert window.streamed == [
         ("canon", "agent.terminal.output", {"process_id": "proc_1", "chunk": "tick 1\n"}),
         ("canon", "terminal.close", {"process_id": "proc_1"})]
+
+
+def test_a_handed_off_process_tells_the_owning_window_to_reread_its_list(window, monkeypatch):
+    local_viewer_events.restore(window.agent, local_viewer_events.wire(window.turn, window.agent))
+    proc = ProcessSession(id="proc_h", command="sleep 9", owner_task_id="sa-1",
+                          session_key="agent:main:local:dm:1")
+    monkeypatch.setitem(process_registry._running, proc.id, proc)
+
+    process_registry.transfer_ownership(proc.id, from_owner="sa-1", to_owner="turn-1",
+                                        to_task_id="default", to_session_key="parent-session")
+    process_registry.on_output(proc, "after\n")
+
+    assert window.streamed == [
+        ("canon", "status.update", {"kind": "process", "text": ""}),
+        ("canon", "agent.terminal.output", {"process_id": "proc_h", "chunk": "after\n"})]
 
 
 def test_restore_puts_the_agents_callbacks_back(window):

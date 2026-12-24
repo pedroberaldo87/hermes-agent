@@ -123,6 +123,17 @@ def _publish_process(session, event_type, payload) -> None:
     live.event_stream.publish(session_id, payload, event_type=event_type)
 
 
+def _transfer_process(session, previous_session_key) -> None:
+    """A handoff re-keys the process to the parent's session id: carry the window route over, then have
+    the client re-read ``process.list`` (``status.update`` kind=process; the empty text prints nothing)."""
+    key = str(getattr(session, "session_key", "") or "")
+    with _lock:
+        route = _process_routes.get(str(previous_session_key or ""))
+        if key and route is not None:
+            _process_routes.setdefault(key, route)
+    _publish_process(session, "status.update", {"kind": "process", "text": ""})
+
+
 def _install_process_sinks() -> None:
     """main's ``_wire_desktop_sinks``: live output and tab close for background processes (once)."""
     global _process_sinks_installed
@@ -135,6 +146,8 @@ def _install_process_sinks() -> None:
     if getattr(process_registry, "on_close", None) is None:
         process_registry.on_close = lambda session, pid: _publish_process(
             session, "terminal.close", {"process_id": pid})
+    if getattr(process_registry, "on_transfer", None) is None:
+        process_registry.on_transfer = _transfer_process
     _process_sinks_installed = True
 
 

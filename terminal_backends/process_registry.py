@@ -314,6 +314,8 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
         # a read-only terminal tab without killing the process.
         self.on_output = None
         self.on_close = None
+        # on_transfer(session, previous_session_key): ownership moved, so the new owner's process list changed.
+        self.on_transfer = None
         self._heartbeat_thread: Optional[threading.Thread] = None
 
     # ── heartbeat ───────────────────────────────────────────────────────────
@@ -1967,11 +1969,17 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
         with self._lock:
             if session is None or session.exited or session.owner_task_id != from_owner:
                 return None
+            previous_session_key = session.session_key
             session.owner_task_id = to_owner
             session.task_id = to_task_id
             session.session_key = to_session_key
             session.handoff_note = note
-            return session
+        if self.on_transfer is not None:
+            try:
+                self.on_transfer(session, previous_session_key)
+            except Exception:  # the transfer already happened; a UI refresh hint must not undo its report
+                logger.debug("process transfer sink failed for %s", session.id, exc_info=True)
+        return session
 
     def has_active_for_session(self, session_key: str, max_active_age: Optional[float] = None) -> bool:
         """Active processes for a gateway session key. Processes older than
