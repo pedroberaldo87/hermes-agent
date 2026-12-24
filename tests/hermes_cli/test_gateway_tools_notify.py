@@ -336,3 +336,25 @@ def test_idle_cli_paints_a_turn_another_surface_sent_and_never_its_own(capsys):
         assert cli._pending_input.empty()  # painted, never run again from this terminal
     finally:
         conn.close()
+
+
+def test_idle_cli_paints_the_reply_to_a_plugin_injected_message(capsys):
+    """``ctx.inject_message`` is admitted as automation with no card; its turn must still show."""
+    conn, client = _connected()
+    try:
+        cli = _idle_cli(conn)
+        cli.final_response_markdown, cli.tool_progress_mode = "render", "all"
+        rows = [{"admission_id": "adm-plug", "status": "queued", "text": "PLUGIN ASK", "automation": True,
+                 "input_id": '["plugin","demo","route","abc"]'}]
+        _play(conn, client, [
+            {"jsonrpc": "2.0", "method": "event", "params": {
+                "type": "session.info", "session_id": SID, "payload": {"running": False, "pending": rows}}},
+            frame("message.start", {}, admission="adm-plug"),
+            frame("message.complete", {"text": "PLUGIN REPLY", "status": "complete"}, admission="adm-plug"),
+        ])
+        cli._drain_process_notifications("cli-idle")
+        out = capsys.readouterr().out
+        assert out.index("PLUGIN ASK") < out.index("PLUGIN REPLY")
+        assert cli._pending_input.empty()
+    finally:
+        conn.close()

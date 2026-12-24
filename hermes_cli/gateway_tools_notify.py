@@ -245,10 +245,16 @@ class _ViewerTurn:
         return relabel
 
 
+def _plugin_injected(row) -> bool:
+    """A ``ctx.inject_message`` turn: admitted as automation, but it has no card of its own, so it is
+    shown like any turn this viewer did not send (``gateway/run_plugin_injection.py`` names the row)."""
+    return str(row.get("input_id") or "").startswith('["plugin",')
+
+
 def viewer_turn_event(state, params, *, behind_own=False):
     """The ``ViewerTurnEvent`` a frame makes of another surface's turn, else None. A turn is another
     surface's when the owner listed its row (``SessionState.admission_rows``) as neither this viewer's
-    submission nor an automation; only a turn whose start this viewer saw is shown, so a turn already
+    submission nor an automation (a plugin's injected message excepted); only a turn whose start this viewer saw is shown, so a turn already
     running at attach is never half-painted. ``behind_own``: the frame is read inside this terminal's own
     turn, after its prompt line was printed."""
     admission, kind = params.get("admission_id"), params.get("type")
@@ -257,7 +263,8 @@ def viewer_turn_event(state, params, *, behind_own=False):
         return None
     if kind == "message.start":
         row = state.admission_rows.get(admission)
-        if (row is None or row.get("automation") or row.get("input_id") in state.own_inputs
+        if (row is None or (row.get("automation") and not _plugin_injected(row))
+                or row.get("input_id") in state.own_inputs
                 or admission in state.queued_inputs or admission in state.adopted or _card(params) is not None):
             return None
         state.viewer_turns[admission] = _ViewerTurn(row.get("client"), behind_own)
