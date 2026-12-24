@@ -11,6 +11,7 @@ import base64
 import mimetypes
 from terminal_backends.credential_files import to_agent_visible_cache_path
 from tools.results import truncate_head_tail
+from tools.vision_tools_image_prep import _flatten_transparency
 import re
 import threading
 import time
@@ -614,6 +615,7 @@ def _mcp_native_image_part(path: str) -> Optional[tuple[dict[str, Any], Optional
         return None
     scale: dict[str, int] = {}
     target = min(resolve_embed_target_bytes(), _MAX_BASE64_BYTES)
+    flattened = None
     try:
         # A valid header over a truncated pixel stream passes the sniff and the cache; one undecodable
         # part makes the provider reject the whole request, so decode every frame first (as vision_analyze).
@@ -621,9 +623,13 @@ def _mcp_native_image_part(path: str) -> Optional[tuple[dict[str, Any], Optional
             return None
         with Image.open(normalized) as image:
             dims = image.size
-        url = _resize_image_for_vision(normalized, mime_type=mime, max_base64_bytes=target,
-                                       max_dimension=_EMBED_MAX_DIMENSION, force_jpeg=True, scale_out=scale)
+        flattened = _flatten_transparency(normalized)  # the JPEG re-encode below would drop alpha
+        url = _resize_image_for_vision(flattened or normalized, mime_type="image/png" if flattened else mime,
+                                       max_base64_bytes=target, max_dimension=_EMBED_MAX_DIMENSION,
+                                       force_jpeg=True, scale_out=scale)
     finally:
+        if flattened is not None:
+            flattened.unlink(missing_ok=True)
         if normalized != src:
             normalized.unlink(missing_ok=True)
     if max(scale.get("new_width", dims[0]), scale.get("new_height", dims[1])) > _EMBED_MAX_DIMENSION:

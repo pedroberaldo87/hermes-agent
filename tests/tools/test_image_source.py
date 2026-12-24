@@ -438,6 +438,54 @@ class TestSvgNormalization:
         assert "rasterizer" in err
 
 
+class TestTransparencyFlattening:
+    """Alpha is composited before embedding: decoders that drop it would show the hidden RGB."""
+
+    @pytest.mark.asyncio
+    async def test_transparent_png_is_composited_before_embedding(self, tmp_path, monkeypatch):
+        from PIL import Image
+        import tools.vision_tools as vt
+        _reload(monkeypatch, tmp_path / "hermes")
+        monkeypatch.setenv("TERMINAL_ENV", "local")
+        img = Image.new("RGBA", (4, 4), (255, 0, 255, 0))  # garbage colour under transparency
+        img.putpixel((0, 0), (10, 20, 30, 255))
+        source = tmp_path / "logo.png"
+        img.save(source)
+
+        prepared = await vt._prepare_image(str(source), None, None, validate_decode=True)
+        try:
+            with Image.open(prepared.path) as out:
+                rgb = out.convert("RGB")
+                assert rgb.getpixel((3, 3)) == (255, 255, 255)
+                assert rgb.getpixel((0, 0)) == (10, 20, 30)
+        finally:
+            prepared.path.unlink()
+
+    def test_mcp_native_embed_is_composited(self, tmp_path, monkeypatch):
+        from io import BytesIO
+
+        from PIL import Image
+        from tools.mcp.schema import _mcp_native_image_part
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes"))
+        source = tmp_path / "logo.png"
+        Image.new("RGBA", (4, 4), (255, 0, 255, 0)).save(source)
+
+        part, _note = _mcp_native_image_part(str(source))
+
+        data = base64.b64decode(part["image_url"]["url"].split(",", 1)[1])
+        with Image.open(BytesIO(data)) as out:
+            assert out.convert("RGB").getpixel((3, 3)) == (255, 255, 255)
+
+    def test_oversized_transparent_image_is_left_alone(self, tmp_path, monkeypatch):
+        from PIL import Image
+        from tools import vision_tools_image_prep as prep
+        monkeypatch.setattr(prep, "_VISION_MAX_VALIDATED_AGGREGATE_PIXELS", 15)
+        source = tmp_path / "large.png"
+        Image.new("RGBA", (4, 4), (255, 0, 255, 0)).save(source)
+
+        assert prep._flatten_transparency(source) is None
+
+
 class TestLazySandboxBringUp:
     """Issue #62825: under a non-local backend, the FIRST vision_analyze of a
     session (before any terminal command) must bring the sandbox up itself

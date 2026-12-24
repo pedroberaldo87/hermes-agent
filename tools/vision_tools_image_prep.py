@@ -296,6 +296,40 @@ def _image_exceeds_dimension(image_path: Path, max_dimension: int) -> bool:
         return False
 
 
+def _flatten_transparency(image_path: Path) -> Optional[Path]:
+    """Composite a transparent still PNG/WebP onto an opaque background. Returns the new PNG
+    (caller owns cleanup), or None when nothing needs flattening or it cannot be done. Some
+    decoders (llama.cpp's stb_image) drop alpha instead of compositing it, exposing the
+    arbitrary RGB stored under transparent pixels; JPEG re-encoding drops it the same way.
+    The background is white, or black when the visible pixels are themselves near white."""
+    try:
+        from PIL import Image, ImageStat  # health: allow PLC0415 -- Pillow loads only when an image is flattened
+
+        with Image.open(image_path) as img:
+            if img.format not in ("PNG", "WEBP") or getattr(img, "is_animated", False):
+                return None
+            if img.mode not in ("RGBA", "LA", "PA") and "transparency" not in img.info:
+                return None
+            # The aux path reaches here without the decode validation: bound the decode by the same area.
+            if img.width * img.height > _VISION_MAX_VALIDATED_AGGREGATE_PIXELS:
+                return None
+            rgba = img.convert("RGBA")
+        alpha = rgba.getchannel("A")
+        lowest, highest = alpha.getextrema()
+        if lowest == 255:
+            return None
+        light = highest > 0 and ImageStat.Stat(rgba.convert("L"), alpha).mean[0] > 230
+        canvas = Image.new("RGBA", rgba.size, (0, 0, 0, 255) if light else (255, 255, 255, 255))
+        canvas.alpha_composite(rgba)
+        from tools.vision_tools import _secure_cache_dir  # health: allow PLC0415 -- vision_tools imports this module
+        out_path = _secure_cache_dir("cache/vision", "temp_vision_images") / f"flattened_{uuid.uuid4()}.png"
+        canvas.convert("RGB").save(out_path, format="PNG")
+        return out_path
+    except Exception as exc:
+        logger.debug("Could not flatten transparency of %s: %s", image_path, exc, exc_info=True)
+        return None
+
+
 def _crop_image_region(
     image_path: Path, region: Any, offset_out: Optional[dict] = None
 ) -> tuple[Optional[Path], Optional[str], Optional[str]]:

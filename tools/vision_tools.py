@@ -51,6 +51,7 @@ from tools.vision_tools_image_prep import (
     _VISION_MAX_VALIDATED_FRAME_COUNT,
     _crop_image_region,
     _determine_mime_type,
+    _flatten_transparency,
     _image_exceeds_dimension,
     _normalize_to_supported_image,
     _validate_raster_image_decodable)
@@ -687,6 +688,10 @@ async def _prepare_image(
                 raise _ImagePrepError(crop_err or "Region crop failed.")
             _unlink_quietly(path)
             path, mime, size_bytes = cropped_path, cropped_mime, cropped_path.stat().st_size
+        flattened = await asyncio.to_thread(_flatten_transparency, path)
+        if flattened is not None:
+            _unlink_quietly(path)
+            path, mime, size_bytes = flattened, "image/png", flattened.stat().st_size
     except BaseException:
         _unlink_quietly(path)
         raise
