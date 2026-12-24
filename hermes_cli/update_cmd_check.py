@@ -53,10 +53,33 @@ def clear_git_debris(root: Path) -> None:
     settle_partial_clone_maintenance(root)
 
 
+def _collect_full_clone(root: Path) -> None:
+    """``git gc --auto`` for a full clone: every updater git call carries ``maintenance.auto=false``
+    (update_custody), so no update fetch or merge ever collects it (#58172). A partial clone is left
+    to the bounded pack tidy, because an all-or-nothing repack of one can run for tens of minutes.
+    Below git's own thresholds this does nothing; ``gc.auto=0`` still turns it off."""
+    from hermes_cli._subprocess_compat import windows_hide_flags
+    from hermes_cli.gitlock import _partial_clone_filter
+
+    if not (root / ".git" / "objects" / "pack").is_dir():
+        return
+    try:
+        if _partial_clone_filter(root, creationflags=windows_hide_flags()) is not None:
+            return
+        # Foreground (run_git adds gc.autoDetach=false), so it cannot outlive the update lock.
+        result = _git(["git"], root, ["gc", "--auto", "--quiet"], stdin=subprocess.DEVNULL, timeout=600)
+        if result.returncode != 0:
+            logger.warning("git gc --auto failed in %s: %s", root, result.stderr.strip())
+    except (OSError, subprocess.SubprocessError):
+        logger.warning("git gc --auto failed in %s", root, exc_info=True)
+
+
 def report_pack_tidy(root: Path) -> None:
-    """Spend the update's bounded slice on a partial clone's on-demand packs, and say what it did."""
+    """Collect a full clone, or spend the update's bounded slice on a partial clone's on-demand
+    packs and say what it did."""
     from hermes_cli.git_pack_tidy import TIDY_BUDGET_SECONDS, tidy_partial_clone_packs
 
+    _collect_full_clone(root)
     tidy = tidy_partial_clone_packs(root)
     if tidy.erased or tidy.merged:
         print(f"  (git cleanup: erased {tidy.erased} duplicate pack(s), {tidy.freed_bytes / 1e6:.0f} MB freed;"

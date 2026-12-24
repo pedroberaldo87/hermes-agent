@@ -186,3 +186,26 @@ def test_a_refused_or_killed_erase_leaves_git_reading_and_is_finished_later(
     assert all(p.with_suffix(".pack").exists() for p in pack_dir.glob("pack-*.*")), \
         "leftovers of an interrupted erase survived the next run"
     assert _objects(clone) == held
+
+
+def test_full_clone_left_to_grow_is_collected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regression for #58172: updater git calls disable auto maintenance, so the updater must collect."""
+    from hermes_cli.update_cmd_check import report_pack_tidy
+
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    repo = tmp_path / "full"
+    _git("init", "-q", "-b", "main", str(repo), cwd=tmp_path)
+    for i in range(2):
+        (repo / f"f{i}").write_text(f"v{i}\n", encoding="utf-8")
+        _git("add", "-A", cwd=repo)
+        _git("-c", "maintenance.auto=false", "commit", "-qm", f"c{i}", cwd=repo)
+        _git("repack", "-q", cwd=repo)
+    _git("config", "gc.autoPackLimit", "1", cwd=repo)
+    held = _objects(repo)
+    assert len(_packs(repo)) == 2
+
+    report_pack_tidy(repo)
+
+    assert len(_packs(repo)) == 1
+    assert _objects(repo) == held
