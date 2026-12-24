@@ -702,6 +702,15 @@ function FeedTabs({
 }) {
   const k = useKanban()
   const [tab, setTab] = useState<'activity' | 'comments' | 'log' | 'runs'>('comments')
+  const logRef = useRef<HTMLDivElement>(null)
+
+  // The feed ends the scrolling column, and swapping in the taller log pane
+  // doesn't move it: bring the pane's lower edge into view.
+  useEffect(() => {
+    if (tab === 'log') {
+      logRef.current?.scrollIntoView?.({ block: 'nearest' })
+    }
+  }, [tab])
 
   const hasLog = !!log?.exists && !!log.content
   const switchable = detail.events.length > 0 || detail.runs.length > 0 || hasLog
@@ -803,9 +812,11 @@ function FeedTabs({
         </ScrollFade>
       )}
       {tab === 'log' && (
-        <ScrollFade deps={log?.content.length} max="12rem">
-          <LogView className="border-0 px-0">{log!.content}</LogView>
-        </ScrollFade>
+        <div ref={logRef}>
+          <ScrollFade deps={log?.content.length} max="12rem">
+            <LogView className="border-0 px-0">{log!.content}</LogView>
+          </ScrollFade>
+        </div>
       )}
     </div>
   )

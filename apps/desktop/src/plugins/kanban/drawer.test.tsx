@@ -90,6 +90,33 @@ function openDrawer() {
   )
 }
 
+describe('worker log tab', () => {
+  it('scrolls the log pane into view when it is selected', async () => {
+    const base = rest.getMockImplementation()!
+    rest.mockImplementation(async (path, options) =>
+      path.startsWith('/tasks/t_example/log?')
+        ? { exists: true, content: 'worker started', size_bytes: 14, truncated: false }
+        : base(path, options)
+    )
+    const scrollIntoView = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollIntoView
+
+    try {
+      detail = { ...legacyDetail, attachments: [] }
+      openDrawer()
+      const logTab = await screen.findByRole('button', { name: en.workerLog })
+      expect(scrollIntoView).not.toHaveBeenCalled()
+      fireEvent.click(logTab)
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+      expect(scrollIntoView.mock.contexts.at(-1).textContent).toContain('worker started')
+    } finally {
+      Element.prototype.scrollIntoView = original
+      rest.mockImplementation(base)
+    }
+  })
+})
+
 describe('task attachment compatibility', () => {
   it('downloads the persisted attachment through its original remote owner', async () => {
     const save = vi.fn().mockResolvedValue({ saved: true })
