@@ -52,6 +52,7 @@ class TurnRetryState:
     thinking_sig_retry_attempted: bool = False
     # Route-scoped one-shot repairs: the route visit (``route_verdicts.route_visit``) each was spent on.
     # A route change resets the verdicts and starts a new visit, which re-arms them.
+    thinking_sig_retry_visit: int | None = None
     invalid_encrypted_content_retry_visit: int | None = None
     native_compaction_reject_retry_visit: int | None = None
     image_shrink_retry_attempted: bool = False

@@ -246,6 +246,10 @@ _NONRETRYABLE_COPY: dict[str, str] = {
         "{label} rejected this request as malformed, so the model didn't answer. Start a clean "
         "session with /new or switch models with /model; if it keeps happening, run `hermes doctor`."
     ),
+    FailoverReason.thinking_signature.value: (
+        "{label} rejected the saved reasoning of this conversation, even after Hermes removed it and "
+        "tried again. Start a new session with /new or switch models with /model."
+    ),
     FailoverReason.role_alternation.value: (
         "{label} requires user and assistant turns to strictly alternate and rejected this "
         "conversation's shape. Start a clean session with /new or switch models with /model."

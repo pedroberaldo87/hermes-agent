@@ -443,6 +443,7 @@ def _recover_format_errors(
     # repair: drop reasoning_details only.
     if classified.reason == FailoverReason.thinking_signature and not _retry.thinking_sig_retry_attempted:
         _retry.thinking_sig_retry_attempted = True
+        _retry.thinking_sig_retry_visit = route_visit(agent)
         from agent.anthropic_thinking_replay import remember_rejected_thinking, tracks_rejected_thinking
 
         if tracks_rejected_thinking(agent):
