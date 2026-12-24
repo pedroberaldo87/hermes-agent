@@ -938,6 +938,9 @@ class GatewayTurnPrepareMixin:
         # Keep human text separate from skills, sender metadata, and other model context.
         # With no text (e.g. voice-only), retain the existing enriched-message title fallback.
         title_user_message = event.text or None
+        # A reply like "go" names no topic, so the titler also gets the quote; it keeps it only for a short reply.
+        if title_user_message and getattr(event, "reply_to_text", None) and event.reply_to_message_id:
+            title_user_message = self._prepend_inbound_reply_context(event, source, title_user_message)
 
         # Auto-load bound skill(s) only on NEW sessions; ongoing ones carry the content in history.
         _auto = getattr(event, "auto_skill", None)

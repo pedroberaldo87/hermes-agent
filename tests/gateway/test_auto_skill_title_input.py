@@ -21,9 +21,14 @@ class _TurnObserved(BaseException):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("skills", [[], "alpha", ["alpha"], ["alpha", "beta"]])
-async def test_gateway_titles_original_request_without_changing_model_input(tmp_path, monkeypatch, skills):
-    question = "Why does my connection pool exhaust after a deployment?"
+@pytest.mark.parametrize(("skills", "typed", "quote"), [
+    *((skills, "Why does my connection pool exhaust after a deployment?", None)
+      for skills in ([], "alpha", ["alpha"], ["alpha", "beta"])),
+    ([], "Do it.", "Redesign the pet data backup"),  # a short reply is titled from what it replies to
+])
+async def test_gateway_titles_original_request_without_changing_model_input(tmp_path, monkeypatch, skills, typed, quote):
+    question = typed
+    titled = f"{quote}\n{typed}" if quote else typed
     names = [skills] if isinstance(skills, str) else skills
     payloads = {name: f"# {name}\n" + (f"Follow {name} procedures.\n" * 100) for name in names}
     monkeypatch.setattr("agent.skill_commands._load_skill_payload", lambda name, **kw: (
@@ -33,7 +38,8 @@ async def test_gateway_titles_original_request_without_changing_model_input(tmp_
     monkeypatch.setattr("hermes_cli.config.load_config_readonly", dict)
     source = SessionSource(platform=Platform.DISCORD, chat_id="channel", user_id="user", user_name="Example")
     event = MessageEvent(text=question, source=source, auto_skill=skills,
-                         channel_context="[Discord channel context: synthetic metadata]")
+                         channel_context="[Discord channel context: synthetic metadata]",
+                         reply_to_message_id="quoted-1" if quote else None, reply_to_text=quote)
     entry = SessionEntry(session_id="title-test", session_key="discord:title-test",
                          created_at=datetime(2026, 1, 1), updated_at=datetime(2026, 1, 1))
     runner = GatewayRunner.__new__(GatewayRunner)
@@ -102,8 +108,8 @@ async def test_gateway_titles_original_request_without_changing_model_input(tmp_
     try:
         with pytest.raises(_TurnObserved):
             await runner._handle_message_with_agent(event, source, entry.session_key, 1)
-        assert title_inputs == [question]
-        assert title_requests == [question]
+        assert len(title_inputs) == 1
+        assert title_requests == [titled]
         # Both independent per-turn carriers must survive the gateway/facade/loop
         # handoff: title text must not displace upstream memory author attribution.
         assert agent._turn_author == {"id": "user", "name": "Example", "is_bot": False}

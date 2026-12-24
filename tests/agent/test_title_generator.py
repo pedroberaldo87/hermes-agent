@@ -1009,3 +1009,13 @@ class TestTitlesThroughTheStorageInterface:
         assert title == "Subagent: Audit the billing module"
         assert handle.sessions.get_title("sess-1") == title
         assert store.method_calls == []
+
+
+@pytest.mark.parametrize(("typed", "expected"), [
+    ("Do it.", "Redesign the pet data backup"),
+    ("Please rewrite the reimbursement job instead", "Please rewrite the reimbursement job instead"),
+])
+def test_derived_title_looks_past_the_gateway_reply_wrapper(typed, expected):
+    opener = f'[Replying to your previous message: "Redesign the pet data backup"]\n\n{typed}'
+
+    assert derive_title(opener) == expected

@@ -167,7 +167,32 @@ _MACHINE_PREFIXES = (
     # message titled the session "[System: The active model for this chat has…" instead of the user's actual
     # question.
     "[System: The active model for this chat has changed to ",
+    # Background-process notification injected as a user turn.
+    "[IMPORTANT: Background process",
 )
+
+# The gateway's reply pointer (gateway/inbound_reply_context.reply_pointer; keep in sync with
+# agent/context_compressor.py's _GATEWAY_REPLY_POINTER_RE) and the header of a mirrored cron delivery.
+_REPLY_POINTER_RE = re.compile(
+    r'\A(?:\[Triggering message id: [^\n]*\]\n\n)?'
+    r'\[Replying to(?: your previous message| an earlier scheduled cron delivery \([^)\n]*\))?: "(.*?)"\]\n\n',
+    re.DOTALL,
+)
+_CRON_HEADER_RE = re.compile(r"\A\s*\[Cron delivery: [^\n]*\]\n")
+# A reply this short ("go", "Do it.") names no topic; the quoted message does.
+_MIN_TOPIC_WORDS = 4
+
+
+def _unwrap_gateway_opener(text: str) -> str:
+    """Drop gateway framing from an opener; a short reply is led by what it replies to."""
+    match = _REPLY_POINTER_RE.match(text)
+    if not match:
+        return _CRON_HEADER_RE.sub("", text)
+    typed = text[match.end():].strip()
+    quoted = _CRON_HEADER_RE.sub("", match.group(1)).strip()
+    if quoted and len(typed.split()) < _MIN_TOPIC_WORDS:
+        return f"{quoted}\n{typed}"
+    return typed
 
 
 def _title_config() -> dict:
@@ -327,7 +352,7 @@ def _summarize_user_message(user_message: str) -> str:
         described = describe_skill_invocation(user_message)
     except Exception:
         logger.debug("Skill-scaffolding summary failed; titling raw", exc_info=True)
-    return strip_control_wrappers(user_message if described is None else described)
+    return strip_control_wrappers(_unwrap_gateway_opener(user_message) if described is None else described)
 
 
 def build_title_input(user_message: str, title_preview: str | None = None) -> str:
