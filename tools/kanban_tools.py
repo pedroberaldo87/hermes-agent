@@ -11,6 +11,7 @@ import functools
 import json
 import logging
 import os
+import threading
 import time
 from contextlib import ExitStack, contextmanager
 from typing import Any, Callable, Optional
@@ -642,11 +643,17 @@ def heartbeat_current_worker_from_env() -> bool:
 _COMMENT_POLL_MIN_INTERVAL_SECONDS = 6.0
 _comment_poll_last_attempt: float = 0.0
 _comment_watermark: dict[str, int] = {}
+# (task_id, comment_id) written by this process through ``kanban_comment``: the echo guard.
+# Keyed by id, not author: a chat session of the same profile signs with the same name and
+# must still be able to steer the running card. The lock spans the insert and the record so
+# a concurrent poll cannot see a row before its id is known.
+_own_comments: set[tuple[str, int]] = set()
+_own_comments_lock = threading.Lock()
 
 
 def inject_new_comments_from_env(agent: Any) -> bool:
-    """Steer new operator comments on the worker's task into ``agent``; True iff a
-    steer was injected; never raises. Own comments (``_persisted_identity``) are skipped."""
+    """Steer new comments on the worker's task into ``agent``; True iff a steer was
+    injected; never raises. Comments this process wrote itself are skipped."""
     global _comment_poll_last_attempt
     # Operator notes address the dispatcher-owned worker; a delegate_task child sharing
     # this process must neither receive them nor advance the shared watermark (#112817).
@@ -669,11 +676,13 @@ def inject_new_comments_from_env(agent: Any) -> bool:
         return False
     # Advance past everything read (including our own notes) so nothing is re-injected.
     _comment_watermark[tid] = max(c.id for c in rows)
-    # Same resolution the write side used, so a worker skips its OWN comments even
-    # when the dispatcher did not pin HERMES_PROFILE (echoed notes would otherwise
-    # re-enter the live turn as fake operator steering).
-    own = _persisted_identity()
-    fresh = [c for c in rows if (c.author or "").strip() != own and (c.body or "").strip()]
+    # A worker's own notes would otherwise re-enter the live turn as fake operator steering.
+    # Codex-runtime workers run kanban_comment in the hermes-tools MCP subprocess, so no id is
+    # recorded in this process: they keep the author check.
+    own_author = _persisted_identity() if getattr(agent, "api_mode", None) == "codex_app_server" else None
+    with _own_comments_lock:
+        fresh = [c for c in rows if (tid, c.id) not in _own_comments
+                 and (c.author or "").strip() != own_author and (c.body or "").strip()]
     if not fresh:
         return False
     lines = [f"- {c.author or 'operator'}: {c.body.strip()}" for c in fresh]
@@ -1008,7 +1017,9 @@ def _handle_comment(args: dict, **kw) -> str:
     # with what reads as a system directive. See #19713.
     author = _persisted_identity()
     with _board(args.get("board")) as (kb, conn):
-        cid = kb.add_comment(conn, tid, author=author, body=str(body))
+        with _own_comments_lock:
+            cid = kb.add_comment(conn, tid, author=author, body=str(body))
+            _own_comments.add((str(tid), cid))
         return _ok(task_id=tid, comment_id=cid)
 
 

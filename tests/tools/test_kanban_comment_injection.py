@@ -114,9 +114,61 @@ def test_skips_own_authored_comments(worker_home, monkeypatch):
     _unthrottle()
     kt.inject_new_comments_from_env(agent)  # seed
 
+    kt._handle_comment({"task_id": tid, "body": "i did a thing"})
+
+    _unthrottle()
+    assert kt.inject_new_comments_from_env(agent) is False
+    assert agent.steers == []
+
+
+def test_same_profile_note_from_another_session_is_injected(worker_home, monkeypatch):
+    """A chat session of the worker's profile signs with the same author; its note
+    still reaches the running card, while the worker's own note does not echo."""
     conn = kbc.connect()
     try:
-        kb.add_comment(conn, tid, author="worker-bot", body="i did a thing")
+        tid = kb.create_task(conn, title="same profile, other session")
+    finally:
+        conn.close()
+
+    monkeypatch.setenv("HERMES_KANBAN_TASK", tid)
+    monkeypatch.setenv("HERMES_PROFILE", "worker-bot")
+    agent = FakeAgent()
+
+    _unthrottle()
+    kt.inject_new_comments_from_env(agent)  # seed
+
+    kt._handle_comment({"task_id": tid, "body": "my own progress note"})
+    conn = kbc.connect()
+    try:
+        kb.add_comment(conn, tid, author="worker-bot", body="detail from the chat session")
+    finally:
+        conn.close()
+
+    _unthrottle()
+    assert kt.inject_new_comments_from_env(agent) is True
+    assert "detail from the chat session" in agent.steers[0]
+    assert "my own progress note" not in agent.steers[0]
+
+
+def test_codex_runtime_worker_does_not_get_its_own_comment_back(worker_home, monkeypatch):
+    """Codex workers comment from the MCP subprocess, so this process records no id."""
+    conn = kbc.connect()
+    try:
+        tid = kb.create_task(conn, title="codex echo guard")
+    finally:
+        conn.close()
+
+    monkeypatch.setenv("HERMES_KANBAN_TASK", tid)
+    monkeypatch.setenv("HERMES_PROFILE", "worker-bot")
+    agent = FakeAgent()
+    agent.api_mode = "codex_app_server"
+
+    _unthrottle()
+    kt.inject_new_comments_from_env(agent)  # seed
+
+    conn = kbc.connect()
+    try:
+        kb.add_comment(conn, tid, author="worker-bot", body="written by the MCP subprocess")
     finally:
         conn.close()
 
@@ -161,10 +213,9 @@ def test_delegated_child_in_worker_process_neither_receives_nor_consumes_notes(w
 
 
 def test_skips_own_authored_comments_without_env_profile(worker_home, monkeypatch):
-    """Own comments are skipped even when ``HERMES_PROFILE`` is absent: the
-    injection filter resolves the worker's identity the same way the persisted
-    write side does (env → ``HERMES_HOME``-derived active profile), so a worker's
-    own notes can never steer its live turn as fake operator messages."""
+    """Own comments are skipped even when ``HERMES_PROFILE`` is absent: the echo
+    guard records the written comment id, so a worker's own notes can never steer
+    its live turn as fake operator messages."""
     conn = kbc.connect()
     try:
         tid = kb.create_task(conn, title="identity echo guard")
@@ -179,14 +230,7 @@ def test_skips_own_authored_comments_without_env_profile(worker_home, monkeypatc
     _unthrottle()
     kt.inject_new_comments_from_env(agent)  # seed
 
-    identity = kt._persisted_identity()
-    assert identity != "worker"  # resolved from HERMES_HOME, not the generic label
-
-    conn = kbc.connect()
-    try:
-        kb.add_comment(conn, tid, author=identity, body="note to self")
-    finally:
-        conn.close()
+    kt._handle_comment({"task_id": tid, "body": "note to self"})
 
     _unthrottle()
     assert kt.inject_new_comments_from_env(agent) is False
