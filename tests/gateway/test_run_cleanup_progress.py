@@ -407,6 +407,45 @@ async def test_one_slow_delete_does_not_strand_the_other_bubbles(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("sent, final_id, deleted", [
+    (True, "9", ["1", "2"]),
+    (False, None, []),
+    (True, "1", ["2"]),
+])
+async def test_cleanup_follows_the_reply_delivery_verdict(sent, final_id, deleted):
+    """Bubbles stay when the reply did not send, and the reply's own id is never deleted."""
+    from gateway import run_turn_bubble_cleanup as cleanup
+    from gateway.platforms.base import SendResult
+    from gateway.platforms.base_post_delivery import delivery_verdict, run_post_delivery_callback
+
+    adapter = CleanupCaptureAdapter()
+    turn_ctx = SimpleNamespace(
+        _cleanup_adapter=adapter, _cleanup_msg_ids=["1", "2"], session_key="k", _cleanup_progress=True,
+        source=SimpleNamespace(chat_id="-1001"), run_generation=None)
+    cleanup.register_bubble_cleanup({"final_response": "done"}, turn_ctx)
+    with delivery_verdict() as verdict:
+        verdict.record(SendResult(success=sent, message_id=final_id))
+        await run_post_delivery_callback(adapter.pop_post_delivery_callback("k"), timeout=5)
+    assert sorted(d["message_id"] for d in adapter.deleted) == deleted
+
+
+@pytest.mark.asyncio
+async def test_an_attachment_dropped_in_staging_marks_the_delivery_incomplete():
+    """A file dropped before upload has no send result, yet the reply did not fully arrive."""
+    from gateway.platforms.base import MessageEvent, _ExtractedResponse
+    from gateway.platforms.base_post_delivery import delivery_verdict
+
+    adapter = CleanupCaptureAdapter()
+    event = MessageEvent(text="", source=SessionSource(platform=Platform.TELEGRAM, chat_id="-1001"))
+    extracted = _ExtractedResponse(
+        text_content="", images=[], media_files=[], local_files=[], force_document_attachments=False,
+        pre_extract="MEDIA:/report.pdf", staging_failed=True)
+    with delivery_verdict() as verdict:
+        await adapter._deliver_attachments(event, extracted, {}, anything_sent=True, record_delivery=lambda _r: None)
+    assert verdict.incomplete
+
+
+@pytest.mark.asyncio
 async def test_hung_sender_delays_the_followup_by_at_most_the_cap(monkeypatch):
     """A sender whose cancel-time flush never returns holds the handoff for the cap, not forever."""
     from gateway import run_turn_bubble_cleanup as cleanup

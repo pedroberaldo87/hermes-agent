@@ -6,7 +6,52 @@ session authority's drain, which settles every turn no adapter task brackets (``
 import asyncio
 import contextlib
 import inspect
-from typing import Any
+from contextvars import ContextVar
+from typing import Any, Iterator
+
+
+class DeliveryVerdict:
+    """What one reply's sends came to, for the post-delivery callbacks that follow them."""
+
+    def __init__(self) -> None:
+        self.incomplete = False  # a failed, partial or cancelled send
+        self.final_ids: set[str] = set()  # message ids the reply itself occupies
+
+    def record(self, result: Any) -> None:
+        if result is None:
+            return
+        if not getattr(result, "success", False):
+            self.incomplete = True
+            return
+        raw = getattr(result, "raw_response", None)
+        ids = [getattr(result, "message_id", None), *(getattr(result, "continuation_message_ids", None) or ()),
+               *((raw.get("message_ids") or ()) if isinstance(raw, dict) else ())]
+        self.final_ids.update(str(mid) for mid in ids if mid)
+
+
+_delivery_verdict: ContextVar[DeliveryVerdict | None] = ContextVar("delivery_verdict", default=None)
+
+
+def current_delivery_verdict() -> DeliveryVerdict | None:
+    return _delivery_verdict.get()
+
+
+def begin_delivery_verdict() -> DeliveryVerdict:
+    """Start a verdict for a task that delivers one reply and then ends."""
+    verdict = DeliveryVerdict()
+    _delivery_verdict.set(verdict)
+    return verdict
+
+
+@contextlib.contextmanager
+def delivery_verdict(verdict: DeliveryVerdict | None = None) -> Iterator[DeliveryVerdict]:
+    """A verdict for one reply delivered inside a longer-lived task; pass one back in to reopen it."""
+    verdict = verdict or DeliveryVerdict()
+    token = _delivery_verdict.set(verdict)
+    try:
+        yield verdict
+    finally:
+        _delivery_verdict.reset(token)
 
 
 def turn_run_generation(event: Any) -> int | None:

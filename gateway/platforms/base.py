@@ -432,7 +432,8 @@ from gateway.platforms.helpers import (
     append_text as _append_text, consume_detached_handler_exception as _consume_detached_handler_exception, defer_turn_cleanup,
     fence_state_after, reply_file_off, try_reply_file, typing_metadata_for_turn, sender_may_see_activity, typing_pause_key,
     typing_refresh_wanted, hash_for_log)
-from gateway.platforms.base_post_delivery import run_post_delivery_callback, turn_run_generation
+from gateway.platforms.base_post_delivery import (
+    begin_delivery_verdict, current_delivery_verdict, run_post_delivery_callback, turn_run_generation)
 from gateway.platforms.base_delivery_ledger import (
     finalize_final_obligation, ledger_attempted, ledger_bracket, record_final_obligation, send_ledgered_final)
 from gateway.platforms.base_exec_approval import (  # approval_kind(_scope) / is_schedule_kind / ea_key / ea_t / code_fence: published to adapters
@@ -4120,6 +4121,8 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
             force_document_attachments=extracted.force_document_attachments,
             human_delay=human_delay, metadata=metadata, record_delivery=record_delivery)
         if extracted.staging_failed:
+            if (verdict := current_delivery_verdict()) is not None:
+                verdict.incomplete = True  # a dropped attachment has no send result to record
             await live._notify_media_delivery_failure(event.source.chat_id, "", metadata=metadata)
         elif not (anything_sent or images or local_files or media_files) and extracted.pre_extract.strip():
             logger.error("[%s] response_delivery_dropped: non-empty response "
@@ -4218,9 +4221,11 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
     async def _process_message_in_task(self, event: MessageEvent, session_key: str) -> None:
         """Body of ``_process_message_background``."""
         delivery_attempted = delivery_succeeded = False  # feeds the processing-complete hook
+        verdict = begin_delivery_verdict()  # feeds the post-delivery callbacks
 
         def _record_delivery(result):
             nonlocal delivery_attempted, delivery_succeeded
+            verdict.record(result)
             if result is not None:
                 delivery_attempted = True
                 delivery_succeeded = delivery_succeeded or bool(getattr(result, "success", False))
@@ -4294,6 +4299,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                     record_delivery=_record_delivery)
             await self._release_turn_marker(event)
             processing_ok = delivery_succeeded if delivery_attempted else (not response or voice_only)
+            verdict.incomplete |= not processing_ok
             # Clean up the per-turn streaming-TTS flag.
             self._streaming_tts_completed_turns.discard(self._streaming_tts_turn_key(
                 session_key, getattr(interrupt_event, "_hermes_run_generation", None),
@@ -4314,6 +4320,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                 self._spawn_drain_task(pending_event, session_key, delay=delay)
                 return  # Drain task owns the session now.
         except asyncio.CancelledError:
+            verdict.incomplete = True
             expected = asyncio.current_task() in self._expected_cancelled_tasks
             outcome = ProcessingOutcome.CANCELLED if expected else ProcessingOutcome.FAILURE
             await self._run_processing_hook("on_processing_complete", event, outcome)
@@ -4323,6 +4330,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                 abandoned = True
                 turn_context.run(abandon_processing, self, event)
                 raise GeneratorExit from e
+            verdict.incomplete = True
             await self._run_processing_hook("on_processing_complete", event, ProcessingOutcome.FAILURE)
             logger.error("[%s] Error handling message: %s", self.name, e, exc_info=True)
             await self._notify_turn_error(event, e)

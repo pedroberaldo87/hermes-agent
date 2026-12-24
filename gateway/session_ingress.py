@@ -258,14 +258,15 @@ async def fire_post_delivery(authority, admission_id):
         _hand_back_post_delivery(authority, admission_id)
         return
     taken = _registry(authority, 'post_delivery').pop(admission_id, None)
+    verdict = _registry(authority, 'delivery_verdicts').pop(admission_id, None)
     if taken is None:
         return
     from gateway.platforms.base import _POST_DELIVERY_CALLBACK_TIMEOUT_SECONDS, _split_post_delivery_entry
-    from gateway.platforms.base_post_delivery import run_post_delivery_callback
+    from gateway.platforms.base_post_delivery import delivery_verdict, run_post_delivery_callback
     _slots, _route, entry, adapter, event = taken
     callback = _split_post_delivery_entry(entry)[1]
     # Off-turn: the owning profile's scope, and the row's own adapter scope, never the drain's.
-    with await _execution_scope(authority, None), _adapter_turn(adapter, event):
+    with await _execution_scope(authority, None), _adapter_turn(adapter, event), delivery_verdict(verdict):
         await run_post_delivery_callback(callback, _POST_DELIVERY_CALLBACK_TIMEOUT_SECONDS)
 
 
@@ -643,24 +644,30 @@ async def deliver_settled(authority, admission_id):
         return
     adapter, event, session_key, response, home = delivery
     delivered = False
-    try:
-        with await _execution_scope(authority, home), _adapter_turn(adapter, event):
-            delivered = await deliver_response(adapter, event, session_key, response)
-    except Exception:
-        logger.exception('Delivery of settled admission %s failed', admission_id)
-    finally:
-        # Held until the send returns: an empty map means every settled reply was handed over.
-        authority.pending_deliveries.pop(admission_id, None)
-        # The ledgered send already released the marker; an empty or failed send owes no more.
-        await _release_turn_marker(authority, event)
-        await close_producer_turn(
-            authority, admission_id, ProcessingOutcome.SUCCESS if delivered else ProcessingOutcome.FAILURE)
+    from gateway.platforms.base_post_delivery import delivery_verdict
+    with delivery_verdict() as verdict:
+        try:
+            with await _execution_scope(authority, home), _adapter_turn(adapter, event):
+                delivered = await deliver_response(adapter, event, session_key, response)
+        except Exception:
+            logger.exception('Delivery of settled admission %s failed', admission_id)
+        finally:
+            verdict.incomplete |= not delivered
+            if admission_id in _registry(authority, 'post_delivery'):  # read by ``fire_post_delivery``
+                _registry(authority, 'delivery_verdicts')[admission_id] = verdict
+            # Held until the send returns: an empty map means every settled reply was handed over.
+            authority.pending_deliveries.pop(admission_id, None)
+            # The ledgered send already released the marker; an empty or failed send owes no more.
+            await _release_turn_marker(authority, event)
+            await close_producer_turn(
+                authority, admission_id, ProcessingOutcome.SUCCESS if delivered else ProcessingOutcome.FAILURE)
 
 
 async def deliver_response(adapter, event, session_key, response):
     """Send a turn's reply; whether it was delivered (``_process_message_background``'s verdict:
     nothing to send, or at least one send that succeeded)."""
     from gateway.platforms.base import _thread_metadata_for_event, _mark_notify_metadata
+    from gateway.platforms.base_post_delivery import current_delivery_verdict
     from gateway.profile_scope_prefetch import prefetched_delivery_scopes
     text, ttl = adapter._unwrap_ephemeral(response)
     if not text:
@@ -677,6 +684,9 @@ async def deliver_response(adapter, event, session_key, response):
                                            metadata, ttl > 0, ttl, results.append)
         await adapter._deliver_attachments(event, extracted, metadata, anything_sent=bool(results) or voice_only,
                                            record_delivery=results.append)
+    if (verdict := current_delivery_verdict()) is not None:
+        for result in results:
+            verdict.record(result)
     if voice_only and not results:
         return True  # the voice delivered it
     return any(getattr(result, 'success', False) for result in results if result is not None)
@@ -719,6 +729,8 @@ async def dispatch_shared_busy(adapter, event, session_key, *, durable=False):
         # releases it only once the reply is ledgered (the marker moves onto ``event``).
         event._turn_marker_handoff = getattr(adapter, 'gateway_runner', None) is not None
         delivered = False
+        from gateway.platforms.base_post_delivery import begin_delivery_verdict
+        verdict = begin_delivery_verdict()
         try:
             response = await adapter._message_handler(event)
             # The ledgered send releases the marker off the event it sends, and sends by the
@@ -733,6 +745,7 @@ async def dispatch_shared_busy(adapter, event, session_key, *, durable=False):
             logger.error('[%s] Queued busy follow-up failed: %s', adapter.name, exc, exc_info=True)
             await adapter._notify_turn_error(delivery_event, exc)
         finally:
+            verdict.incomplete |= not delivered
             settle_busy_arrival(event)
             await close_observed_turn(event, delivered)
             # Clears the marker if no ledgered send did, then wakes the drain's bounded wait,

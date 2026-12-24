@@ -4,6 +4,7 @@ import asyncio
 import logging
 from typing import Any
 
+from gateway.platforms.base_post_delivery import current_delivery_verdict
 from gateway.turn_context import TurnContext
 
 logger = logging.getLogger("gateway.run")
@@ -39,7 +40,8 @@ def register_bubble_cleanup(response: Any, turn_ctx: TurnContext) -> None:
 
     The callback is async and awaits every delete, so whoever fires it (the adapter after the final
     send, or the queued-follow-up handoff before the next turn starts) waits for the deletion.
-    Failed runs keep them as breadcrumbs. Only on adapters with ``delete_message``."""
+    Failed runs, and replies that did not fully send, keep them as breadcrumbs; an id the reply
+    itself occupies is never deleted. Only on adapters with ``delete_message``."""
     adapter, ids, session_key = turn_ctx._cleanup_adapter, turn_ctx._cleanup_msg_ids, turn_ctx.session_key
     if not (
         turn_ctx._cleanup_progress and adapter is not None and ids and session_key
@@ -57,9 +59,13 @@ def register_bubble_cleanup(response: Any, turn_ctx: TurnContext) -> None:
             return False
 
     async def _cleanup_temp_bubbles() -> None:
-        failed = sum(not ok for ok in await asyncio.gather(*(_delete(mid) for mid in ids_snapshot)))
+        verdict = current_delivery_verdict()
+        if verdict is not None and verdict.incomplete:
+            return
+        doomed = [mid for mid in ids_snapshot if verdict is None or str(mid) not in verdict.final_ids]
+        failed = sum(not ok for ok in await asyncio.gather(*(_delete(mid) for mid in doomed)))
         if failed:
             logger.info("Temp bubble cleanup for session %s: %d of %d deletes failed",
-                        session_key, failed, len(ids_snapshot))
+                        session_key, failed, len(doomed))
 
     adapter.register_post_delivery_callback(session_key, _cleanup_temp_bubbles, generation=turn_ctx.run_generation)
