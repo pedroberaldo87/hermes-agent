@@ -254,7 +254,10 @@ export function mergeDelegateRows(
     const matched = byGoal[index] ?? (sameShape ? claim(c => ours(row, c) && c.taskIndex === index) : undefined)
 
     // The row keeps its call's id, so a durable outcome can still settle a live child left waiting.
-    return matched ? { ...fromSubagent(matched, row.id, row.goal), delegationId: row.delegationId } : row
+    // Nor does a live child that never reported a model erase the one the call's result recorded.
+    return matched
+      ? { ...fromSubagent(matched, row.id, row.goal), delegationId: row.delegationId, model: matched.model || row.model }
+      : row
   })
 }
 

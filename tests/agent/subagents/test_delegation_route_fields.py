@@ -169,6 +169,14 @@ def test_labelled_route_result_reports_what_the_child_ran_on():
         "reasoning_effort": "none", "service_tier": "normal"}
 
 
+def test_failed_child_entry_still_names_the_childs_model():
+    from agent.subagents.child_run import _fabricated_entry
+
+    child = MagicMock(model="qwen3-local", _delegate_route=None)
+
+    assert _fabricated_entry(0, "error", "boom", child)["model"] == "qwen3-local"
+
+
 def test_every_backend_routed_result_names_its_backend_and_the_default_keeps_its_shape():
     """An unlabelled backend route still reports its backend and what ran; the default backend's children leave the
     result entry exactly as before."""

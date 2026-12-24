@@ -129,7 +129,8 @@ def _fabricated_entry(idx: int, status: str, error: str, child: Any, duration: f
     """Result entry for a child that raised, never finished, or was abandoned."""
     entry = {
         "task_index": idx, "status": status, "summary": None, "error": error, "api_calls": 0,
-        "duration_seconds": duration, "_child_role": getattr(child, "_delegate_role", None),
+        "duration_seconds": duration, "model": _str_or_none(getattr(child, "model", None)),
+        "_child_role": getattr(child, "_delegate_role", None),
     }
     route = _route_report(child)
     if route is not None:
@@ -1287,6 +1288,7 @@ class _ChildRun:
             # How long the child had been silent when the wait ended: distinguishes a slow provider from a runaway
             # without transcript forensics (#116001).
             "last_event_age": _child_last_event_age(child) if is_timeout else None,
+            "model": _str_or_none(getattr(child, "model", None)),
             "_child_role": getattr(child, "_delegate_role", None),
             "diagnostic_path": diagnostic_path,
         }

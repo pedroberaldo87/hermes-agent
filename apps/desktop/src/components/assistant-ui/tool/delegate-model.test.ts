@@ -141,6 +141,18 @@ describe('mergeDelegateRows', () => {
     })
   })
 
+  it('keeps the settled result model when the live child reports none', () => {
+    const rows = delegateRowsFromCall(
+      { tasks: [{ goal: 'Research Cursor' }] },
+      { results: [{ status: 'completed', model: 'anthropic/claude-opus-5' }] },
+      'call-1'
+    )
+
+    const merged = mergeDelegateRows(rows, [subagent({ status: 'completed' })], 'call-1')
+
+    expect(merged[0]!.model).toBe('anthropic/claude-opus-5')
+  })
+
   it('never lets a second delegation claim another call\u2019s workers', () => {
     const rows = delegateRowsFromCall({ tasks: [{ goal: 'C' }] }, undefined, 'call-2')
 
