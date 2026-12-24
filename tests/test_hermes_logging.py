@@ -67,6 +67,29 @@ def hermes_home(tmp_path, monkeypatch):
     return home
 
 
+def test_concurrent_adds_of_one_log_register_a_single_handler(tmp_path, monkeypatch):
+    both_past_dedupe = threading.Barrier(2)
+    build = hermes_logging._new_file_handler
+
+    def slow_build(*args, **kwargs):
+        try:
+            both_past_dedupe.wait(timeout=2)  # only reached twice if the dedupe is not atomic
+        except threading.BrokenBarrierError:
+            pass
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(hermes_logging, "_new_file_handler", slow_build)
+    add = lambda: hermes_logging._add_rotating_handler(
+        tmp_path / "agent.log", level=logging.INFO, max_bytes=1024, backup_count=1,
+        formatter=logging.Formatter("%(message)s"))
+    threads = [threading.Thread(target=add) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert len(hermes_logging._queued_file_handlers) == 1
+
+
 @pytest.fixture
 def liveness_clock(monkeypatch):
     """Drive the router's liveness-check clock so tests can cross the recheck interval

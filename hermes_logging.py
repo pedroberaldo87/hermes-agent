@@ -908,6 +908,9 @@ _queue_atexit_registered = False
 # another thread (gateway init vs a plugin/CLI path); without this, two
 # threads can interleave stop()/reassign/start() and leave two live listeners.
 _queue_state_lock = threading.Lock()
+# Makes _add_rotating_handler's path dedupe and registration one step. Separate from
+# _queue_state_lock: building a handler takes logging._lock, which must not nest inside it.
+_add_handler_lock = threading.Lock()
 
 
 class _NonFormattingQueueHandler(QueueHandler):
@@ -1107,36 +1110,37 @@ def _add_rotating_handler(
 ) -> None:
     """Register a queued ``RotatingFileHandler`` for *path*; idempotent per resolved path."""
     resolved = path.resolve()
-    for existing in _queued_file_handlers:
-        # Already attached directly, or already covered by the profile router — for its default
-        # home or any profile home it routes (a bare handler beside it would take every record).
-        if getattr(existing, "_hermes_routed_log_path", None) == resolved or (
-            isinstance(existing, RotatingFileHandler)
-            and Path(getattr(existing, "baseFilename", "")).resolve() == resolved
-        ):
-            return
-        if isinstance(existing, _ProfileRoutingFileHandler) and existing._filename == resolved.name and (
-            resolved.parent.parent == existing._default_home or resolved.parent.parent in existing._profile_homes
-        ):
-            return
-    handler = _new_file_handler(
-        path, level=level, max_bytes=max_bytes, backup_count=backup_count, formatter=formatter,
-    )
-    if log_filter is not None:
-        handler.addFilter(log_filter)
-    # Routing already on (a second home adopted earlier): a component log added now —
-    # ``mode="gateway"`` after the fact — must route too, or it takes every home's records.
-    routers = [h for h in _queued_file_handlers if isinstance(h, _ProfileRoutingFileHandler)]
-    if routers:
-        homes: set[Path] = set()
-        for router in routers:
-            homes.add(router._default_home)
-            homes.update(router._profile_homes)
-        routed = _ProfileRoutingFileHandler(handler, sorted(homes))
-        _quietly(handler.close)
-        handler = routed
-    # Queue, not ``addHandler``: the rotation-lock wait never runs on the caller's thread.
-    _register_queued_handler(handler)
+    with _add_handler_lock:
+        for existing in _queued_file_handlers:
+            # Already attached directly, or already covered by the profile router — for its default
+            # home or any profile home it routes (a bare handler beside it would take every record).
+            if getattr(existing, "_hermes_routed_log_path", None) == resolved or (
+                isinstance(existing, RotatingFileHandler)
+                and Path(getattr(existing, "baseFilename", "")).resolve() == resolved
+            ):
+                return
+            if isinstance(existing, _ProfileRoutingFileHandler) and existing._filename == resolved.name and (
+                resolved.parent.parent == existing._default_home or resolved.parent.parent in existing._profile_homes
+            ):
+                return
+        handler = _new_file_handler(
+            path, level=level, max_bytes=max_bytes, backup_count=backup_count, formatter=formatter,
+        )
+        if log_filter is not None:
+            handler.addFilter(log_filter)
+        # Routing already on (a second home adopted earlier): a component log added now —
+        # ``mode="gateway"`` after the fact — must route too, or it takes every home's records.
+        routers = [h for h in _queued_file_handlers if isinstance(h, _ProfileRoutingFileHandler)]
+        if routers:
+            homes: set[Path] = set()
+            for router in routers:
+                homes.add(router._default_home)
+                homes.update(router._profile_homes)
+            routed = _ProfileRoutingFileHandler(handler, sorted(homes))
+            _quietly(handler.close)
+            handler = routed
+        # Queue, not ``addHandler``: the rotation-lock wait never runs on the caller's thread.
+        _register_queued_handler(handler)
 
 
 def _read_logging_config():
