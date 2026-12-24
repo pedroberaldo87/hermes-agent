@@ -1,11 +1,12 @@
 import { useStore } from '@nanostores/react'
-import { type ReactNode, useId } from 'react'
+import { type ReactNode, useEffect, useId, useState } from 'react'
 
 import { AgentOrb } from '@/components/ui/agent-orb'
 import { Codicon } from '@/components/ui/codicon'
 import { RowButton } from '@/components/ui/row-button'
 import { OverflowTip, Tip } from '@/components/ui/tooltip'
 import { $pluginRecords } from '@/contrib/plugins-store'
+import { useI18n } from '@/i18n'
 import { qualifiedAgentLabel } from '@/lib/machine-label'
 import { useStoreSelector, useStoresSelector } from '@/lib/use-session-slice'
 import { $openBotChat, $pendingBotOpen } from '@/plugins/hermes-bots/bot-state'
@@ -13,12 +14,13 @@ import { CANONICAL_CHAT_TITLE } from '@/plugins/hermes-bots/canonical-chat'
 import { $lastRoster, botRosterKey } from '@/plugins/hermes-bots/data'
 import { openRosterBot } from '@/plugins/hermes-bots/roster-actions'
 import { botWorkspaceOwnerKey } from '@/plugins/hermes-bots/routing'
-import { hydrateRosterBot } from '@/plugins/hermes-bots/row-helpers'
+import { hydrateRosterBot, WORKER_ACTIVE_WINDOW_S, workerActiveAt } from '@/plugins/hermes-bots/row-helpers'
 import { ID as BOT_MODE_ID } from '@/plugins/hermes-bots/shared'
 import { recordIaAction } from '@/store/ia-metrics'
 import { $focusedStoredSessionId } from '@/store/session-focus'
 import { $sessionTiles } from '@/store/session-states'
 
+import { PortalCollapsedRollup } from './portal/portal-collapsed-rollup'
 import { startSimplifiedAgentSession } from './simplified-new-session-model'
 import type { SimplifiedAgent } from './use-simplified-agents'
 
@@ -72,6 +74,42 @@ interface SimplifiedBotChatRowProps {
   onOpen?: () => void
 }
 
+/** A kanban/tool worker never shows in the agent's chats, so the card draws it from the roster. */
+function useWorkerRollup(lastActive: number, working: boolean, slotKey: string): ReactNode {
+  const { t } = useI18n()
+  const [, setExpired] = useState(0)
+
+  // An unchanged roster publishes nothing, so a worker that stopped has to age out on a timer.
+  useEffect(() => {
+    if (!working) {
+      return
+    }
+
+    const id = setTimeout(
+      () => setExpired(count => count + 1),
+      Math.max(0, (lastActive + WORKER_ACTIVE_WINDOW_S) * 1000 - Date.now())
+    )
+
+    return () => clearTimeout(id)
+  }, [lastActive, working])
+
+  if (!working) {
+    return null
+  }
+
+  return (
+    <>
+      <PortalCollapsedRollup
+        align="start"
+        className="portal-collapsed-rollup--agent"
+        slotKey={slotKey}
+        summary={{ dominant: 'working', needsInput: 0, running: 0, working: 1 }}
+      />
+      <span className="sr-only">{t.sidebar.row.rollupWorking(1)}</span>
+    </>
+  )
+}
+
 export function SimplifiedBotChatRow({
   agent,
   appearance = 'card',
@@ -102,7 +140,13 @@ export function SimplifiedBotChatRow({
   )
 
   const key = botRosterKey(bot)
-  const subtitle = summary || restingSubtitle(appearance, count, bot.description, fallbackSummary)
+  const workerRollup = useWorkerRollup(
+    bot.worker_session?.last_active || 0,
+    appearance === 'card' && workerActiveAt(bot),
+    `worker:${key}`
+  )
+
+  const subtitle = summary || workerRollup || restingSubtitle(appearance, count, bot.description, fallbackSummary)
   const loading = pending?.key === key
 
   // This row's own flag, not the focused id: opening any chat re-renders only the rows it lights.

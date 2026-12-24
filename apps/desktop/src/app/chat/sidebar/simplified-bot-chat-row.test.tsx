@@ -41,6 +41,23 @@ afterEach(() => {
   $pluginRecords.set({})
 })
 
+it('shows a live kanban worker on the card and drops it when the worker goes quiet', () => {
+  vi.useFakeTimers()
+
+  try {
+    $lastRoster.set([
+      { name: 'alpha', connectionId: 'remote', worker_session: { last_active: Date.now() / 1000 } } as RosterRow
+    ])
+    render(<SimplifiedBotChatRow agent={agent} />)
+    expect(document.querySelector('[data-slot="collapsed-live-rollup"]')).not.toBeNull()
+
+    act(() => vi.advanceTimersByTime(151_000))
+    expect(document.querySelector('[data-slot="collapsed-live-rollup"]')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('only opens on click and preserves the exact gateway and target profile', () => {
   render(<SimplifiedBotChatRow agent={agent} />)
   expect(openRosterBot).not.toHaveBeenCalled()
