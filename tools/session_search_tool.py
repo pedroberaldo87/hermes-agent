@@ -662,16 +662,17 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
         title_started = _coerce_started_ts(title_meta.started_at if title_meta else None)
         if {title_sid, title_root} & excluded_roots or not _in_time_window(title_started, after_ts, before_ts):
             title_result = None
-    raw_results, err = _loud(lambda: _search_rows(
-        persistence, query, role_filter, _DISCOVER_SCAN_LIMIT, sort, after_ts, before_ts,
-        exclude_sources=list(_HIDDEN_SESSION_SOURCES), sender_scope=scope), "FTS5 search failed: %s", "Search failed")
+    # Demoted (cron) rows are scanned separately and appended: sharing one capped scan let a high-volume cron
+    # corpus fill it and starve the user's own sessions before any demotion could help (#19434).
+    def _scan(**narrow):
+        return _search_rows(persistence, query, role_filter, _DISCOVER_SCAN_LIMIT, sort, after_ts, before_ts,
+                            sender_scope=scope, **narrow)
+
+    raw_results, err = _loud(lambda: [
+        *_scan(exclude_sources=[*_HIDDEN_SESSION_SOURCES, *_DEMOTED_SESSION_SOURCES]),
+        *_scan(source_filter=list(_DEMOTED_SESSION_SOURCES))], "FTS5 search failed: %s", "Search failed")
     if err:
         return err
-    # Demote cron rows below interactive ones BEFORE dedup so a high-volume cron corpus
-    # can't starve the user's own sessions out of the top `limit`; stable sort keeps BM25
-    # order within each class.
-    raw_results = sorted(raw_results, key=lambda r: (r.source or "") in _DEMOTED_SESSION_SOURCES)
-    # See #19434.
     if not raw_results and not title_result:
         return _discover_payload(persistence, query, detail, [], message=(
             "No matching sessions found. FTS5 ANDs all terms by default — "

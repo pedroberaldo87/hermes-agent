@@ -908,6 +908,16 @@ class TestCronDemotion:
         assert result["results"][0]["source"] == "telegram"
         assert result["results"][0]["session_id"] == "s_user"
 
+    def test_cron_rows_do_not_fill_the_scan_window(self, db, persistence, monkeypatch):
+        """More newer cron matches than the scan cap must not hide the interactive session."""
+        import tools.session_search_tool as tool
+
+        self._seed_cron_and_interactive(db)
+        monkeypatch.setattr(tool, "_DISCOVER_SCAN_LIMIT", 4)
+        result = json.loads(session_search(
+            query="venom project", limit=1, sort="newest", db=db, persistence=persistence))
+        assert result["results"][0]["session_id"] == "s_user"
+
     def test_cron_still_reachable_when_only_match(self, db, persistence):
         """Demotion must not exclude cron — when only cron matches, it still
         comes back."""
