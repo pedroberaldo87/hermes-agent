@@ -33,8 +33,21 @@ def chat_process_ids(session_keys: Iterable[str], conversation_ids: Iterable[obj
 
 def _kill(ids: frozenset[str]) -> int:
     from terminal_backends.process_registry import process_registry
-    results = [process_registry.kill_process(pid, source="gateway.stop", consume_output=False) for pid in ids]
-    return sum(r.get("status") in {"killed", "already_exited"} and "scope_stop_failed" not in r for r in results)
+    # A stopped process must not wake the chat. Mark every one before the first signal: its reader
+    # can publish the exit while the kill is still waiting out the grace period. Only the automatic
+    # delivery is suppressed; the output and exit status stay readable through poll/log.
+    with process_registry._lock:
+        silenced = ids - process_registry._completion_consumed
+        process_registry._completion_consumed.update(silenced)
+    stopped = 0
+    for pid in ids:
+        result = process_registry.kill_process(pid, source="gateway.stop", consume_output=False)
+        if result.get("status") in {"killed", "already_exited"} and "scope_stop_failed" not in result:
+            stopped += 1
+        elif pid in silenced:  # still running: its eventual completion is news again
+            with process_registry._lock:
+                process_registry._completion_consumed.discard(pid)
+    return stopped
 
 
 async def stop_chat_processes(ids: frozenset[str]) -> int:
