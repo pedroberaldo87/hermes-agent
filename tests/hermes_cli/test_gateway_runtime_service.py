@@ -738,6 +738,8 @@ def test_refusal_names_the_blocking_system_unit(tmp_path, monkeypatch, hooks, re
     with pytest.raises(service.RuntimeStartError) as refused:
         service.discover_existing_gateway_service(home, deadline=time.monotonic() + 5)
 
+    # The faked uid moves the account home off tmp_path, so the unit name carries a suffix.
+    suffix = service.service_suffix(home)
     assert refused.value.reason == reason
-    assert "hermes-gateway.service (system scope)" in refused.value.detail
+    assert f"hermes-gateway{'-' + suffix if suffix else ''}.service (system scope)" in refused.value.detail
     assert needle in refused.value.detail
