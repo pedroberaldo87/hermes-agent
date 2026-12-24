@@ -33,7 +33,7 @@ If you haven't completed Phase 1, you cannot propose fixes.
 
 The feedback loop is the debugging work. Before reading code to build a theory, create or identify a **tight** command that can go red on the user's exact symptom and green when the bug is fixed. A tight loop is fast, deterministic, agent-runnable, and specific enough to catch this bug — not merely "doesn't crash".
 
-When a clean repro is hard, spend disproportionate effort building the loop. Guessing without a red-capable loop is the failure mode this skill exists to prevent.
+When a clean repro is hard, spend disproportionate effort building the loop, within the resource limits below. Guessing without a red-capable loop is the failure mode this skill exists to prevent.
 
 ## When to Use
 
@@ -103,7 +103,9 @@ You MUST complete each phase before proceeding to the next.
 - Make the signal sharper: assert the exact symptom, not generic success.
 - Make it more deterministic: pin time, seed randomness, isolate filesystem, freeze network.
 
-For non-deterministic bugs, the immediate goal is a higher reproduction rate, not perfection. Run the trigger 100x, parallelize, add stress, narrow timing windows, or inject sleeps. A 50% flake is debuggable; a 1% flake usually is not.
+For non-deterministic bugs, the immediate goal is a higher reproduction rate, not perfection. Repeat the trigger a bounded number of times, narrow timing windows, inject sleeps or delays inside the test fixture, force the ordering with synchronization, or use a fake clock. A 50% flake is debuggable; a 1% flake usually is not.
+
+**The host is shared.** Other agents, builds and tests may be running on it, and saturating it makes their results flaky too. Do not start CPU burners, stress tools or unbounded parallel runs. If only synthetic load can answer the question, ask the user first and state the number of processes and the time limit; a task that asks for a reproduction is not that approval. If bounded attempts do not reproduce it, record it as a timing or environmental finding with the evidence you have and move on to reading the code.
 
 **Action:** Use the `terminal` tool to run the tight loop:
 
@@ -177,7 +179,7 @@ search_files("variable_name\\s*=", path="src/", file_glob="*.py")
 - [ ] Error messages fully read and understood
 - [ ] A tight loop command exists and has been run at least once
 - [ ] Loop is red-capable: it asserts the user's exact symptom, not a nearby failure
-- [ ] Loop is deterministic, or a flaky bug has a high enough reproduction rate to debug
+- [ ] Loop is deterministic, or a flaky bug has a high enough reproduction rate to debug (or bounded attempts did not get there and that is recorded as a timing or environmental finding)
 - [ ] Recent changes identified and reviewed
 - [ ] Evidence gathered (logs, state, data flow)
 - [ ] Problem isolated to specific component/code
