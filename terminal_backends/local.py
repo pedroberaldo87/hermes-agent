@@ -1002,17 +1002,41 @@ def _make_run_env(env: dict) -> dict:
     # terminal backend), and it wins over the login snapshot's seat DISPLAY; a user who wants their own
     # seat uses an inline ``DISPLAY=:0 cmd`` prefix, which bash applies after this env. Empty (or module
     # missing) → the seat env passes through untouched.
-    try:
-        from bots.desktop.runtime import host_published_env
-        published = host_published_env()
-    except Exception:
-        published = {}
-    if published:
-        run_env.update(published)
-        run_env.pop("WAYLAND_DISPLAY", None)  # X11 desktop; a leaked Wayland socket flips GTK/Chromium backends
+    _overlay_bot_screen_env(run_env, _bot_screen_env())
     # A `hermes chat -q` this command runs is this turn's request, not a person's (agent.turn_lineage).
     mark_turn_child_env(run_env)
     return run_env
+
+
+def _bot_screen_env() -> dict[str, str]:
+    """What this profile's host-side Bot Desktop publishes; empty when down or unavailable."""
+    try:
+        from bots.desktop.runtime import host_published_env
+        return host_published_env()
+    except Exception:
+        return {}
+
+
+def _overlay_bot_screen_env(run_env: dict, published: dict) -> None:
+    if published:
+        run_env.update(published)
+        run_env.pop("WAYLAND_DISPLAY", None)  # X11 desktop; a leaked Wayland socket flips GTK/Chromium backends
+
+
+def _with_background_bot_screen_env(run_env: dict) -> dict:
+    """The background-spawn half of the overlay: display, auth and session bus only, never the screen's
+    ``XDG_*`` directories."""
+    published = _bot_screen_env()
+    _overlay_bot_screen_env(run_env, {
+        key: published[key] for key in ("DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS") if key in published})
+    return run_env
+
+
+def _keep_bot_screen_bus(argv: list[str]) -> list[str]:
+    """``systemd-run --user`` needs the user bus in its own environment; re-apply the Bot Desktop's private
+    bus to the command inside the scope."""
+    bus = _bot_screen_env().get("DBUS_SESSION_BUS_ADDRESS")
+    return ["env", f"DBUS_SESSION_BUS_ADDRESS={bus}", *argv] if bus else argv
 
 
 # --- Hermes venv / repo-root detection (module-level, computed once) ---

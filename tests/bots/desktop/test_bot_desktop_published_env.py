@@ -217,6 +217,26 @@ def test_gateway_hosted_screen_still_merges_into_local_children(gateway_screen, 
     assert {k: run_env[k] for k in gateway_screen} == gateway_screen
 
 
+def test_gateway_hosted_screen_reaches_background_spawns(gateway_screen, monkeypatch):
+    from terminal_backends import process_registry
+
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    env = process_registry.ProcessRegistry._spawn_env({})
+    assert {k: env.get(k) for k in gateway_screen} == gateway_screen
+    assert "WAYLAND_DISPLAY" not in env
+
+    # Under a systemd scope the spawn env carries the user bus, so the screen's bus is re-applied inside it.
+    monkeypatch.setattr(process_registry, "_IS_LINUX", True)
+    monkeypatch.setattr(process_registry, "_is_supervised_gateway_process", lambda: True)
+    monkeypatch.setattr(process_registry, "_systemd_run_user_scope_available", lambda: True)
+    monkeypatch.setattr(process_registry, "_build_systemd_scope_argv", lambda argv, **_kw: argv)
+    monkeypatch.setattr(process_registry, "_find_shell", lambda: "/bin/bash")
+    session = process_registry.ProcessSession(id="s", command="true")
+    argv = process_registry.ProcessRegistry._scope_argv(None, session, "true", "s", "Local")
+    assert argv[:2] == ["env", f"DBUS_SESSION_BUS_ADDRESS={gateway_screen['DBUS_SESSION_BUS_ADDRESS']}"]
+
+
 def test_processes_inside_the_backend_still_receive_the_published_values(sandbox_screen, backend, monkeypatch):
     backend["env_file"] = _env_file(LAUNCHER_VALUES)  # exactly what the launcher writes
     assert runtime.published_env() == LAUNCHER_VALUES
