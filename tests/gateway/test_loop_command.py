@@ -1,6 +1,7 @@
 """Gateway /loop command tests — dispatch, routing capture, mid-run guard."""
 
 import asyncio
+import contextlib
 import logging
 import threading
 import time
@@ -454,3 +455,44 @@ async def test_loop_wakeup_watcher_gates_profile_scope_on_active_loops(loop_env,
             f"unavailable store must fall back to the historical scan; got {entered}")
     finally:
         work_db.close()
+
+
+@pytest.mark.asyncio
+async def test_loop_wakeup_watcher_skips_the_idle_launch_scope_once_multiplexed(loop_env, monkeypatch):
+    """An idle launch profile must not pay for its runtime scope on every tick; one holding an
+    active loop must still be scanned."""
+    entered = []
+
+    @contextlib.asynccontextmanager
+    async def _spy_launch_scope():
+        entered.append(True)
+        yield
+
+    monkeypatch.setattr(
+        "tui_gateway.launch_profile_policy.async_launch_profile_scope_if_multiplexed", _spy_launch_scope)
+    runner = _make_runner()
+    runner._running_agents = {}
+    orig_sleep = asyncio.sleep
+
+    async def _run_one_tick():
+        runner._running = True
+        calls = {"n": 0}
+
+        async def _one_pass_sleep(delay):
+            calls["n"] += 1
+            if calls["n"] >= 2:  # 5s connect grace, then exactly one scan pass
+                runner._running = False
+            return await orig_sleep(0)
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(asyncio, "sleep", _one_pass_sleep)
+            mp.setattr("agent.secret_scope.is_multiplex_active", lambda: True)
+            await asyncio.wait_for(
+                GatewayRunner._loop_wakeup_watcher(runner, interval=0), timeout=5)
+
+    await _run_one_tick()
+    assert entered == [], "idle launch scope must not be entered"
+
+    await GatewayRunner._handle_loop_command(runner, _make_event("/loop 5m poll CI"))
+    await _run_one_tick()
+    assert entered == [True], "a launch profile with an active loop must still be scanned"

@@ -155,7 +155,8 @@ def run_canonical_job(job, *, extra_prompt=None, cancel_event=None, execution_id
     async def poll(call, receipt):
         delay, progress = .1, None
         while True:
-            if cancel_event is not None and cancel_event.is_set():
+            # Off the loop: an operator cancel is a marker file, and a slow read would stall every connection.
+            if cancel_event is not None and await asyncio.to_thread(cancel_event.is_set):
                 await call('cancel', receipt)
             state = await call('status', receipt)
             if state.get('progress_at') not in (None, progress):

@@ -71,6 +71,18 @@ def profile_has_pending_handoff(profile_home: Path) -> bool:
     return _gate(profile_home, lambda store: store.coordination.has_pending_handoffs())
 
 
+def gate_home(profile_home: Optional[Path]) -> Optional[Path]:
+    """The home whose store to probe before a poll enters its scope. ``None`` (the launch profile) binds
+    a scope only once the process multiplexes; before that there is nothing to skip."""
+    if profile_home is not None:
+        return profile_home
+    from agent.secret_scope import is_multiplex_active
+    if not is_multiplex_active():
+        return None
+    from hermes_constants import get_process_hermes_home
+    return Path(get_process_hermes_home())
+
+
 async def off_loop_gate(runner: object, probe: Callable[[], bool]) -> bool:
     """Run a sync gate through the runner's executor hop. Runners without one (bare test stand-ins
     for the handoff watcher) keep the historical always-enter behaviour."""
