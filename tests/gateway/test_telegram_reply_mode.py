@@ -188,6 +188,13 @@ class TestDMTopicFallbackReplyToMode:
         )
         assert result == 999
 
+    def test_media_send_drops_explicit_anchor_when_off(self, adapter_factory):
+        """Voice/photo/document sends carry no reply anchor under reply_to_mode='off'."""
+        adapter = adapter_factory(reply_to_mode="off")
+        _, kwargs = adapter._media_send_kwargs("100", "999", self.DM_TOPIC_METADATA)
+        assert kwargs.get("reply_to_message_id") is None
+        assert kwargs.get("message_thread_id") == 42
+
     # -- _thread_kwargs_for_send classmethod --
 
     def test_thread_kwargs_suppressed_reply_anchor_when_off(self):
