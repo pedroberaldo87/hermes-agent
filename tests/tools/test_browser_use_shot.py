@@ -5,6 +5,7 @@ Chrome draws no frame for a hidden tab, and Browser Use cloud never answers a pn
 ``browser_exec`` below runs the real harness CLI it launches in production; only the daemon transport
 is faked.
 """
+import base64
 import json
 import os
 import sys
@@ -243,3 +244,32 @@ def test_autospawn_route_activates_only_when_the_harness_actually_reached_cloud(
     assert result.get("success") is True, result.get("stderr") or result
     activations = [c["targetId"] for c in calls if c["method"] == "Target.activateTarget"]
     assert activations == (["T1", "T2"] if daemon_kind == "cloud" else []), calls
+
+
+def test_cloud_upload_file_sends_the_local_bytes_not_the_local_path(tmp_path):
+    """A cloud browser cannot read this machine's disk: the file travels as data."""
+    from tools import browser_use_shot as shot
+
+    source = tmp_path / "resume.txt"
+    source.write_bytes(b"x" * (shot._UPLOAD_CHUNK_BYTES + 1))
+    calls = []
+
+    def cdp(method, **params):
+        calls.append((method, params))
+        return {"DOM.getDocument": {"root": {"nodeId": 1}}, "DOM.querySelector": {"nodeId": 2},
+                "DOM.resolveNode": {"object": {"objectId": "el"}}}.get(method, {})
+
+    def harness(*_args, **_kwargs):
+        raise AssertionError("the harness helper sends a local path")
+    harness.__module__ = "browser_harness.helpers"
+    helpers = SimpleNamespace(cdp=cdp, upload_file=harness, capture_screenshot=None, new_tab=None,
+                              current_tab=None)
+
+    shot.install(helpers, activate=shot.ACTIVATE_ALWAYS)
+    helpers.upload_file("#f", source)
+
+    sent = [p["arguments"][0]["value"] for _m, p in calls
+            if p.get("functionDeclaration") == shot._UPLOAD_PUSH_JS]
+    assert b"".join(base64.b64decode(part) for part in sent) == source.read_bytes()
+    assert calls[-1][1]["arguments"][0]["value"] == [{"name": "resume.txt", "chunks": 2, "type": "text/plain"}]
+    assert "DOM.setFileInputFiles" not in [method for method, _p in calls]

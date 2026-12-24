@@ -15,6 +15,7 @@ import hashlib
 import io
 import json
 import logging
+import mimetypes
 import os
 import tempfile
 from typing import Any, Callable, Optional
@@ -107,6 +108,66 @@ def make_new_tab(new_tab: Callable[..., Any], cdp: Callable[..., Any],
                 _log.warning("new_tab: Target.activateTarget failed, tab left in background: %s", e)
         return tid
     return new_tab_in_front
+
+
+# The harness IPC carries one JSON line per call, so file bytes travel in small pieces.
+_UPLOAD_CHUNK_BYTES = 24 * 1024
+_UPLOAD_MAX_BYTES = 20 * 1024 * 1024
+_UPLOAD_PUSH_JS = "function(chunk) { (this.__hermesUpload = this.__hermesUpload || []).push(chunk); }"
+_UPLOAD_RESET_JS = "function() { delete this.__hermesUpload; }"
+_UPLOAD_COMMIT_JS = """function(files) {
+  const chunks = this.__hermesUpload || [];
+  delete this.__hermesUpload;
+  if (this.type !== 'file') throw new Error('not a file input');
+  if (files.length > 1 && !this.multiple) throw new Error('file input does not accept multiple files');
+  const transfer = new DataTransfer();
+  let next = 0;
+  for (const file of files) {
+    const parts = chunks.slice(next, next += file.chunks).map(
+      (part) => Uint8Array.from(atob(part), (c) => c.charCodeAt(0)));
+    transfer.items.add(new File(parts, file.name, {type: file.type}));
+  }
+  this.files = transfer.files;
+  this.dispatchEvent(new Event('input', {bubbles: true}));
+  this.dispatchEvent(new Event('change', {bubbles: true}));
+}"""
+
+
+def make_upload_file(upload_file: Callable[..., Any], cdp: Callable[..., Any],
+                     remote: Callable[[], bool]) -> Callable[..., Any]:
+    def upload_local_file(selector, path):
+        """Put local file(s) on the file input matching selector. path is one path or a list."""
+        if not remote():
+            return upload_file(selector, path)
+        # DOM.setFileInputFiles names files on the browser's own disk, which does not hold ours.
+        paths = [os.fspath(p) for p in (path if isinstance(path, (list, tuple)) else [path])]
+        if sum(os.path.getsize(p) for p in paths) > _UPLOAD_MAX_BYTES:
+            raise RuntimeError(f"upload_file: a cloud browser takes at most {_UPLOAD_MAX_BYTES >> 20} MB per call")
+        root = cdp("DOM.getDocument", depth=-1)["root"]["nodeId"]
+        node = cdp("DOM.querySelector", nodeId=root, selector=selector)["nodeId"]
+        if not node:
+            raise RuntimeError(f"no element for {selector}")
+        element = cdp("DOM.resolveNode", nodeId=node)["object"]["objectId"]
+
+        def call(function: str, *values: Any) -> None:
+            reply = cdp("Runtime.callFunctionOn", objectId=element, functionDeclaration=function,
+                        arguments=[{"value": value} for value in values])
+            if failure := reply.get("exceptionDetails"):
+                detail = (failure.get("exception") or {}).get("description") or failure.get("text")
+                raise RuntimeError(f"upload_file: {detail}")
+
+        call(_UPLOAD_RESET_JS)
+        files = []
+        for local in paths:
+            chunks = 0
+            with open(local, "rb") as source:
+                while data := source.read(_UPLOAD_CHUNK_BYTES):
+                    call(_UPLOAD_PUSH_JS, base64.b64encode(data).decode("ascii"))
+                    chunks += 1
+            files.append({"name": os.path.basename(local), "chunks": chunks,
+                          "type": mimetypes.guess_type(local)[0] or "application/octet-stream"})
+        call(_UPLOAD_COMMIT_JS, files)
+    return upload_local_file
 
 
 def _is_harness_helper(fn: Any) -> bool:
@@ -254,6 +315,8 @@ def install(helpers: Any, activate: str = ACTIVATE_NEVER) -> None:
                                                              activate_hidden=check)
     if activate != ACTIVATE_NEVER and _is_harness_helper(helpers.new_tab):
         helpers.new_tab = make_new_tab(helpers.new_tab, helpers.cdp, activate=check)
+    if activate != ACTIVATE_NEVER and _is_harness_helper(getattr(helpers, "upload_file", None)):
+        helpers.upload_file = make_upload_file(helpers.upload_file, helpers.cdp, remote=check)
 
 
 _HARNESS_MODULE_ARGS = ["-m", "browser_harness.run"]
