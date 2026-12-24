@@ -347,9 +347,47 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
   const selectedPinnedId = useStoreSelector($selectedStoredSessionId, id =>
     id && pinnedBase.some(row => row.id === id) ? id : null
   )
+  // Which gateway each connection reaches, by its install id: the roster's live answer, else the one
+  // the registry recorded. Two connections to one gateway share it. A connection is unusable while
+  // unreachable or signed out: it may list the chat but cannot open it.
+  const gateway = useMemo(() => {
+    const ids = new Map<string, string>()
+    const unusable = new Set<string>()
+
+    for (const connection of connectionsRegistry?.connections ?? []) {
+      if (connection.installId) {
+        ids.set(connection.id, connection.installId)
+      }
+    }
+
+    for (const source of fleetRoster?.sources ?? []) {
+      if (source.installId) {
+        ids.set(source.connectionId, source.installId)
+      }
+
+      if (!source.reachable || source.needsSignIn) {
+        unusable.add(source.connectionId)
+      }
+    }
+
+    // Only an open chat (a tile or the main chat) is held to one route.
+    const open = new Set(sessionTiles.map(tile => tile.storedSessionId))
+
+    if (selectedPinnedId) {
+      open.add(selectedPinnedId)
+    }
+
+    return {
+      installIdOf: (connectionId: string) => ids.get(connectionId),
+      // The click's own guard (simplified-session-list.tsx), so the kept copy is one it accepts.
+      openable: (row: SessionInfo) => !open.has(row.id) || sessionOwnerOpenable(row.id, sessionOwnerRouteFromRow(row)),
+      unusable
+    }
+  }, [connectionsRegistry, fleetRoster, selectedPinnedId, sessionTiles])
+
   const ambiguousIds = useMemo(
-    () => ambiguousSessionIds([...all, ...rows], ambientOwner),
-    [all, ambientOwner, rows]
+    () => ambiguousSessionIds([...all, ...rows], ambientOwner, gateway.installIdOf),
+    [all, ambientOwner, gateway, rows]
   )
   const shared = {
     contextSessions: all,
@@ -469,44 +507,6 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
     },
     [agents, expanded, fullConnections, hiddenAgents, hideMessaging, messagingPages, showArchived, truncated]
   )
-
-  // Which gateway each connection reaches, by its install id: the roster's live answer, else the one
-  // the registry recorded. Two connections to one gateway share it. A connection is unusable while
-  // unreachable or signed out: it may list the chat but cannot open it.
-  const gateway = useMemo(() => {
-    const ids = new Map<string, string>()
-    const unusable = new Set<string>()
-
-    for (const connection of connectionsRegistry?.connections ?? []) {
-      if (connection.installId) {
-        ids.set(connection.id, connection.installId)
-      }
-    }
-
-    for (const source of fleetRoster?.sources ?? []) {
-      if (source.installId) {
-        ids.set(source.connectionId, source.installId)
-      }
-
-      if (!source.reachable || source.needsSignIn) {
-        unusable.add(source.connectionId)
-      }
-    }
-
-    // Only an open chat (a tile or the main chat) is held to one route.
-    const open = new Set(sessionTiles.map(tile => tile.storedSessionId))
-
-    if (selectedPinnedId) {
-      open.add(selectedPinnedId)
-    }
-
-    return {
-      installIdOf: (connectionId: string) => ids.get(connectionId),
-      // The click's own guard (simplified-session-list.tsx), so the kept copy is one it accepts.
-      openable: (row: SessionInfo) => !open.has(row.id) || sessionOwnerOpenable(row.id, sessionOwnerRouteFromRow(row)),
-      unusable
-    }
-  }, [connectionsRegistry, fleetRoster, selectedPinnedId, sessionTiles])
 
   // Hidden agents drop out before the copies collapse, so a chat whose kept copy would sit under a
   // hidden agent still shows through its visible one.

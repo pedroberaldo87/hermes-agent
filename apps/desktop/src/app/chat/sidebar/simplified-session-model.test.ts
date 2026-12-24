@@ -28,6 +28,13 @@ describe('ambiguousSessionIds', () => {
     expect(ambiguousSessionIds([bare, local]).has('same')).toBe(true)
   })
 
+  it('does not flag one gateway saved under two connections', () => {
+    const rows = ['http', 'ssh'].map(connection_id => makeSessionInfo({ connection_id, id: 'same', profile: 'default' }))
+
+    expect(ambiguousSessionIds(rows, undefined, () => 'install-1').has('same')).toBe(false)
+    expect(ambiguousSessionIds(rows, undefined, connection => connection).has('same')).toBe(true)
+  })
+
   it('flags a local row and its same-id remote twin, however local is spelled', () => {
     const remote = makeSessionInfo({ connection_id: 'remote-b', id: 'same', profile: 'default' })
 

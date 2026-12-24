@@ -6,13 +6,16 @@ import { sessionOwnerKey } from './simplified-session-identity'
 
 export function ambiguousSessionIds(
   rows: readonly SessionInfo[],
-  ambient = ambientOwnerConnectionId()
+  ambient = ambientOwnerConnectionId(),
+  installIdOf?: (connectionId: string) => string | undefined
 ): Set<string> {
   const seen = new Map<string, string>()
   const ambiguous = new Set<string>()
 
   for (const row of rows) {
-    const ownerKey = sessionOwnerKey(row, row.id, ambient)
+    // One gateway saved twice (HTTP and SSH) is one owner: its connections report the same install id.
+    const [connection, profile] = JSON.parse(sessionOwnerKey(row, row.id, ambient)) as [string, string]
+    const ownerKey = JSON.stringify([installIdOf?.(connection) ?? `connection:${connection}`, profile])
 
     if (seen.has(row.id) && seen.get(row.id) !== ownerKey) {
       ambiguous.add(row.id)
