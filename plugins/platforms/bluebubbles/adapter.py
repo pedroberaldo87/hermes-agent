@@ -68,6 +68,8 @@ _EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 _PAGINATION_SUFFIX_RE = re.compile(r"\s*\(\d+/\d+\)$")
 _ADDRESS_RE = re.compile(r"^\+\d+")
 
+# The server's own attachment limit is 300 s: outlast it, so its verdict arrives instead of ours.
+_ATTACHMENT_TIMEOUT_SECONDS = 330
 _GUID_CACHE_SIZE = 500  # LRU cap for resolved chat-GUID lookups
 _LOCAL_HOSTS = {"0.0.0.0", "127.0.0.1", "localhost", "::"}
 
@@ -486,7 +488,7 @@ class BlueBubblesAdapter(BasePlatformAdapter):
             data: dict[str, str] = {"chatGuid": guid, "name": fname, "tempGuid": uuid.uuid4().hex}
             if is_audio_message:
                 data["isAudioMessage"] = "true"
-            res = await self.client.post(self._api_url("/api/v1/message/attachment"), data=data, timeout=120,
+            res = await self.client.post(self._api_url("/api/v1/message/attachment"), data=data, timeout=_ATTACHMENT_TIMEOUT_SECONDS,
                                          files={"attachment": (fname, payload, "application/octet-stream")})
             res.raise_for_status()
             result = res.json()

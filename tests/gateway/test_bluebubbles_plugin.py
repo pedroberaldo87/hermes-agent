@@ -294,6 +294,8 @@ class TestBlueBubblesAttachmentSend:
             "application/octet-stream",
         )
         assert captured["data"]["chatGuid"] == "iMessage;+;chat-guid"
+        # BlueBubbles gives up at 300 s; a shorter client timeout reports a failure for a delivered file.
+        assert captured["timeout"] > 300
 
 
 # ---------------------------------------------------------------------------
