@@ -464,3 +464,13 @@ class TestHandleVisionAnalyzeFastPath:
         assert isinstance(result, str)
         assert json.loads(result) == {"sentinel": "aux-path"}
         mock_aux.assert_called_once()
+
+
+def test_gemini_openai_compat_endpoint_keeps_images_out_of_tool_results(monkeypatch):
+    from agent import auxiliary_client
+    from tools.vision_tools import _accepts_tool_result_images
+
+    monkeypatch.setattr(auxiliary_client, "_read_main_base_url",
+                        lambda: "https://generativelanguage.googleapis.com/v1beta/openai")
+
+    assert _accepts_tool_result_images("gemini", "gemini-3.5-flash", {}) is False

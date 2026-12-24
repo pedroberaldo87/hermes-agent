@@ -568,8 +568,11 @@ def _accepts_tool_result_images(provider: str, model: str, cfg: Optional[dict[st
     """One gate for both native lanes — the ``vision_analyze`` fast path and the ``computer_use`` capture route
     (#115248): the profile's ``supports_vision_tool_messages=False`` veto first, then either the provider's tool
     results are known to carry media or the per-model capability lookup (config override → catalog incl. the
-    profile's ``model_capabilities`` → local probes) attests the model as vision-capable."""
-    if _profile_rejects_tool_media(provider, model):
+    profile's ``model_capabilities`` → local probes) attests the model as vision-capable.
+    Google's ``…/openai`` endpoint takes images in user messages only, whatever the model."""
+    from agent.auxiliary_client import _read_main_base_url
+    from agent.gemini_urls import is_gemini_openai_compat_base_url
+    if _profile_rejects_tool_media(provider, model) or is_gemini_openai_compat_base_url(_read_main_base_url()):
         return False
     if _supports_media_in_tool_results(provider, model):
         return True

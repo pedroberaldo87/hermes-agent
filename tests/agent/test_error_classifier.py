@@ -1365,6 +1365,12 @@ class TestMultimodalToolContentUnsupported:
         assert result.retryable is True
 
 
+    def test_gemini_openai_compat_tool_image_rejection(self):
+        e = MockAPIError("Error code: 400 - Invalid content part type: image_url", status_code=400)
+        result = classify_api_error(e, provider="gemini", model="gemini-3.5-flash")
+        assert result.reason == FailoverReason.multimodal_tool_content_unsupported
+        assert result.retryable is True
+
     def test_unrelated_400_is_not_misclassified(self):
         """Make sure the patterns don't false-positive on normal 400s."""
         e = MockAPIError("bad request: missing field 'model'", status_code=400)
