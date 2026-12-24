@@ -469,7 +469,13 @@ _PASSWORD_FORM_SCRIPT = """\
       }).then(function (resp) {
         if (resp.ok) {
           return resp.json().then(function (data) {
-            window.location.assign((data && data.next) || (prefix + '/'));
+            var dest = (data && data.next) || (prefix + '/');
+            // The server never sees the URL fragment, so a hash-route deep link (/#/kanban)
+            // arrives as next=/. Re-attach it to same-origin paths that have none of their own.
+            if (dest.charAt(0) === '/' && dest.charAt(1) !== '/' && dest.indexOf('#') === -1) {
+              dest += window.location.hash || '';
+            }
+            window.location.assign(dest);
           });
         }
         var msg = resp.status === 429

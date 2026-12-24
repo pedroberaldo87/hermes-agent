@@ -12,6 +12,9 @@ provider, flip ``app.state.auth_required = True``, drive a ``TestClient``.
 
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
 import time
 from pathlib import Path
 from typing import Any, cast
@@ -32,7 +35,7 @@ from hermes_cli.dashboard_auth import (
 )
 from hermes_cli.dashboard_auth import routes as auth_routes
 from hermes_cli.dashboard_auth.cookies import SESSION_AT_COOKIE, SESSION_RT_COOKIE
-from hermes_cli.dashboard_auth.login_page import render_login_html
+from hermes_cli.dashboard_auth.login_page import _PASSWORD_FORM_SCRIPT, render_login_html
 from hermes_cli.dashboard_auth.routes import (
     _PW_RATE_MAX_ATTEMPTS,
     _PW_RATE_MAX_BUCKETS,
@@ -445,6 +448,27 @@ def test_client_ip_uses_asgi_peer_not_forwarded_header(peer: tuple[str, int] | N
 
 
 class TestLoginPageRender:
+
+    @pytest.mark.parametrize("next_path, expected", [
+        ("/", "/#/kanban"),
+        ("http://127.0.0.1:5000/cb", "http://127.0.0.1:5000/cb"),
+    ])
+    def test_password_sign_in_keeps_the_hash_route(self, next_path, expected):
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("node is not installed")
+        script = _PASSWORD_FORM_SCRIPT.replace("<script>", "").replace("</script>", "")
+        harness = """
+        let submit;
+        const form = { addEventListener: (_, fn) => { submit = fn; }, querySelector: () => null,
+                       getAttribute: () => 'stub' };
+        global.document = { querySelector: () => null, querySelectorAll: () => [form] };
+        global.window = { location: { hash: '#/kanban', assign: (url) => console.log(url) } };
+        global.fetch = async () => ({ ok: true, json: async () => ({ next: NEXT }) });
+        """.replace("NEXT", json.dumps(next_path))
+        ran = subprocess.run([node, "-e", harness + script + "submit({ preventDefault() {} });"],
+                             capture_output=True, text=True, timeout=30, check=True)
+        assert ran.stdout.strip() == expected
 
     def test_oauth_only_page_stays_script_free(self):
         clear_providers()
