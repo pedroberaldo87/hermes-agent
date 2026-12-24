@@ -87,7 +87,7 @@ def _select_capture_target(windows: list[dict[str, Any]], *, app_requested: bool
     Callers pass windows already sorted by ``z_index`` descending (higher = frontmost). When ordering is
     informative, keep that frontmost contract. See #58026.
     """
-    pool = [w for w in windows if not w["off_screen"]]
+    pool = [w for w in windows if not w["off_screen"]] or windows  # all off screen: the skips below still apply
     # Implicit captures skip the authorization daemon's own windows: the driver refuses to
     # operate on itself, so a frontmost self-window would fail the capture instead of falling
     # through to the next real window (#94527). Keep the old target when only self-windows
@@ -102,7 +102,7 @@ def _select_capture_target(windows: list[dict[str, Any]], *, app_requested: bool
             active_id = (active_window or _linux_x11_active_window_id)()
             if active_id is not None and (hit := [w for w in pool if w.get("window_id") == active_id]):
                 return hit[0]
-    return pool[0] if pool else windows[0]
+    return pool[0]
 
 def _sorted_windows(out: dict[str, Any]) -> list[dict[str, Any]]:
     """Normalised list_windows rows, ``z_index`` DESCENDING (frontmost first = default capture/focus target)."""
@@ -232,11 +232,27 @@ class _CaptureMixin:
         return cli_out if cli_out is not None and not empty(cli_out) else out
 
     def list_windows(self) -> list[dict[str, Any]]:
-        """Visible windows frontmost-first, re-fetching over the CLI transport when MCP returns nothing."""
-        return _sorted_windows(self._fetch_or_refetch(
+        """Windows frontmost-first, re-fetching over the CLI transport when MCP returns nothing. When neither
+        transport sees an on-screen window, ask once more without the filter: a driver can report every window
+        as off screen (``off_screen`` stays set on those rows)."""
+        windows = _sorted_windows(self._fetch_or_refetch(
             "list_windows", {"on_screen_only": True, "session": self._session_id}, 20.0, "list_windows",
             lambda out: not _sorted_windows(out),
             "cua-driver list_windows returned no windows over MCP; re-fetching via CLI transport"))
+        if windows:
+            return windows
+        from tools.computer_use import cua_backend as _cb  # health: allow PLC0415 -- cua_backend imports this mixin before defining _linux_session_locked
+        if _cb._linux_session_locked() is True:  # stay empty, so capture still reports the locked session
+            return windows
+        try:
+            return _sorted_windows(self._fetch_or_refetch(
+                "list_windows", {"on_screen_only": False, "session": self._session_id}, 20.0, "list_windows",
+                lambda out: not _sorted_windows(out),
+                "cua-driver unfiltered list_windows returned no windows over MCP; re-fetching via CLI transport"))
+        except Exception as exc:  # health: allow BLE001 -- any failure keeps the empty result and its diagnosis
+            # Keep the empty result so the caller still gets the discovery diagnosis.
+            logger.debug("computer_use unfiltered list_windows failed: %s", exc)
+            return windows
 
     def _match_windows_for_app(self, windows: list[dict[str, Any]], app: str) -> list[dict[str, Any]]:
         """Resolve ``app=``: exact window names, then exact list_apps aliases (Linux ``list_windows`` can
