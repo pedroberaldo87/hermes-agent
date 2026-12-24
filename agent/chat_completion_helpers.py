@@ -2022,6 +2022,8 @@ def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=
             old_model, old_provider = bound
             fb_model = agent.model  # normalized by the binder
             rewrite_prompt_model_identity(agent, fb_model, fb_provider)
+            from agent.auxiliary_key_rotation import follow_runtime_main_route
+            follow_runtime_main_route(agent, old_provider, old_model)
 
             notice = (
                 f"⚠️ Model fallback: {old_model} via {old_provider} could not respond "
