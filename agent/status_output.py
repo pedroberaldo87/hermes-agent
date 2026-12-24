@@ -17,6 +17,8 @@ from agent.session_activity import ActivityProvenance
 # Same logger name as the origin module so log records / caplog filters are unchanged.
 logger = logging.getLogger("run_agent")
 
+_PLUGINS_UPDATED_TTL_MS = 12_000  # long enough to read a plugin list, then the viewport is the chat's again
+
 
 def deliver_kept_startup_notices(agent) -> None:
     """Hand *agent*'s turn the notices a migration kept for the home (a gateway start, a CLI resolution, an
@@ -135,7 +137,9 @@ class StatusOutputMixin:
         """A warning raised during ``__init__`` that the user must see (e.g. a memory provider that
         could not be recovered). The CLI prints it; a CLI session the gateway hosts (``hermes chat``) has
         no viewer sink until its first turn wires one, so the line waits for that turn. Other drivers get
-        a sticky warn ``AgentNotice``: Desktop renders notices but no warn-kind ``status.update``, and the
+        a sticky ``AgentNotice`` (only the plugin auto-update success line expires: it asks for nothing, while
+        other ``✓`` lines can carry a required step): Desktop
+        renders notices but no warn-kind ``status.update``, and the
         messaging gateway wires its callbacks per turn, after init, so a notice raised before then waits
         for :meth:`_replay_startup_warnings` on the first turn."""
         message = message.strip()
@@ -148,10 +152,13 @@ class StatusOutputMixin:
         import zlib
 
         from agent.credits_tracker import AgentNotice
+        from hermes_cli.plugins_cadence import PLUGINS_UPDATED_NOTICE
 
         key = f"startup-warning.{zlib.crc32(message.encode()):08x}"
         level = "success" if message.startswith("✓") else "warn"  # a recovered provider is good news
-        notice = AgentNotice(text=message, level=level, kind="sticky", key=key, id=key)
+        expires = message.startswith(PLUGINS_UPDATED_NOTICE)
+        kind, ttl_ms = ("ttl", _PLUGINS_UPDATED_TTL_MS) if expires else ("sticky", None)
+        notice = AgentNotice(text=message, level=level, kind=kind, ttl_ms=ttl_ms, key=key, id=key)
         if getattr(self, "notice_callback", None):
             self._emit_notice(notice)
         else:

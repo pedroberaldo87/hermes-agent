@@ -58,3 +58,17 @@ def test_a_gateway_hosted_cli_session_prints_the_startup_warning_on_its_first_tu
     agent._replay_startup_warnings()  # first turn: the viewer's sink is wired now
     agent._replay_startup_warnings()
     assert agent.printed == ["✓ Something moved out of core — installed its plugin."]
+
+
+def test_plugin_update_success_notice_expires_while_other_notices_stay():
+    """A stack of "Plugins updated automatically" cards must not hold a phone's chat viewport for good."""
+    agent = StartupAgent("telegram")
+    notices = []
+    agent.notice_callback = notices.append
+    agent._emit_startup_warning("✓ Plugins updated automatically: example. Turn this off with `hermes plugins auto-update off`.")
+    agent._emit_startup_warning("Plugin update for example needs your review; nothing was changed.")
+    agent._emit_startup_warning("✓ Example moved out of core — installed its plugin. Run `hermes auth add example` to sign in.")
+    success, review, installed = notices
+    assert success.kind == "ttl" and success.ttl_ms and success.ttl_ms > 0
+    assert review.kind == "sticky" and review.ttl_ms is None
+    assert installed.kind == "sticky" and installed.ttl_ms is None

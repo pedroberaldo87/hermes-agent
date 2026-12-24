@@ -24,6 +24,8 @@ from utils import is_truthy_value
 
 _MARKERS_DIR = "plugin-update-checks"
 _DEFAULT_INTERVAL_HOURS = 24
+# How the success notice starts; it asks for nothing, so agent/status_output.py lets it expire.
+PLUGINS_UPDATED_NOTICE = "✓ Plugins updated automatically:"
 
 
 def _marker_path() -> Path:
@@ -276,7 +278,7 @@ def _notice_lines(outcomes: list[dict], already_told: dict) -> list[tuple[Option
     if updated:
         names = ", ".join(f"{o['name']} ({_short(o['current'])} → {_short(o['latest'])})"
                           if o["current"] and o["latest"] else o["name"] for o in updated)
-        lines.append((None, f"✓ Plugins updated automatically: {names}. "
+        lines.append((None, f"{PLUGINS_UPDATED_NOTICE} {names}. "
                             "Turn this off with `hermes plugins auto-update off`."))
     for o in pending:
         lines.append((o, _TOLD_ONCE[o["status"]].format(name=o["name"], detail=_clip(o["detail"]))))
