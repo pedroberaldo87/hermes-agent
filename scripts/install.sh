@@ -1019,7 +1019,13 @@ stage_repository() {
             done
             if [ "$cloned" = false ]; then
                 rm -rf "$staged"
-                fail "could not check out ${INSTALL_COMMIT:-the cloned tree}; no checkout published$(native_detail)" git_checkout_failed
+                # Part of the failure reason, not a log line: Hermes-Setup's failure screen shows only the reason.
+                local hint=""
+                case "$RUN_LOGGED_ERROR" in
+                    *"RPC failed; HTTP 400"*)
+                        hint=". Raising git's buffer may fix it: run git config --global http.postBuffer 524288000, then run the installer again" ;;
+                esac
+                fail "could not check out ${INSTALL_COMMIT:-the cloned tree}; no checkout published$(native_detail)$hint" git_checkout_failed
             fi
         fi
         if ! mv "$staged/tree" "$INSTALL_DIR"; then

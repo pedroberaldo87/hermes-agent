@@ -294,3 +294,16 @@ def test_rerun_marks_partial_clone_packs_when_the_fetch_crashes(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert (install / "README").read_text() == "two"
     assert all(p.with_suffix(".promisor").exists() for p in packs)
+
+
+def test_checkout_rejected_with_http_400_suggests_a_bigger_git_buffer(tmp_path):
+    origin = _origin(tmp_path / "origin")
+    pin = _git(origin, "rev-parse", "HEAD")
+    rejected = ('git() { if [ "${3:-}" = checkout ]; then '
+                'echo "error: RPC failed; HTTP 400 curl 22 The requested URL returned error: 400" >&2; return 1; fi; '
+                'command git "$@"; }')
+    failed = _stage(tmp_path, origin, commit=pin, prelude=rejected)
+    assert failed.returncode != 0
+    # The failure reason itself (stderr, and the stage frame's "reason") carries the next step.
+    reason = next(line for line in failed.stderr.splitlines() if "no checkout published" in line)
+    assert "http.postBuffer 524288000" in reason
