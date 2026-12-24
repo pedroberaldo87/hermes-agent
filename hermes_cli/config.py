@@ -1173,6 +1173,11 @@ def migrate_config(interactive: bool = True, quiet: bool = False) -> dict[str, A
     effects = []
     # Lock order: _CONFIG_LOCK -> _path_write_lock(config.yaml) -> _path_write_lock(.env).
     cfg_path = get_config_path()
+    # Step 45 asks which toolsets plugins provide. Plugins load on their own deadline-bounded threads, and
+    # one that needs _CONFIG_LOCK there stalls until its deadline: run a first discovery before taking it.
+    if (read_config_version_stamp()[0] or 0) < 45 and read_raw_config().get("platform_toolsets"):
+        from tools.toolsets import _get_plugin_toolset_keys
+        _get_plugin_toolset_keys()
     with _CONFIG_LOCK:
         take_file_lock = prepare_readonly_home_for_migration_lock(cfg_path)
         with (_path_write_lock(cfg_path, "config") if take_file_lock else nullcontext()):
@@ -1192,7 +1197,8 @@ def migrate_config(interactive: bool = True, quiet: bool = False) -> dict[str, A
                     print(f"  ⚠ {refused_reason}")
             finish_migration_effects(effects, results)
             written = commit_migration(config, original, stamp_to, current_ver, unreadable)
-    _warn_invalid_platform_toolsets(config, results, quiet)
+    from hermes_cli.toolset_validation import warn_invalid_platform_toolsets
+    warn_invalid_platform_toolsets(config, results, quiet)
     if written and stamp_to is not None and current_ver < stamp_to and not quiet:
         print(f"Config version: {current_ver} → {stamp_to}")
 
@@ -1222,19 +1228,6 @@ def migrate_config(interactive: bool = True, quiet: bool = False) -> dict[str, A
         _offer_skill_config_vars(missing_skill_config, results)
 
     return results
-
-
-def _warn_invalid_platform_toolsets(config: dict[str, Any], results: dict[str, Any], quiet: bool) -> None:
-    """Warn about unknown toolset names in platform_toolsets (they silently disable tools). Best-effort."""
-    try:
-        from hermes_cli.toolset_validation import saved_toolset_resolver, validate_platform_toolsets
-
-        for w in validate_platform_toolsets(config.get("platform_toolsets"), saved_toolset_resolver(config)):
-            results["warnings"].append(w)
-            if not quiet:
-                print(f"  ⚠ {w}")
-    except Exception as _ts_val_err:
-        logger.debug("platform_toolsets validation skipped: %s", _ts_val_err)
 
 
 def _offer_list(heading: str, items: list[str], question: str) -> bool:

@@ -144,3 +144,33 @@ class TestConnectionsToolsetMigration:
         assert second["config_added"] == []
         assert after_second == after_first
         assert after_second.count("connections") <= 1
+
+
+def test_migrate_config_loads_plugins_before_taking_the_config_lock(tmp_path, monkeypatch):
+    """A plugin loads on its own thread and reads the config: the first ask must not hold the lock."""
+    import threading
+
+    import tools.toolsets
+    from hermes_cli import config as config_mod
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    (tmp_path / "config.yaml").write_text(
+        yaml.safe_dump({"_config_version": 44, "platform_toolsets": {"cli": ["file"]}}), encoding="utf-8")
+    free_to_other_threads = []
+
+    def plugin_keys():
+        def probe():
+            acquired = config_mod._CONFIG_LOCK.acquire(blocking=False)
+            if acquired:
+                config_mod._CONFIG_LOCK.release()
+            free_to_other_threads.append(acquired)
+
+        thread = threading.Thread(target=probe)
+        thread.start()
+        thread.join()
+        return set()
+
+    monkeypatch.setattr(tools.toolsets, "_get_plugin_toolset_keys", plugin_keys)
+    config_mod.migrate_config(interactive=False, quiet=True)
+
+    assert free_to_other_threads and free_to_other_threads[0]

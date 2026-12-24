@@ -1,11 +1,14 @@
 """Validation for the ``platform_toolsets`` config section."""
 
 import ast
+import logging
 from functools import cache
-from typing import Callable, List, Optional
+from typing import Any, Callable, List, Optional
 
 from hermes_cli.platforms import PLATFORMS
 from hermes_cli.toolset_scope import toolset_allowed_for_platform
+
+logger = logging.getLogger(__name__)
 
 _NO_TOOLS = "the agent will have no tools on this platform. Run `hermes tools` to reconfigure."
 
@@ -115,6 +118,17 @@ def saved_toolset_resolver(config: dict) -> Callable[[str], bool]:
     return lambda name: (validate_toolset(name) or name in known
                          or name in platform_bundles() or name in plugin_names()
                          or registered_platform_bundle(name))
+
+
+def warn_invalid_platform_toolsets(config: dict[str, Any], results: dict[str, Any], quiet: bool) -> None:
+    """Warn about unknown toolset names in platform_toolsets (they silently disable tools). Best-effort."""
+    try:
+        for w in validate_platform_toolsets(config.get("platform_toolsets"), saved_toolset_resolver(config)):
+            results["warnings"].append(w)
+            if not quiet:
+                print(f"  ⚠ {w}")
+    except Exception:
+        logger.debug("platform_toolsets validation skipped", exc_info=True)
 
 
 def validate_platform_toolsets(
