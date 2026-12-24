@@ -369,6 +369,17 @@ def service_path_prefix_entries() -> list[str]:
     return list(dict.fromkeys(entries))
 
 
+def _is_dependency_generation_path(entry: str) -> bool:
+    """True for a PATH entry inside an ``installs/<key>`` dependency generation."""
+    from pm.environments import installs_root
+
+    path, root = Path(entry), installs_root()
+    if not path.is_relative_to(root):
+        return False
+    parts = path.relative_to(root).parts[1:]  # drop <key>
+    return parts[:1] == ("environments",) or parts[:2] == ("pm-runtime", "generations")
+
+
 def generate_launchd_plist() -> str:
     from html import escape
     # Stable cwd anchor — never the volatile source checkout (same rot risk as systemd's WorkingDirectory).
@@ -383,7 +394,9 @@ def generate_launchd_plist() -> str:
     priority_dirs = service_path_prefix_entries()
     # Only the prefix may carry a store Node: a refresh run inside the gateway inherits the old plist PATH.
     store_node = str(_gw().get_hermes_home() / "tools" / "node-")
-    shell_dirs = [p for p in os.environ.get("PATH", "").split(":") if p and not p.startswith(store_node)]
+    # Dependency generations are collected after updates, so a path into one never goes in a definition.
+    shell_dirs = [p for p in os.environ.get("PATH", "").split(":")
+                  if p and not p.startswith(store_node) and not _is_dependency_generation_path(p)]
     sane_path = ":".join(dict.fromkeys(priority_dirs + shell_dirs))
 
     # ProgramArguments (incl. --profile); the stderr wrapper keeps launchd restart semantics while timestamping
@@ -508,7 +521,9 @@ def normalize_plist_path_for_comparison(text: str) -> str:
         while protected < len(entries) and unescape(entries[protected]).startswith(managed_node_prefix):
             protected += 1
         tail = f":{_PLIST_PATH_TAIL}" if len(entries) > protected else ""
-        return f"{match.group(1)}{':'.join(entries[:protected])}{tail}{match.group(3)}"
+        # A generation path is never generated; keeping it visible marks the installed plist stale.
+        stale = [part for part in entries[protected:] if _is_dependency_generation_path(unescape(part))]
+        return f"{match.group(1)}{':'.join(entries[:protected] + stale)}{tail}{match.group(3)}"
 
     normalized = _gw()._normalize_service_definition(text)
     return re.sub(_PLIST_PATH_PATTERN, _mask, normalized, flags=re.DOTALL)

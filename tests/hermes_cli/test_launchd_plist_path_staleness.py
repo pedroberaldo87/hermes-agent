@@ -133,3 +133,20 @@ def test_a_refresh_from_the_gateway_env_does_not_keep_the_superseded_node(monkey
 
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     assert gateway_cli.launchd_plist_is_current() is True
+
+
+def test_a_dependency_generation_dir_is_dropped_and_makes_the_installed_plist_stale(monkeypatch, tmp_path):
+    """Generations are collected after updates: a plist must not name one, and one that does is drift."""
+    home = tmp_path / "hermes"
+    home.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    generation_bin = str(home / "installs" / "0123abcd" / "environments" / "deadbeef" / "venv" / "bin")
+    monkeypatch.setenv("PATH", f"{generation_bin}:/usr/bin:/bin")
+    plist_path, installed = _install_plist(monkeypatch, tmp_path, home)
+    assert generation_bin not in installed
+    assert gateway_cli.launchd_plist_is_current() is True
+
+    # A definition written by an older build still carries the generation in its shell tail.
+    plist_path.write_text(installed.replace("/usr/bin:", f"{generation_bin}:/usr/bin:", 1), encoding="utf-8")
+
+    assert gateway_cli.launchd_plist_is_current() is False
