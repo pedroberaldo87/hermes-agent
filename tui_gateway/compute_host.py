@@ -275,11 +275,14 @@ class ComputeHost:
             reply = frame.get("goal_reply", "" if frame.get("display_kind") else text)
             if queued_gen is not None:
                 reply = tuple(reply) if isinstance(reply, list) and "goal_reply" in frame else ()
+            author = frame.get("turn_author")
+            author_kwargs = {"turn_author": author} if isinstance(author, dict) else {}
             server._run_prompt_submit(
                 request_id, sid, session, text, display_kind=frame.get("display_kind") or None,
                 goal_reply=reply,
                 display_metadata=(frame.get("display_metadata")
-                                  if isinstance(frame.get("display_metadata"), dict) else None))
+                                  if isinstance(frame.get("display_metadata"), dict) else None),
+                **author_kwargs)
             run_thread = session.get("_run_thread")
             if run_thread is not None and hasattr(run_thread, "join"):
                 while run_thread.is_alive():

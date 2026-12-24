@@ -674,7 +674,6 @@ def _drain_queued_prompt(rid, sid: str, session: dict) -> bool:
             session["_submit_user_row"] = dispatch_row
         else:
             session.pop("_submit_user_row", None)
-    # The compute-host frame has no author field, so only the inline runner receives it.
     author_kwargs = {"turn_author": batch[0]["turn_author"]} if batch[0].get("turn_author") else {}
     dispatch_failed = accepted = False
     try:
@@ -685,7 +684,7 @@ def _drain_queued_prompt(rid, sid: str, session: dict) -> bool:
                 accepted = _run_prompt_submit(rid, sid, session, text, **kwargs, **author_kwargs)
             finally:
                 session.pop("_start_user_text", None)
-        elif (resp := _submit_prompt_to_compute_host(rid, sid, session, text, **kwargs)).get("error"):
+        elif (resp := _submit_prompt_to_compute_host(rid, sid, session, text, **kwargs, **author_kwargs)).get("error"):
             with session["history_lock"]:
                 session["running"] = False
                 _clear_inflight_turn(session)

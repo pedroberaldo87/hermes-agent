@@ -61,6 +61,22 @@ def test_compute_host_turn_frame_carries_pending_switch():
     assert session["pending_model_switch"]["raw"] == "anthropic/claude-sonnet-4.6"
 
 
+def test_compute_host_dispatch_frame_carries_the_turn_author(monkeypatch):
+    frames = []
+
+    class _Supervisor:
+        def submit_turn(self, frame, on_complete):
+            frames.append(frame)
+
+    monkeypatch.setattr(server, "_load_dashboard_process_isolation_config", lambda: {})
+    monkeypatch.setattr(server, "_get_compute_host_supervisor", lambda cfg=None: _Supervisor())
+    author = {"id": "bot:helper", "name": "Helper"}
+
+    server._submit_prompt_to_compute_host("r1", "sid", _session(), "hello", turn_author=author)
+
+    assert frames[0]["turn_author"] == author
+
+
 def test_compute_host_turn_done_clears_pending_switch_on_success(monkeypatch):
     monkeypatch.setattr(server, "_emit", lambda *a, **k: None)
     session = _session(running=True, pending_model_switch={"raw": "anthropic/claude-sonnet-4.6"})
