@@ -133,6 +133,23 @@ def test_other_users_gateways_are_not_ours_unless_root(euid, expected):
         assert gateway_mod._scan_gateway_pids(set(), all_profiles=True) == expected
 
 
+def test_windows_listing_without_wmic_uses_psutil_and_spawns_no_shell():
+    """No wmic: command lines come from psutil; a PowerShell child trips AV heuristics (#121719)."""
+    proc = MagicMock(info={"pid": 111, "cmdline": ["python", "-m", "hermes_cli.main", "gateway", "run"]})
+    with (
+        # Only wmic is missing: a PowerShell fallback would be found, and must not be used.
+        patch("hermes_cli.gateway.shutil.which", side_effect=lambda name: None if name == "wmic" else name),
+        patch("psutil.process_iter", return_value=[proc]),
+        patch("hermes_cli._subprocess_compat.bounded_probe_run") as spawn,
+    ):
+        listing = gateway_mod._windows_process_listing()
+
+    spawn.assert_not_called()
+    assert list(gateway_mod._iter_windows_list_processes(listing)) == [
+        (111, "python -m hermes_cli.main gateway run")
+    ]
+
+
 @pytest.mark.platforms("linux")
 class TestPsFallbackBsdCompat:
     """The ps fallback must use flags BSD/macOS ps accepts (#73626, #74075).

@@ -628,7 +628,7 @@ def _scan_gateway_pids(
         if owner_home is not None:
             return _normalized_home_for_compare(owner_home) == _normalized_home_for_compare(current_home)
         # Unreadable environment (another user, hardened /proc, an elevated process behind the
-        # wmic/CIM listing): only the native default home keeps the legacy bare-argv claim.
+        # wmic/psutil listing): only the native default home keeps the legacy bare-argv claim.
         return current_home_is_native
 
     def _consider(pid: int, command: str) -> None:
@@ -692,7 +692,7 @@ def _parse_ps_line(line: str) -> tuple[int, str] | None:
 
 
 def _iter_windows_list_processes(listing: str):
-    """Yield ``(pid, command_line)`` from wmic/CIM ``/FORMAT:LIST`` output."""
+    """Yield ``(pid, command_line)`` from ``wmic /FORMAT:LIST``-shaped output."""
     current_cmd = ""
     for line in listing.split("\n"):
         line = line.strip()
@@ -705,39 +705,30 @@ def _iter_windows_list_processes(listing: str):
 
 
 def _windows_process_listing() -> str | None:
-    """``CommandLine=``/``ProcessId=`` LIST output for every Windows process (wmic, else Get-CimInstance), or None.
+    """``CommandLine=``/``ProcessId=`` LIST output for every Windows process (wmic, else psutil), or None.
     ``bounded_probe_run``, NOT ``subprocess.run(timeout=...)``: run()'s post-timeout cleanup joins pipe
     readers unbounded and a conhost.exe holding duplicated handles wedges the caller forever; it also
     hides the console window this windowless pythonw backend would flash."""
-    # Prefer wmic when present (fast, stable output format). On modern Windows 11 / Win 10 late builds, wmic
-    # has been removed as part of the WMIC deprecation — fall back to PowerShell's Get-CimInstance. A spawn
-    # failure or timeout (result is None) trips the fallback. ``hermes update`` hung exactly there on
-    # slow-WMI machines where the full Win32_Process scan exceeds its budget (#87134). bounded_probe_run
-    # also hides the console window: this scan runs inside the windowless pythonw.exe gateway/desktop
-    # backend, so a bare wmic/powershell spawn would flash a conhost window on every watchdog probe.
+    # Prefer wmic when present. Windows 11 24H2+ removed it; a missing, failing or timed-out wmic falls back
+    # to psutil in-process. No PowerShell child: heuristic AV reports a multi-line Get-CimInstance command
+    # line as obfuscated on every gateway start (#121719).
     from hermes_cli._subprocess_compat import bounded_probe_run
     wmic_path = shutil.which("wmic")
-    result = None
     if wmic_path is not None:
         result = bounded_probe_run(
             [wmic_path, "process", "get", "ProcessId,CommandLine", "/FORMAT:LIST"], timeout=10, errors="ignore"
         )
-    if result is None or result.returncode != 0 or not (result.stdout or ""):
-        powershell = shutil.which("powershell") or shutil.which("pwsh")
-        if powershell is None:
-            return None
-        ps_cmd = (
-            "Get-CimInstance Win32_Process | "
-            "ForEach-Object { "
-            "  'CommandLine=' + ($_.CommandLine -replace \"`r`n\",' ' -replace \"`n\",' '); "
-            "  'ProcessId=' + $_.ProcessId; "
-            "  '' "
-            "}"
-        )
-        result = bounded_probe_run([powershell, "-NoProfile", "-Command", ps_cmd], timeout=15, errors="ignore")
-        if result is None:
-            return None
-    return None if result.returncode != 0 or result.stdout is None else result.stdout
+        if result is not None and result.returncode == 0 and result.stdout:
+            return result.stdout
+    try:
+        from hermes_cli.gateway_migrate_backends_windows import process_rows
+        rows = process_rows()
+    except Exception:
+        logger.warning("Could not list Windows processes with psutil", exc_info=True)
+        return None
+    return "".join(
+        f"CommandLine={' '.join(command.splitlines())}\nProcessId={pid}\n\n" for pid, command in rows
+    )
 
 
 def _filter_venv_launcher_stubs(pids: list[int]) -> list[int]:
