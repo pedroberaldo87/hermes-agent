@@ -1464,6 +1464,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
         interval = self._liveness_interval_seconds
         threshold = self._liveness_failure_threshold
         failures = 0
+        last_healthy = time.perf_counter()
         while self._running:
             try:
                 await asyncio.sleep(interval)
@@ -1494,6 +1495,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                         self.name, failures,
                     )
                 failures = 0
+                last_healthy = time.perf_counter()
                 continue
             failures += 1
             logger.warning(
@@ -1512,6 +1514,13 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                 self.name,
                 "transport closed" if terminal else "remained unhealthy",
                 reason, failures, threshold,
+            )
+            # The rebuilt adapter identifies afresh: Discord replays nothing from this gap.
+            logger.warning(
+                "[%s] Messages sent since the last healthy sample %.0fs ago, until Discord reconnects, "
+                "are not replayed%s", self.name, time.perf_counter() - last_healthy,
+                "; the missed-message backfill scan will look for them" if self._missed_message_backfill_enabled()
+                else "; set discord.missed_message_backfill.enabled to recover them",
             )
             self._set_fatal_error(
                 "discord_websocket_health_stale",

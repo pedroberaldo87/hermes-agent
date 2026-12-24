@@ -398,6 +398,21 @@ async def test_closed_transport_first_strike_forces_reconnect(monkeypatch, caplo
 
 
 @pytest.mark.asyncio
+async def test_forced_reconnect_logs_the_unrecovered_window(monkeypatch, caplog):
+    """A liveness reconnect is a fresh session: say so, and name the recovery setting."""
+    adapter = _make_adapter(monkeypatch, interval=0.01, threshold=1)
+    adapter.set_fatal_error_handler(AsyncMock())
+    monkeypatch.setattr(adapter, "_read_websocket_health", lambda client: (False, "socket_closed"))
+    monkeypatch.setattr(adapter, "_missed_message_backfill_enabled", lambda: False)
+
+    with caplog.at_level("WARNING", logger="plugins.platforms.discord.adapter"):
+        await _connect(adapter, monkeypatch, _live_bot_factory())
+        await _wait_until(lambda: adapter._fatal_error_code, "probe never escalated")
+
+    assert "are not replayed; set discord.missed_message_backfill.enabled" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_recovery_after_unhealthy_streak_is_logged(monkeypatch, caplog):
     """A counter reset must leave a trace (#118487).
 
