@@ -78,8 +78,9 @@ x_search:
   # complex queries — the default is generous. Minimum: 30.
   timeout_seconds: 180
 
-  # Number of automatic retries on 5xx / ReadTimeout / ConnectionError.
-  # Each retry backs off (1.5x attempt seconds, capped at 5s).
+  # Number of automatic retries on 408 / 425 / 429 / 5xx / ReadTimeout / ConnectionError.
+  # Each retry backs off (1.5x attempt seconds, capped at 5s). An HTTP error's
+  # Retry-After can lengthen that wait up to 30s; a longer one is not retried.
   retries: 2
 ```
 
@@ -106,8 +107,9 @@ The tool returns JSON with:
 - `answer` — synthesized text response from Grok
 - `citations` — citations returned by the Responses API top-level field
 - `inline_citations` — `url_citation` annotations extracted from the message body (each with `url`, `title`, `start_index`, `end_index`)
-- `degraded` — `true` when any narrowing filter (`allowed_x_handles`, `excluded_x_handles`, `from_date`, `to_date`) was set AND both citation channels came back empty. In that case the `answer` was synthesized from the model's own knowledge rather than the X index, so treat it as unsourced. `false` otherwise (including the "no filters set" case — a broad unsourced answer is just an answer, not a filter miss)
-- `degraded_reason` — short string naming which filters were active, or `null` when `degraded` is `false`
+- `x_search_calls` — how many X searches xAI reports it ran, or `null` when the response does not say
+- `degraded` — `true` when `x_search_calls` is `0`, or when any narrowing filter (`allowed_x_handles`, `excluded_x_handles`, `from_date`, `to_date`) was set AND both citation channels came back empty. In that case the `answer` was synthesized from the model's own knowledge rather than the X index, so treat it as unsourced. `false` otherwise (a broad answer without citations from a search that ran is just an answer, not a filter miss)
+- `degraded_reason` — short string saying that no search ran or naming which filters were active, or `null` when `degraded` is `false`
 - `credential_source` — `"xai-oauth"` if OAuth resolved, `"xai"` if API key resolved
 - `model`, `query`, `provider`, `tool`, `success`
 
@@ -157,7 +159,9 @@ Two possible causes:
 
 When you used `allowed_x_handles`, `excluded_x_handles`, or a date range and the response comes back with `degraded: true`, xAI's X index returned no matching posts but Grok still produced a synthesized answer from its own training data. The answer is unsourced — do not treat it as a real X result.
 
-Causes worth checking:
+`degraded: true` with `x_search_calls: 0` is different: xAI ran no X search at all, with or without filters.
+
+Causes worth checking when a filtered search ran:
 
 - **Typo in the handle.** Strip the `@`, double-check spelling, and confirm the account exists.
 - **Date range too narrow** or sliding past today's posts; widen and retry.

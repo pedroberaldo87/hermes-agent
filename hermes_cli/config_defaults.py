@@ -2369,7 +2369,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "model": "grok-4.5",  # xAI model for Responses call; any Grok model with x_search access works.
         "reasoning_effort": None,  # Optional reasoning effort; null keeps the model default.
         "timeout_seconds": 180,  # Request timeout in seconds (minimum 30); complex queries take 60-120s.
-        "retries": 2,  # Retries on 5xx / ReadTimeout / ConnectionError (backoff 1.5x attempt s, cap 5s).
+        "retries": 2,  # Retries on 408/425/429/5xx/timeout/connection errors (backoff 1.5x attempt s, cap 5s; Retry-After up to 30s).
     },
     # External secret sources — pull credentials from secret managers at startup instead of storing
     # them in ~/.hermes/.env.

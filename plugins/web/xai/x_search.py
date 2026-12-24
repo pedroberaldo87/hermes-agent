@@ -6,8 +6,9 @@ xai-oauth``). When ``x_search.provider`` is unset or ``"xai"``, an explicit ``XA
 (``prefer_api_key=True``) because OAuth answers ``/v1/responses`` without citations (#88040);
 setting ``x_search.provider: "xai-oauth"`` honors OAuth first.
 Date filters are validated client-side so malformed windows fail fast instead of burning a
-billable call. Results carry ``degraded``: True when a narrowing filter was active AND xAI
-returned no citations in either channel (answer came from model knowledge, not the X index).
+billable call. Results carry ``degraded``: True when xAI reports ``x_search_calls == 0`` (the X
+index never ran), or when a narrowing filter was active and no citations came back in either
+channel; in both cases the answer came from model knowledge, not the X index.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
+from agent.retry_utils import parse_retry_after_seconds
 from tools.registry import tool_error
 from hermes_cli.auth_xai import resolve_xai_http_credentials
 from hermes_cli.version_info import hermes_user_agent
@@ -33,6 +35,9 @@ DEFAULT_X_SEARCH_TIMEOUT_SECONDS = 180
 DEFAULT_X_SEARCH_RETRIES = 2
 X_SEARCH_REASONING_EFFORTS = ("low", "medium", "high", "xhigh")
 MAX_HANDLES = 10
+# 4xx answers that ask for the same request again, and the longest Retry-After a tool call sits out.
+_RETRYABLE_4XX = frozenset({408, 425, 429})
+_MAX_RETRY_AFTER_SECONDS = 30.0
 
 
 def _load_x_search_config() -> dict[str, Any]:
@@ -169,25 +174,33 @@ def _error_json(error: str, exc: BaseException) -> str:
 
 
 def _post_with_retries(url: str, headers: dict[str, str], payload: dict[str, Any]) -> requests.Response:
-    """POST with retries on 5xx / timeout / connection errors; re-raises the last failure."""
+    """POST with retries on 408 / 425 / 429 / 5xx / timeout / connection errors, honoring Retry-After;
+    re-raises the last failure, or at once when the server asks for a longer wait than a call should block."""
     timeout_seconds = _get_x_search_int("timeout_seconds", DEFAULT_X_SEARCH_TIMEOUT_SECONDS, 30)
     max_retries = _get_x_search_int("retries", DEFAULT_X_SEARCH_RETRIES, 0)
     for attempt in range(max_retries + 1):
+        delay = min(5.0, 1.5 * (attempt + 1))
         try:
             response = requests.post(url, headers=headers, json=payload, timeout=timeout_seconds)
             response.raise_for_status()
             return response
         except requests.HTTPError as e:
             status_code = getattr(getattr(e, "response", None), "status_code", None)
-            if status_code is None or status_code < 500 or attempt >= max_retries:
+            retryable = status_code is not None and (status_code >= 500 or status_code in _RETRYABLE_4XX)
+            if not retryable or attempt >= max_retries:
                 raise
+            retry_after = parse_retry_after_seconds(getattr(e.response, "headers", None))
+            if retry_after is not None:
+                if retry_after > _MAX_RETRY_AFTER_SECONDS:
+                    raise
+                delay = max(delay, retry_after)
             kind, detail = "upstream", _http_error_message(e)
         except (requests.ReadTimeout, requests.ConnectionError) as e:
             if attempt >= max_retries:
                 raise
             kind, detail = "transient", e
         logger.warning("x_search %s failure on attempt %s/%s: %s", kind, attempt + 1, max_retries + 1, detail)
-        time.sleep(min(5.0, 1.5 * (attempt + 1)))
+        time.sleep(delay)
     raise RuntimeError("x_search request did not return a response")
 
 
@@ -259,14 +272,19 @@ def x_search_tool(
         inline_citations = _extract_inline_citations(data)
         # xAI returns 200 with a synthesized answer even when no posts match the narrowing
         # filters; with both citation channels empty the answer came from training data.
-        degraded = bool(active_filters) and not citations and not inline_citations
+        uncited = bool(active_filters) and not citations and not inline_citations
+        usage_details = (data.get("usage") or {}).get("server_side_tool_usage_details") or {}
+        search_calls = usage_details.get("x_search_calls")
+        degraded_reason = None
+        if search_calls == 0:
+            degraded_reason = "xAI ran no X search for this answer"
+        elif uncited:
+            degraded_reason = f"no citations returned despite filters: {', '.join(active_filters)}"
         result = {
             "success": True, "provider": "xai", "credential_source": source, "tool": "x_search",
             "model": payload["model"], "query": query.strip(), "answer": _extract_response_text(data),
-            "citations": citations, "inline_citations": inline_citations, "degraded": degraded,
-            "degraded_reason": (
-                f"no citations returned despite filters: {', '.join(active_filters)}" if degraded else None
-            ),
+            "citations": citations, "inline_citations": inline_citations, "x_search_calls": search_calls,
+            "degraded": degraded_reason is not None, "degraded_reason": degraded_reason,
         }
         return json.dumps(result, ensure_ascii=False)
     except requests.HTTPError as e:

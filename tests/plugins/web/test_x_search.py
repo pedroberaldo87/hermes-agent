@@ -265,6 +265,26 @@ def test_x_search_not_degraded_when_no_filters_active(monkeypatch):
     assert result["degraded"] is False
     assert result["degraded_reason"] is None
 
+def test_x_search_retries_429_and_flags_an_answer_without_a_search(monkeypatch):
+    from plugins.web.xai.x_search import x_search_tool
+
+    limited = _FakeResponse({"error": "rate limited"}, status_code=429)
+    limited.headers = {"Retry-After": "7"}
+    unsearched = _FakeResponse({
+        "output_text": "from memory",
+        "usage": {"server_side_tool_usage_details": {"x_search_calls": 0}},
+    })
+    responses, waits = [limited, unsearched], []
+    monkeypatch.setenv("XAI_API_KEY", "xai-test-key")
+    monkeypatch.setattr("requests.post", lambda *a, **k: responses.pop(0))
+    monkeypatch.setattr("plugins.web.xai.x_search.time.sleep", waits.append)
+
+    result = json.loads(x_search_tool(query="anything"))
+
+    assert waits == [7.0]
+    assert result["success"] is True and result["x_search_calls"] == 0
+    assert result["degraded"] is True and result["degraded_reason"]
+
 def _xcred(prefix: str) -> str:
     """Synthesize a distinct fake credential value (never a bare literal)."""
     return prefix + "-key-" + "x1"
