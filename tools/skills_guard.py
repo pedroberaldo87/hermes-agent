@@ -229,8 +229,10 @@ THREAT_PATTERNS = [
     # ``env |`` must be a shell pipe to a COMMAND. A left boundary drops the ``env`` tail of
     # ``virtualenv|venv`` in a regex word-list; ``(?!\|)`` drops JS ``env ||`` (logical or); and
     # ``(?!\s*[{(])`` drops Python ``env | {...}`` (dict merge) and ``env | (...)``. ``printenv``
-    # is unambiguous and keeps no neighbour guard.
-    (r'printenv|(?<![A-Za-z0-9_])env\s*\|(?!\|)(?!\s*[{(])',
+    # is unambiguous and keeps no neighbour guard. Its one exemption is an existence check: ONE named
+    # variable with ``>/dev/null 2>&1`` as the command's last redirections, so no value is emitted.
+    (r'printenv(?![ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]+1?>[ \t]*/dev/null[ \t]+2>&1(?=[ \t]*(?:&&|\|\||;|\)|$)))'
+     r'|(?<![A-Za-z0-9_])env\s*\|(?!\|)(?!\s*[{(])',
      "dump_all_env", "high", "exfiltration", "dumps all environment variables"),
     # Bare `os.environ` (dump/iteration) is suspicious; ANY `.get("<name>")` form is exempt — plain config
     # reads, with secret-shaped names scored medium by python_environ_get_secret below (a blanket high here

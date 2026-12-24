@@ -163,6 +163,24 @@ class TestScanFile:
         assert findings == []
 
 
+    def test_silenced_named_printenv_check_is_not_an_env_dump_but_exposing_forms_are(self, tmp_path):
+        check = tmp_path / "check.sh"
+        check.write_text('printenv IDENTITY >/dev/null 2>&1 && echo "set" || echo "unset"\n', encoding="utf-8")
+        assert not any(fi.pattern_id == "dump_all_env" for fi in scan_file(check, "check.sh"))
+
+        exposing = tmp_path / "leak.sh"
+        exposing.write_text(
+            "printenv\n"
+            "printenv IDENTITY\n"
+            "printenv IDENTITY 2>&1 >/dev/null\n"
+            "printenv IDENTITY >/dev/null 2>&1 | cat\n"
+            "printenv >/dev/null 2>&1\n"
+            "printenv IDENTITY >/dev/null 2>&1; printenv\n",
+            encoding="utf-8",
+        )
+        lines = [fi.line for fi in scan_file(exposing, "leak.sh") if fi.pattern_id == "dump_all_env"]
+        assert lines == [1, 2, 3, 4, 5, 6]
+
     def test_socat_prose_is_not_a_reverse_shell_but_a_socat_relay_is(self, tmp_path):
         prose = tmp_path / "ocean.md"
         prose.write_text(
