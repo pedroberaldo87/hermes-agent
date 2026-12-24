@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import importlib
+import logging
 import os
 import re
 import threading
@@ -30,6 +31,8 @@ from pathlib import Path
 from typing import Any, Mapping, Optional, Protocol, Union, runtime_checkable
 
 from hermes_cli import config_backend_selection
+
+logger = logging.getLogger(__name__)
 
 CONFIG_FILENAME = "config.yaml"
 BACKEND_ENV = "HERMES_CONFIG_BACKEND"
@@ -641,6 +644,19 @@ def _write(config_path: PathLike, changes: Changes) -> None:
     finally:
         with _WRITE_GENERATION_LOCK:
             _WRITE_GENERATION += 1
+    _keep_good_copy(Path(config_path))
+
+
+def _keep_good_copy(config_path: Path) -> None:
+    """What Hermes just wrote parses, so it is the newest last-known-good copy even before any process
+    loads it; otherwise a later typo falls back to the settings from before this write."""
+    if config_path.name != CONFIG_FILENAME:
+        return
+    try:
+        from hermes_cli.config_backups import backup_config
+        backup_config(config_path, "good")
+    except Exception:  # health: allow BLE001 -- the write already landed; a failed copy must not report it as failed
+        logger.warning("Could not keep a last-known-good copy of %s", config_path, exc_info=True)
 
 
 def write_config_document(config_path: PathLike, document: dict, *, extra_content_on_create: Optional[str] = None) -> None:

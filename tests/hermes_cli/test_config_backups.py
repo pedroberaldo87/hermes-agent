@@ -200,3 +200,20 @@ def test_save_config_backs_up_single_anchor_or_half_key_drop(tmp_path: Path, mon
     save_config(proposed)
     pre_shrink = list_config_backups(cfg, "pre-shrink")
     assert len(pre_shrink) == 1 and pre_shrink[0].read_text() == body
+
+
+def test_a_write_hermes_made_is_the_last_known_good_before_any_load(tmp_path: Path, monkeypatch):
+    """Regression for #172639: also when the previous copy was taken within the same second."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setattr("hermes_cli.config_backups.time.strftime", lambda _fmt: "20260101-000000")
+    from hermes_cli.config_backend import write_config_key
+    from hermes_cli.config_backups import load_newest_good_backup
+
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("approvals:\n  mode: manual\n")
+    backup_config(cfg, "good")
+
+    write_config_key(cfg, "approvals.mode", "off")
+
+    assert load_newest_good_backup(cfg)["approvals"]["mode"] == "off"
+    assert len(list_config_backups(cfg, "good")) == 1

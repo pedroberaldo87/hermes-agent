@@ -73,14 +73,15 @@ def backup_config(config_path: Path, reason: str, *, keep: int = DEFAULT_KEEP) -
         if existing and config_path.read_bytes() == existing[0].read_bytes():  # config-reader: ok — file tooling, gated above
             return None
         dest = root / f"{config_path.name}.{reason}.{time.strftime('%Y%m%d-%H%M%S')}"
-        if dest.is_symlink() or dest.exists():  # never write through a planted link
+        # A second ``good`` state within the same second replaces the first: it is the newer one.
+        if dest.is_symlink() or (reason != "good" and dest.exists()):  # never write through a planted link
             return None
         shutil.copy2(config_path, dest)  # config-reader: ok — file tooling, gated above
         # copy2 carries the source mode over, so a config.yaml left 0644 by an editor would yield a
         # world-readable copy of the user's credentials. Apply the same owner-only policy as config.yaml.
         from hermes_cli.config import _secure_file
         _secure_file(dest)
-        _prune_backups([dest, *existing], reason, keep)
+        _prune_backups([dest, *(p for p in existing if p != dest)], reason, keep)
         return dest
     except OSError as exc:
         logger.warning("Could not back up %s (%s): %s", config_path, reason, exc)
