@@ -13,10 +13,11 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from agent.compaction_resets import _reset_read_dedup_caches, forget_guardrail_results
 from agent.context_compressor_summary import accepts_keyword_argument
 from agent.context_engine import automatic_compaction_status_message
 from agent.conversation_compression import (
-    PRE_API_COMPRESSION_STATUS_TEMPLATE, _reset_read_dedup_caches, compression_blocked_transiently,
+    PRE_API_COMPRESSION_STATUS_TEMPLATE, compression_blocked_transiently,
     compression_skipped_due_to_lock, context_compression_timed_out, conversation_history_after_compression,
 )
 from agent.conversation_compression_feasibility import ensure_compression_feasibility_checked
@@ -471,4 +472,7 @@ def _proactive_tool_result_prune(
         # bodies survive only as one-line markers, so the repeat-read dedup must stop answering
         # "unchanged" for them or the reload the marker asks for is refused.
         _reset_read_dedup_caches(effective_task_id, session_id=agent.session_id or "")
+    # A prune told where the running turn starts keeps that turn's results, so its repeat counts hold.
+    if "turn_start" not in kwargs:
+        forget_guardrail_results(agent)
     return pruned_msgs

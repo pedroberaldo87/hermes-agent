@@ -359,7 +359,7 @@ def _micro_compact_after_turn(agent, messages, final_response, logger, task_id) 
                 if _spliced:
                     # The splice summarized tool results away: a repeat read must serve them
                     # again, not an "unchanged" stub pointing at a body that is gone (#32106).
-                    from agent.conversation_compression import _reset_read_dedup_caches
+                    from agent.compaction_resets import _reset_read_dedup_caches
 
                     _reset_read_dedup_caches(task_id, session_id=agent.session_id or "")
             if _before != len(messages):

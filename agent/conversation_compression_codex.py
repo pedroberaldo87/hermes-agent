@@ -12,6 +12,7 @@ import contextlib
 import logging
 from typing import Any, Optional
 
+from agent.compaction_resets import _reset_read_dedup_caches
 from agent.conversation_compression_telemetry import _emit_bypassed_attempt_telemetry
 from agent.session_activity import compaction_persists_session_activity
 
@@ -58,7 +59,7 @@ def _compress_context_via_codex_app_server(
     Hermes' transcript is left unchanged. Every exit, raising ones included, logs one attempt record."""
     from agent.conversation_compression import (
         COMPACTION_STATUS, _CompressionActivityHeartbeat, _emit_compaction_done, _existing_system_prompt,
-        _reset_read_dedup_caches, _swallow,
+        _swallow,
     )
 
     def _record(commit_status: str, failure_class: Optional[str], method: str = "none") -> None:

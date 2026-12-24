@@ -1,6 +1,7 @@
 """Pure tool-call guardrail primitive tests."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,6 +12,7 @@ from agent.tool_guardrails import (
     canonical_tool_args,
     classify_tool_failure,
 )
+from agent.turn_preflight import _proactive_tool_result_prune
 
 
 def test_tool_call_signature_hashes_canonical_nested_unicode_args_without_exposing_raw_args():
@@ -561,3 +563,36 @@ def test_rate_limited_retry_is_not_a_replay_but_stays_bounded(result, throttled,
             break
     else:
         raise AssertionError("a permanently failing endpoint must still halt or block")
+
+
+def test_rereads_after_compaction_are_not_counted_as_repeats():
+    controller = ToolCallGuardrailController(ToolCallGuardrailConfig(hard_stop_enabled=True))
+    args = {"path": "notes.md"}
+    for _ in range(controller.config.no_progress_block_after):
+        controller.after_call("read_file", args, "same body", failed=False)
+        controller.observe_call("read_file", args, "same body")
+    assert controller.before_call("read_file", args).action == "steer"
+
+    controller.forget_results()
+
+    assert controller.before_call("read_file", args).action == "allow"
+    observation = controller.observe_call("read_file", args, "same body")
+    assert observation.notice is None and observation.stub is None
+
+
+@pytest.mark.parametrize("turn_start, action", [(None, "allow"), (0, "steer")])
+def test_prune_forgets_repeats_only_when_it_can_shorten_the_running_turn(turn_start, action):
+    controller = ToolCallGuardrailController(ToolCallGuardrailConfig(hard_stop_enabled=True))
+    args = {"path": "notes.md"}
+    for _ in range(controller.config.no_progress_block_after):
+        controller.after_call("read_file", args, "same body", failed=False)
+
+    def prune(messages, current_tokens=None, turn_start=None):
+        return list(messages), 1
+
+    agent = SimpleNamespace(_tool_guardrails=controller, session_id="s1")
+    _proactive_tool_result_prune(
+        agent, SimpleNamespace(prune_tool_results_only=prune), [{"role": "user", "content": "go"}], 1,
+        turn_start=turn_start)
+
+    assert controller.before_call("read_file", args).action == action

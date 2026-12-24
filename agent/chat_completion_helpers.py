@@ -32,6 +32,7 @@ from agent.error_classifier import (
     FailoverReason, PROVIDER_STREAM_EMPTY_FRAME_ERROR_CODE, PROVIDER_STREAM_NON_JSON_ERROR_CODE,
     _extract_status_code)
 from agent.sdk_transform_bypass import bypass_chat_sdk_request_transform
+from agent.compaction_resets import reset_after_native_checkpoint
 from agent.errors import EmptyStreamError
 from agent.chat_completion_local import _streams_llamacpp, stale_giveup
 from agent.chat_completion_headers import _chat_completion_capturing_headers
@@ -1713,13 +1714,7 @@ def build_assistant_message(agent, assistant_message, finish_reason: str) -> dic
                         from agent.usage_anchor import set_usage_anchor
 
                         set_usage_anchor(agent, None)
-                    # The next request drops every item before this checkpoint, so a repeat
-                    # read must serve content again, not an "unchanged" stub (#32106).
-                    # Without a task id the reset would clear every task's caches.
-                    if task_id := getattr(agent, "_current_task_id", None):
-                        from agent.conversation_compression import _reset_read_dedup_caches
-
-                        _reset_read_dedup_caches(task_id, session_id=getattr(agent, "session_id", None) or "")
+                    reset_after_native_checkpoint(agent)
 
     from agent.reasoning_carriers import carrier_record
     if record := carrier_record(assistant_message):

@@ -15,6 +15,7 @@ import pytest
 from agent.context_compressor import ContextCompressor
 from agent.conversation_compression import compress_context
 from agent.conversation_compression_checkpoint import CompressionCheckpointUnavailable
+from agent.tool_guardrails import ToolCallGuardrailConfig, ToolCallGuardrailController
 from agent.transports.codex_app_server_session import TurnResult
 from hermes_cli.observability import shared_metrics_events
 from hermes_cli.observability.shared_metrics_fields import compression_fields
@@ -117,6 +118,20 @@ def test_committed_summary_records_trigger_effect_and_method_without_content(cap
     assert shared_metric_rows == [
         {"trigger": "auto", "outcome": "success", "context_fill_bucket": "75_to_90", "failure_class": "none"}
     ]
+
+
+def test_committed_compaction_forgets_the_loop_guards_repeat_results():
+    """Re-reading a result the summary dropped is recovery, so the guard must let it run."""
+    agent = _Agent(_compressor())
+    agent._tool_guardrails = guard = ToolCallGuardrailController(ToolCallGuardrailConfig(hard_stop_enabled=True))
+    args = {"path": "notes.md"}
+    for _ in range(guard.config.no_progress_block_after):
+        guard.after_call("read_file", args, "same body", failed=False)
+
+    with patch.object(agent.context_compressor, "_generate_summary", return_value="SUMMARY"):
+        compress_context(agent, _messages(), "system prompt", approx_tokens=80_000)
+
+    assert guard.before_call("read_file", args).action == "allow"
 
 
 def test_deterministic_fallback_commit_records_its_method_and_dropped_items(caplog):

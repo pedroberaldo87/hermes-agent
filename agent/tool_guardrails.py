@@ -376,6 +376,15 @@ class ToolCallGuardrailController:
         self._turn_web_search_count = 0
         self._turn_subagent_count = 0
 
+    def forget_results(self) -> None:
+        """Compaction removed earlier results from context: re-issuing a read to recover one is not a
+        repeat. Failure counts, the successful-call replay streak and the loop caps stay."""
+        self._no_progress.clear()
+        self._identical_streak_sig = None
+        self._identical_streak_result_hash = self._identical_streak_first_call_id = ""
+        self._identical_streak_count = 0
+        self._call_history.clear()
+
     @property
     def halt_decision(self) -> ToolGuardrailDecision | None:
         return self._halt_decision
