@@ -35,7 +35,7 @@ from agent.credential_pool import (
 )
 from agent.custom_entry_pool import pool_matches_runtime, snapshot_pool_matches
 from agent.error_classifier import FailoverReason
-from agent.credential_pool_model_cooldowns import first_429_rotates, record_plan_window
+from agent.credential_pool_model_cooldowns import first_429_rotates, model_cooldown_until, record_plan_window
 from agent.provider_error_resets import (
     body_reset, metadata_header, set_reset_from_retry_after, set_reset_from_unified_headers, set_reset_from_vendor_headers,
 )
@@ -944,6 +944,40 @@ def _primary_quota_reopened_early(agent, primary_provider, primary_model, matche
         return False
 
 
+_PRIMARY_SIBLING_CHECK_INTERVAL_S = 60.0
+
+
+def _primary_sibling_credential_ready(agent, primary_model, matches_primary, load_primary_pool, endpoint_url) -> bool:
+    """True when the primary pool benches one credential but another can serve the primary model now.
+
+    ``_rate_limited_until`` is armed from one credential's reset and covers the whole session. Both halves are
+    required: with nothing benched, the pool recorded no limit and the session cooldown is the only guard.
+    Reads the store at most once per interval; fails closed.
+    """
+    now = time.monotonic()
+    if now - getattr(agent, "_primary_sibling_checked_at", float("-inf")) < _PRIMARY_SIBLING_CHECK_INTERVAL_S:
+        return False
+    agent._primary_sibling_checked_at = now
+    try:
+        pool = load_primary_pool()  # fresh: accounts added or reset since the fallback count
+        if pool is None:
+            return False
+        model = primary_model or None
+        ready = pool.peek(model=model, endpoint_url=endpoint_url)
+        if ready is None or not any(
+            entry.id != ready.id
+            and (entry.last_status == STATUS_EXHAUSTED or model_cooldown_until(entry, model) is not None)
+            for entry in pool.entries()
+        ):
+            return False
+        if matches_primary(getattr(agent, "_credential_pool", None)):
+            agent._credential_pool = pool  # the attached copy predates the change
+        return True
+    except Exception:
+        logger.debug("Sibling credential check failed; keeping the cooldown", exc_info=True)
+        return False
+
+
 def restore_primary_runtime(agent) -> bool:
     """Restore the primary runtime at the start of a new turn so fallback stays turn-scoped
     (long-lived CLI agents and the gateway's cached agents)."""
@@ -977,6 +1011,9 @@ def restore_primary_runtime(agent) -> bool:
         loaded = load_runtime_pool(primary_provider, primary_runtime_base_url, (rt or {}).get("requested_provider"), rt or {})
         return loaded if loaded is not None and _matches_primary(loaded) else None
     if _primary_quota_reopened_early(agent, primary_provider, primary_model, _matches_primary, _load_primary_pool, primary_runtime_base_url or None):
+        agent._rate_limited_until = 0
+    if getattr(agent, "_rate_limited_until", 0) > hermes_time.deadline_clock() and _primary_sibling_credential_ready(
+            agent, primary_model, _matches_primary, _load_primary_pool, primary_runtime_base_url or None):
         agent._rate_limited_until = 0
     if getattr(agent, "_rate_limited_until", 0) > hermes_time.deadline_clock():
         return False  # primary still in rate-limit cooldown, stay on fallback

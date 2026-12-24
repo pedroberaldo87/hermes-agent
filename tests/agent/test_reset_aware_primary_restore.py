@@ -335,6 +335,22 @@ class TestResetAwareRestoreGate:
 
 
 
+    def test_sibling_credential_lifts_one_accounts_long_cooldown(self):
+        agent = _make_agent(fallback_model=self.FB)
+        _activate_fallback(agent)
+        agent._rate_limited_until = deadline_clock() + 3 * 86400
+
+        pool = CredentialPool("custom", [
+            _entry("custom", "weekly", STATUS_EXHAUSTED, reset_at=time.time() + 3 * 86400, error_code=429),
+            _entry("custom", "fresh", STATUS_OK),
+        ])
+        with patch("agent.custom_entry_pool.load_runtime_pool", return_value=pool), \
+                patch("agent.custom_entry_pool.pool_matches_runtime", side_effect=lambda p, *a: p is pool), \
+                patch.object(agent, "_swap_credential"), \
+                patch("agent.process_bootstrap.OpenAI", return_value=MagicMock()):
+            assert agent._restore_primary_runtime() is True
+        assert agent._fallback_activated is False
+
     def test_transient_cooldown_still_respected(self):
         """The existing 60s monotonic gate fires before the reset-aware one."""
         agent = _make_agent(fallback_model=self.FB)
