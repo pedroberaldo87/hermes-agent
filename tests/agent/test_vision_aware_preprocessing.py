@@ -251,6 +251,19 @@ class TestOversizedDataUrlFallback:
         assert "Image analysis failed" in content
         assert "what is in this screenshot?" in content
 
+    def test_a_new_agent_reuses_a_successful_description_but_retries_a_failure(self):
+        url = "https://example.invalid/shared-cat.png"
+        replies = ['{"success": false, "analysis": "provider down"}', '{"success": true, "analysis": "a cat"}']
+
+        async def analyze(**_):
+            return replies.pop(0)
+
+        with patch("tools.vision_tools.vision_analyze_tool", side_effect=analyze):
+            failed, first, second = (
+                _make_agent()._describe_image_for_anthropic_fallback(url, "user") for _ in range(3))
+        assert "provider down" in failed and "a cat" in first
+        assert second == first and replies == []
+
     def test_local_write_failure_keeps_the_sent_message_unchanged(self):
         """The first request already carried the failure note. A later request must repeat that row exactly,
         even once the image could be prepared, and the note must not expose local paths."""

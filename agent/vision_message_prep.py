@@ -12,10 +12,13 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, List, Optional
 
 from agent.lazy_forward import forward_static as _forward_static
+from hermes_constants import get_hermes_home
 from session_rules.turns import _is_multimodal_tool_result, _multimodal_text_summary
 from utils import base_url_host_matches, base_url_hostname
 
@@ -27,6 +30,30 @@ _TEXT_PART_TYPES = {"text", "input_text"}
 _DATA_URL_SUFFIXES = {
     "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp", "image/jpeg": ".jpg", "image/jpg": ".jpg"
 }
+
+# Successful descriptions outlive the agent: the API server builds one ``AIAgent`` per request and
+# replays the whole history. Keyed by profile home too (one process serves many profiles). Local
+# paths are left out: the file behind a path can be rewritten.
+_SHARED_NOTES_MAX = 256
+_SHARED_SOURCES = ("data:", "http://", "https://")
+_shared_notes: "OrderedDict[tuple[str, str, str], str]" = OrderedDict()
+_shared_notes_lock = threading.Lock()
+
+
+def _shared_note(key: tuple[str, str, str]) -> Optional[str]:
+    with _shared_notes_lock:
+        note = _shared_notes.get(key)
+        if note is not None:
+            _shared_notes.move_to_end(key)
+        return note
+
+
+def _share_note(key: tuple[str, str, str], note: str) -> None:
+    with _shared_notes_lock:
+        _shared_notes[key] = note
+        _shared_notes.move_to_end(key)
+        while len(_shared_notes) > _SHARED_NOTES_MAX:
+            _shared_notes.popitem(last=False)
 
 
 def _is_image_part(part: Any) -> bool:
@@ -112,6 +139,11 @@ class VisionMessagePrepMixin:
             return cached
 
         role_label = {"assistant": "assistant", "tool": "tool result"}.get(role, "user")
+        shareable = str(image_url or "").startswith(_SHARED_SOURCES)
+        shared_key = (str(get_hermes_home()), role_label, cache_key)
+        if shareable and (note := _shared_note(shared_key)):
+            self._anthropic_image_fallback_cache[cache_key] = note
+            return note
         analysis_prompt = (
             "Describe everything visible in this image in thorough detail. "
             "Include any text, code, UI, data, objects, people, layout, colors, "
@@ -141,12 +173,15 @@ class VisionMessagePrepMixin:
                 self._anthropic_image_fallback_cache[cache_key] = note
                 return note
 
+        analyzed = False
         try:
             from tools.vision_tools import vision_analyze_tool
 
             result_json = asyncio.run(vision_analyze_tool(image_url=vision_source, user_prompt=analysis_prompt))
             result = json.loads(result_json) if isinstance(result_json, str) else {}
             description = (result.get("analysis") or "").strip()
+            # A failed call also fills ``analysis`` (with the error): only a success is shared.
+            analyzed = result.get("success") is True and bool(description)
         except Exception as e:
             description = f"Image analysis failed: {e}"
         finally:
@@ -160,6 +195,8 @@ class VisionMessagePrepMixin:
         if vision_source and not is_data_url:
             note += f"\n[If you need a closer look, use vision_analyze with image_url: {vision_source}]"
 
+        if shareable and analyzed:
+            _share_note(shared_key, note)
         self._anthropic_image_fallback_cache[cache_key] = note
         return note
 
