@@ -377,3 +377,11 @@ test("a voice-only chat's title rides the rename with its voice_chat flag", () =
     payload: { archived: true }
   })
 })
+
+test('config.set skin is forwarded to the shared gateway, which serves it', () => {
+  const protocol = new CanonicalDesktopProtocol()
+  const params = protocol.prepare('config.set', { session_id: 's', key: 'skin', value: 'mono' })
+
+  expect(protocol.wire('config.set', params)).toBe('config.set')
+  expect(params).toMatchObject({ key: 'skin', value: 'mono' })
+})
