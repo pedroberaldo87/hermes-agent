@@ -9,7 +9,7 @@ import { Tip } from '@/components/ui/tooltip'
 import { deleteSession, setSessionArchived } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { sessionTitle } from '@/lib/chat-runtime'
-import { selectDesktopPaths } from '@/lib/desktop-fs'
+import { desktopDefaultCwd, selectDesktopPaths } from '@/lib/desktop-fs'
 import { pathLeaf } from '@/lib/display-path'
 import { triggerHaptic } from '@/lib/haptics'
 import { hostHas } from '@/lib/host-capabilities'
@@ -464,9 +464,17 @@ function DefaultProjectDirSetting({ compact = false }: { compact?: boolean } = {
     try {
       // A browser tab has no native dialog for the server's disk: pick through the server
       // folder browser Projects already use.
-      const picked = !hostHas('nativeFolderPicker')
-        ? { dir: (await selectDesktopPaths({ defaultPath: dir ?? undefined, directories: true }))[0] ?? null }
-        : await settings.pickDefaultProjectDir()
+      let picked: { dir: null | string }
+
+      if (!hostHas('nativeFolderPicker')) {
+        // With nothing configured, start in the server's default folder (its home when
+        // terminal.cwd is unset): the browser would open `/`, which may not be readable.
+        const start = dir ?? (await desktopDefaultCwd().catch(() => null))?.cwd
+
+        picked = { dir: (await selectDesktopPaths({ defaultPath: start, directories: true }))[0] ?? null }
+      } else {
+        picked = await settings.pickDefaultProjectDir()
+      }
 
       if (!picked.dir) {
         return

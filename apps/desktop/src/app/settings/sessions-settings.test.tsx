@@ -33,9 +33,11 @@ vi.mock('@/store/sidebar-archive', async importOriginal => ({
 }))
 
 const selectDesktopPaths = vi.hoisted(() => vi.fn())
+const desktopDefaultCwd = vi.hoisted(() => vi.fn().mockResolvedValue(null))
 
 vi.mock('@/lib/desktop-fs', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
+  desktopDefaultCwd,
   selectDesktopPaths
 }))
 
@@ -235,5 +237,28 @@ describe('SessionsSettings default directory in a browser tab', () => {
     await waitFor(() => expect(settings.setDefaultProjectDir).toHaveBeenCalledWith('/srv/work'))
     expect(selectDesktopPaths).toHaveBeenCalledWith(expect.objectContaining({ directories: true }))
     expect(settings.pickDefaultProjectDir).not.toHaveBeenCalled()
+  })
+
+  it('opens the server folder browser in the server default folder when nothing is configured', async () => {
+    document.documentElement.dataset.hermesDesktopHost = 'browser'
+
+    const settings = {
+      getDefaultProjectDir: vi.fn().mockResolvedValue({ defaultLabel: 'Server workspace', dir: null, resolvedCwd: '' }),
+      pickDefaultProjectDir: vi.fn(),
+      setDefaultProjectDir: vi.fn()
+    }
+
+    Object.assign(window, { hermesDesktop: { settings } })
+    desktopDefaultCwd.mockResolvedValueOnce({ branch: '', cwd: '/home/agent' })
+    selectDesktopPaths.mockReset().mockResolvedValue([])
+
+    render(<SessionsSettings subpage="default-directory" />)
+    const button = await screen.findByRole('button', { name: en.common.choose })
+
+    await act(async () => fireEvent.click(button))
+
+    await waitFor(() =>
+      expect(selectDesktopPaths).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: '/home/agent' }))
+    )
   })
 })
