@@ -492,7 +492,15 @@ class GatewayAuthorizationMixin:
         for profile, profile_adapters in self._profile_adapters_map().items():
             if adapter is profile_adapters.get(platform):
                 return True, profile
+        # A connecting adapter already dispatches its offline backlog, before it is published.
+        if adapter in (getattr(self, "_adapters_connecting", None) or ()):
+            return True, getattr(adapter, "_hermes_profile_name", None)
         return False, None
+
+    def _connecting_adapter(self, platform, profile: Optional[str]):
+        """The adapter of *profile* (None: primary) still inside ``connect()`` for *platform*, if any."""
+        return next((a for a in (getattr(self, "_adapters_connecting", None) or ())
+                     if a.platform == platform and getattr(a, "_hermes_profile_name", None) == profile), None)
 
     def _transport_owner(self, source: SessionSource):
         """``(adapter, profile)`` of the registered adapter that created *source*, if retained; else None.

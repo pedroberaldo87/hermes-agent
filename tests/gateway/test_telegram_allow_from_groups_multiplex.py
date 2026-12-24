@@ -55,6 +55,7 @@ def _wire(home, secondary, profile):
         adapter = TelegramAdapter(runner.config.platforms[Platform.TELEGRAM])
         runner.adapters, runner._profile_adapters = {Platform.TELEGRAM: adapter}, {}
         adapter.set_authorization_check(runner._make_adapter_auth_check(Platform.TELEGRAM))
+        adapter.wired_runner = runner
         return adapter
     runner.config = GatewayConfig(multiplex_profiles=True)
     with _profile_runtime_scope(secondary):  # as _load_secondary_profile_config loads it
@@ -64,6 +65,7 @@ def _wire(home, secondary, profile):
     adapter._hermes_profile_name = "bot2"
     runner.adapters, runner._profile_adapters = {}, {"bot2": {Platform.TELEGRAM: adapter}}
     adapter.set_authorization_check(runner._make_adapter_auth_check(Platform.TELEGRAM, profile_name="bot2"))
+    adapter.wired_runner = runner
     return adapter
 
 
@@ -89,3 +91,15 @@ def test_allow_from_is_global_on_every_profile(two_profiles, profile, user_id, c
     # The runner's verdict (what the message path re-checks after intake) agrees.
     assert adapter._is_sender_authorized(
         str(user_id), chat_type="dm" if chat_type == "private" else "group", chat_id=str(chat_id)) is admitted
+
+
+@pytest.mark.parametrize("profile", ["default", "bot2"])
+def test_group_allowlist_applies_while_the_adapter_is_still_connecting(two_profiles, profile):
+    """The offline backlog is dispatched inside ``connect()``, before the adapter is published (#158080)."""
+    adapter = _wire(*two_profiles, profile)
+    runner = adapter.wired_runner
+    runner.adapters, runner._profile_adapters = {}, {"bot2": {}} if profile == "bot2" else {}
+    runner._adapters_connecting = {adapter}
+    adapter.config.extra["group_allowed_chats"] = ["-1002"]
+    assert adapter._is_user_authorized_from_message(_message(555, -1002, "supergroup")) is True
+    assert adapter._is_user_authorized_from_message(_message(555, -1003, "supergroup")) is False
