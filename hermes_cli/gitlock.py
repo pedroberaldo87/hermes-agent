@@ -24,10 +24,12 @@ from hermes_cli.update_custody import run_git
 logger = logging.getLogger(__name__)
 
 
-def git_failure_detail(text: str) -> str:
+def git_failure_detail(text: str | bytes) -> str:
     """The one line of a failed git's output to show: its ``fatal:``/``error:`` line, else the last.
 
     A lock failure spans several lines and only the first names the file; the last is generic advice."""
+    if isinstance(text, bytes):  # a POSIX timeout leaves TimeoutExpired.stderr undecoded
+        text = text.decode("utf-8", "replace")
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
     for prefix in ("fatal:", "error:"):
         for line in lines:

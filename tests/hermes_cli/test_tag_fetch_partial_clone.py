@@ -123,3 +123,5 @@ def test_git_failure_detail_keeps_the_line_naming_the_lock_file():
               "remove the file manually to continue.\n")
     assert "/repo/.git/shallow.lock" in git_failure_detail(stderr)
     assert git_failure_detail("Connection timed out\n") == "Connection timed out"
+    # subprocess.TimeoutExpired carries bytes even when the run asked for text.
+    assert git_failure_detail(b"warning: slow\nfatal: early EOF\n") == "fatal: early EOF"
