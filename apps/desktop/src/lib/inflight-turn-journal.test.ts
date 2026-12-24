@@ -654,6 +654,31 @@ describe('recoverInFlightTurnJournal', () => {
     expect(readInFlightTurnJournal('stored-1')).not.toBeNull()
   })
 
+  it('appends a strict extension after the tool call without moving earlier text (#175671)', () => {
+    const tool = { type: 'tool-call' as const, toolCallId: 'fs-1', toolName: 'fs-tool', args: {} }
+
+    journalEntry([
+      user('u1', 'do the thing'),
+      assistant('assistant-stream-old', '', {
+        pending: true,
+        parts: [{ type: 'text', text: 'Before. ' }, tool, { type: 'text', text: 'After. ' }]
+      })
+    ])
+
+    const base = [
+      user('db-u1', 'do the thing'),
+      assistant('assistant-stream-rt9', 'Before. After. Final.', { pending: true })
+    ]
+
+    const merged = recoverInFlightTurnJournal('stored-1', base, { keepPending: true }).messages.at(-1)!
+
+    expect(merged.parts).toMatchObject([
+      { type: 'text', text: 'Before. ' },
+      { type: 'tool-call', toolCallId: 'fs-1' },
+      { type: 'text', text: 'After. Final.' }
+    ])
+  })
+
   it('keeps journal answer text when a longer flat dump is not a strict extension (#76444)', () => {
     journalEntry([user('u1', 'do the thing'), assistantWithTool('assistant-stream-old', 'partial', { pending: true })])
 

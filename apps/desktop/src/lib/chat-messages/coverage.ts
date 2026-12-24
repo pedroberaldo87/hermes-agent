@@ -1,6 +1,31 @@
 import { appendAssistantTextPart, chatMessageText, normalizeWs as normalizedText, partsText } from './parts'
 import type { ChatMessage, ChatMessagePart } from './types'
 
+/** Add only the new tail of a strict extension, so earlier prose stays on its side of each tool call. */
+function extendAnswerText(parts: ChatMessagePart[], extended: string): ChatMessagePart[] {
+  const saved = partsText(parts)
+  let suffix = extended.slice(saved.length)
+
+  if (!extended.startsWith(saved)) {
+    // The two differ only in outer whitespace.
+    suffix = extended.trimStart().slice(saved.trim().length)
+    suffix = saved.trimEnd() === saved ? suffix : suffix.trimStart()
+  }
+
+  if (!suffix.trim()) {
+    return parts
+  }
+
+  const lastText = parts.findLastIndex(part => part.type === 'text')
+
+  // A tool ran after the last prose: the tail was written after it.
+  if (parts.slice(lastText + 1).some(part => part.type === 'tool-call')) {
+    return [...parts, { type: 'text', text: suffix }]
+  }
+
+  return parts.map((part, index) => (index === lastText && part.type === 'text' ? { ...part, text: part.text + suffix } : part))
+}
+
 /** Merge the journal's last assistant row into the base's live projection row.
  *
  * The journal carries structure (tool calls, reasoning) the backend snapshot
@@ -44,6 +69,8 @@ export function overlayProjectionRow(projection: ChatMessage, journalRow: ChatMe
     if (!journalText || !next.startsWith(journalText)) {
       return merged
     }
+
+    return { ...merged, parts: extendAnswerText(journalRow.parts, projectionText) }
   }
 
   const parts: ChatMessagePart[] = []
