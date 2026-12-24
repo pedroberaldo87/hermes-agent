@@ -376,6 +376,34 @@ export function recordPreviewArtifact(sid: string, target: string, cwd: string, 
   appendPreviewArtifact(sid, raw, cwd, id, reconcileDismissalScope(sid, dismissalSid))
 }
 
+/** Refill the feed from a loaded transcript (`targets` oldest first). Only the
+ *  newest ones, only into free slots and behind what is already listed, so
+ *  history never displaces a newer artifact. Dismissed targets stay hidden. */
+export function restorePreviewArtifacts(sid: string, targets: string[], cwd: string, dismissalSid = sid) {
+  if (!sid) {
+    return
+  }
+
+  const scope = reconcileDismissalScope(sid, dismissalSid)
+  const list = $previewStatusBySession.get()[sid] ?? []
+  const listed = new Set(list.map(item => item.id))
+  const older: PreviewArtifact[] = []
+
+  for (const target of targets.slice(-MAX_PER_SESSION).reverse()) {
+    const raw = target.trim()
+    const id = previewArtifactKey(raw, cwd)
+
+    if (raw && list.length + older.length < MAX_PER_SESSION && !listed.has(id) && !isDismissed(scope, id)) {
+      listed.add(id)
+      older.unshift({ cwd, id, label: previewName(raw), target: raw, dismissalScope: scope })
+    }
+  }
+
+  if (older.length > 0) {
+    writePreviews(sid, [...older, ...list])
+  }
+}
+
 /** A genuinely new successful production of a target the user dismissed
  *  earlier may offer it again. Only the live completion handler has that
  *  intent; see `recordPreviewArtifact` for every other feed. */

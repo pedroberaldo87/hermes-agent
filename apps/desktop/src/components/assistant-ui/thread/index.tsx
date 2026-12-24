@@ -7,6 +7,7 @@ import { ChatEmptySlot } from '@/components/assistant-ui/chat-empty-slot'
 import { AssistantMessage } from '@/components/assistant-ui/thread/assistant-message'
 import { bindChatEmptyOwner } from '@/components/assistant-ui/thread/empty-host'
 import { ThreadMessageList } from '@/components/assistant-ui/thread/list'
+import { RestoredPreviewChips } from '@/components/assistant-ui/thread/restored-preview-chips'
 import { BackgroundResumeNotice, TranscriptPlaceholder } from '@/components/assistant-ui/thread/status'
 import { SystemMessage } from '@/components/assistant-ui/thread/system-message'
 import { ThreadTimeline } from '@/components/assistant-ui/thread/timeline'
@@ -261,6 +262,7 @@ export const Thread = memo(function Thread({
             />
             {loading === 'session' && <TranscriptPlaceholder clampToComposer={clampToComposer} />}
             <ThreadTimeline />
+            <RestoredPreviewChips />
           </>
         )}
         <ConfirmDialog
