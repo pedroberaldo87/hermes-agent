@@ -148,8 +148,10 @@ class ProcessTerminationMixin:
     def _remember_descendants(self, session: "ProcessSession") -> None:
         """Keep handles to the tree as it stands before a kill: once the root exits, a surviving
         child is reparented and no walk from the root finds it. The handles stay on the session, so
-        a later kill still sees it; ``_proc_alive`` never mistakes a recycled PID for one of them."""
-        if session.pid_scope != "host" or not session.pid:
+        a later kill still sees it; ``_proc_alive`` never mistakes a recycled PID for one of them.
+        Not for PTY sessions: their kill signals the PTY child alone, and a descendant that escaped
+        into its own session outlives it by design."""
+        if session.pid_scope != "host" or not session.pid or session._pty is not None:
             return
         try:
             import psutil
