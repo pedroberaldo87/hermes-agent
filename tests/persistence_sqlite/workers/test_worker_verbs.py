@@ -11,6 +11,7 @@ import pytest
 
 from persistence import SessionId
 from persistence.conversation.messages import ConversationPeer
+from persistence.core.errors import AuthorityRefusal
 from persistence.workers.compaction import WorkerCompaction, WorkerCompressionPublication
 from persistence.workers.compression import WorkerCooldown, WorkerCooldownSnapshot
 from persistence.workers.delegations import (
@@ -20,7 +21,7 @@ from persistence.workers.executions import WorkerTurnLease
 from persistence.workers.sessions import WorkerActivity, WorkerBillingRoute
 from tests.fixtures.storage_seed import seed_messages
 from tests.persistence_sqlite.workers._support import (
-    NOW, SESSION, frozen, ident, one_transaction, owner_started_at, rolls_back, seed_store, store_path, worker_birth,
+    EXECUTION, NOW, SESSION, frozen, ident, one_transaction, owner_started_at, rolls_back, seed_store, store_path, worker_birth,
 )
 
 __all__ = ["frozen"]
@@ -196,3 +197,19 @@ def test_verb_is_one_transaction(backend, scope_a, frozen, case):
     idn = ident(epoch, case.sequence)
     rolls_back(store, path, lambda: case.call(store, idn), *case.fail_at)
     one_transaction(store, lambda: case.call(store, idn))
+
+
+@pytest.mark.parametrize("column", ["result_json", "event_json"])
+def test_corrupt_saved_delegation_json_refuses_in_the_authority_family(backend, scope_a, frozen, column):
+    store = backend.open(scope_a)
+    epoch = seed_store(store, extra=_store_completed)
+    store.holder()._execute_write(lambda conn: conn.execute(f"UPDATE async_delegations SET {column}='{{bad'"))
+
+    with pytest.raises(AuthorityRefusal) as caught:
+        if column == "result_json":
+            _ledger("read_delegation", delegation_id=DELEGATION)(store, ident(epoch, 3))
+        else:
+            store.worker_executions.pending_delegation_event(
+                execution_id=EXECUTION, session_id=SESSION, delegation_id=DELEGATION)
+
+    assert (caught.value.reason, caught.value.field) == ("incompatible_saved_state", column)

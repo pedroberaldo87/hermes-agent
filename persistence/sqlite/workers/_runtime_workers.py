@@ -13,6 +13,7 @@ from persistence.workers.executions import (
 from persistence.workers.vocabulary import CHILD_SEPARATOR
 
 from ..authority._runtime import _epoch, _execution_rows
+from ._context import stored_json
 
 
 DETACHED_RECORD_PREFIX = 'gateway.detached_worker.v1.'
@@ -381,7 +382,7 @@ def runtime_lineage(conn, session_id):
     row = conn.execute('SELECT chat_id FROM sessions WHERE id=?', (session_id,)).fetchone()
     if row and row['chat_id']:
         saved = conn.execute('SELECT value FROM state_meta WHERE key=?', (POLICY_PREFIX + row['chat_id'],)).fetchone()
-        if saved is not None and session_id in json.loads(saved[0]).get('lineage', [row['chat_id']]):
+        if saved is not None and session_id in stored_json(saved[0], 'state_meta').get('lineage', [row['chat_id']]):
             targets.update({row['chat_id'], local_physical_target(conn, row['chat_id'])})
     frontier = list(targets)
     for _ in range(_CHAIN_CAP):
@@ -490,4 +491,4 @@ def _compact(conn, execution_id):
 
 
 def retired_receipt(result_json):
-    return json.loads(result_json) == RETIRED_RECEIPT
+    return stored_json(result_json, 'result_json') == RETIRED_RECEIPT

@@ -20,7 +20,7 @@ from persistence.workers.vocabulary import HANDOFF_MESSAGE_FIELDS, SIDECAR_KEYS,
 from ..authority._runtime import _text, _worker_assignment
 from ..authority._runtime_guards import _ENDED_ROW_SQL, _ended_by_compression
 from ..conversation._store.sql_common import _PUBLISHED_CONTINUATION_SQL
-from ._context import worker_context
+from ._context import stored_json, worker_context
 
 _LOCK_ROW_SQL = "SELECT holder, expires_at FROM compression_locks WHERE session_id = ?"
 
@@ -418,7 +418,7 @@ def worker_receipt_assignment(conn, execution_id, session_id, generation, sequen
     receipt = conn.execute('SELECT payload_digest,result_json FROM worker_receipts WHERE execution_id=? AND sequence=?',
                            (execution_id, sequence)).fetchone()
     if receipt and receipt['payload_digest'] == digest:
-        assignment = json.loads(receipt['result_json']).get('worker_assignment')
+        assignment = stored_json(receipt['result_json'], 'result_json').get('worker_assignment')
         if assignment and assignment['parent'] == session_id:
             current = conn.execute('SELECT session_id FROM worker_executions WHERE execution_id=?', (execution_id,)).fetchone()
             return _worker_assignment(conn, execution_id, current['session_id'], generation)

@@ -5,9 +5,18 @@ the ``session.context`` operation it served has no producer and no handler.
 """
 
 import json
+from typing import Any
 
 from persistence.core.errors import AuthorityRefusal
 from persistence.workers.vocabulary import SIDECAR_KEYS
+
+
+def stored_json(raw: str, field: str) -> Any:
+    """Decode a persisted worker column; unreadable bytes refuse like every other worker check."""
+    try:
+        return json.loads(raw)
+    except (ValueError, RecursionError) as exc:
+        raise AuthorityRefusal('incompatible_saved_state', field=field) from exc
 
 
 def worker_context(holder, conn, session_id, payload):
