@@ -429,10 +429,21 @@ def _plugin_cron_env_var(platform_name: str) -> str:
 def _is_known_delivery_platform(platform_name: str) -> bool:
     """Valid cron delivery platform: built-in, a plugin with a ``cron_deliver_env_var`` (read via the primary's
     registration for a moved platform), or a registered plugin platform (its home target then comes from
-    config.yaml only)."""
+    config.yaml only). The generic relay is core (no plugin entry): valid unless YAML disables it."""
     name = platform_name.lower()
+    if name == "relay":
+        return _relay_delivery_enabled()
     return (name in _KNOWN_DELIVERY_PLATFORMS or bool(_resolve_home_env_var(name))
             or getattr(_registry_entry(platform_name), "source", None) == "plugin")
+
+
+def _relay_delivery_enabled() -> bool:
+    try:
+        from gateway.relay import relay_explicitly_disabled
+        return not relay_explicitly_disabled()
+    except Exception:
+        logger.debug("relay enablement lookup failed", exc_info=True)
+        return False
 
 
 def resolve_cron_destination(
@@ -560,12 +571,15 @@ def _home_target_order(named: list) -> list:
 
 
 def _iter_home_target_platforms():
-    """Iterate plugin platform names that expose a home channel, ``_HOME_TARGET_PRIORITY`` first."""
+    """Iterate plugin platform names that expose a home channel, ``_HOME_TARGET_PRIORITY`` first, then the
+    generic relay when it has a saved home."""
     with contextlib.suppress(Exception):
         from hermes_cli.plugins import discover_plugins
         discover_plugins()  # idempotent
         from gateway.platform_registry import platform_registry
         yield from _home_target_order([e.name for e in platform_registry.plugin_entries() if e.cron_deliver_env_var])
+    if _relay_delivery_enabled() and _get_home_target_chat_id("relay"):
+        yield "relay"
 
 
 def _relay_fronted_delivery_platforms(connected: set) -> set:
