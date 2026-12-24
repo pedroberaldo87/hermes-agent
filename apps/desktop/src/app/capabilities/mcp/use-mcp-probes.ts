@@ -1,11 +1,15 @@
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 
 import { type ProfileScope, testMcpServer } from '@/hermes'
+import { limitConcurrency } from '@/lib/limit-concurrency'
 import { freshProbe, probeCache, probeKey, serverFingerprint } from '@/lib/mcp-probe-cache'
 import { type McpServerEntry, type McpServers, serverEnabled } from '@/lib/mcp-servers'
 import { countEnabledTools } from '@/lib/mcp-tool-filter'
 
 import { loadMcpUsage, okProbe, type Probe, serverCost, type ServerCost } from './mcp-status'
+
+// The page probes every uncached connector on open; match the backend's discovery concurrency.
+const autoProbeSlot = limitConcurrency(4)
 
 export interface ProbeOptions {
   refresh?: boolean
@@ -67,9 +71,13 @@ export function useMcpProbes({
     setProbes(current => ({ ...current, [serverName]: 'probing' }))
 
     try {
-      const result = await testMcpServer(serverName, profile ?? undefined, options)
+      // A probe still waiting when the profile changes is dropped without calling the backend.
+      const call = async () =>
+        profileEpoch.current === epoch ? testMcpServer(serverName, profile ?? undefined, options) : null
 
-      if (profileEpoch.current !== epoch) {
+      const result = await (options?.useCache && !options.refresh ? autoProbeSlot(call) : call())
+
+      if (!result || profileEpoch.current !== epoch) {
         return
       }
 
