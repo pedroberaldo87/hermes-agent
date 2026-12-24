@@ -8,7 +8,7 @@ import { CircleLetterA, MessageQuestion } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 
 import { ClarifyLine, ClarifyShell } from './core/shell'
-import { readClarifyResult } from './parse'
+import { readClarifyArgs, readClarifyResult } from './parse'
 
 /** Settled batch card: every question with its locked (or absent) answer. */
 export function ClarifyToolSettled(props: ToolCallMessagePartProps) {
@@ -19,6 +19,8 @@ export function ClarifyToolSettled(props: ToolCallMessagePartProps) {
   // as `cancelled`: the user chose not to answer, so it reads as skipped.
   const cancelled = outcome === 'cancelled'
 
+  const { questions } = readClarifyArgs(props.args)
+
   if (responses.length === 0) {
     return <ToolFallback {...props} />
   }
@@ -28,6 +30,8 @@ export function ClarifyToolSettled(props: ToolCallMessagePartProps) {
       {responses.map((row, index) => {
         const answer = Array.isArray(row.answer) ? row.answer.join(', ') : (row.answer ?? '')
         const blank = !answer.trim()
+        // Unanswered: the offered options exist nowhere else in the transcript.
+        const choices = blank ? questions?.find(entry => entry.question === row.question)?.choices : null
 
         return (
           <div className="grid gap-1" key={`${index}-${row.question ?? ''}`}>
@@ -37,6 +41,15 @@ export function ClarifyToolSettled(props: ToolCallMessagePartProps) {
                   {row.question}
                 </span>
               </ClarifyLine>
+            ) : null}
+            {choices ? (
+              <ul className="grid gap-0.5 pl-5 text-(--ui-text-tertiary)" data-clarify-choices="">
+                {choices.map((choice, choiceIndex) => (
+                  <li className="whitespace-pre-wrap leading-(--conversation-line-height)" key={choiceIndex}>
+                    {choice}
+                  </li>
+                ))}
+              </ul>
             ) : null}
             <ClarifyLine icon={CircleLetterA}>
               <p
