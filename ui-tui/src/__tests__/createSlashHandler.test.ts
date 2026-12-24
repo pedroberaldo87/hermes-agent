@@ -769,6 +769,15 @@ describe('createSlashHandler', () => {
     expect(gatewayWork(ctx)).toEqual([])
   })
 
+  it('/stop interrupts the running turn on a non-canonical gateway', () => {
+    patchUiState({ busy: true, sid: 'abc' })
+    const ctx = buildCtx()
+
+    expect(createSlashHandler(ctx)('/stop')).toBe(true)
+    expect(ctx.gateway.gw.request).toHaveBeenCalledWith('session.interrupt', { session_id: 'abc' })
+    expect(ctx.gateway.rpc).toHaveBeenCalledWith('process.stop', { session_id: 'abc' })
+  })
+
   it('answers the removed /browser use with usage instead of an RPC', () => {
     const rpc = vi.fn(() => Promise.resolve({}))
     const ctx = buildCtx({ gateway: { ...buildGateway(), rpc } })

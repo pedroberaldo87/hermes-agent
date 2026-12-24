@@ -149,7 +149,7 @@ export const opsCommands: SlashCommand[] = [
       // Registry busy policy `interrupt_then_dispatch` (classic /stop, Desktop /stop): end the
       // running turn first, then stop this session's processes — session-scoped on the shared
       // owner, never the legacy registry-wide kill_all (every chat's, every profile's).
-      if (ctx.gateway.gw?.isCanonical && ctx.ui.busy && ctx.sid) {
+      if (ctx.ui.busy && ctx.sid) {
         void turnController.interruptTurn({
           appendMessage: msg => ctx.transcript.setHistoryItems(prev => appendTranscriptMessage(prev, msg)),
           gw: ctx.gateway.gw,
