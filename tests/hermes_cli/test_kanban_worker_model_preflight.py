@@ -499,3 +499,13 @@ def test_a_providers_own_base_url_override_decides_locality(provider, env_var, u
     monkeypatch.setenv(env_var, url)
     monkeypatch.setattr(models, "get_default_model_for_provider", lambda name: "cloud-model")
     assert task_model(_card(), {"model": {"provider": provider}}) == expected
+
+
+def test_a_cards_model_alias_launches_the_aliased_model_and_provider(tmp_path):
+    from gateway.session_kanban import kanban_launch_policy
+
+    config = {"model": {"provider": "openrouter", "default": "base-model"},
+              "model_aliases": {"reviewer": {"model": "kimi-k3", "provider": "ollama-cloud"}}}
+    policy = kanban_launch_policy(_card(model_override="reviewer", reasoning_effort=None), str(tmp_path), config)
+
+    assert (policy.model, policy.provider) == ("kimi-k3", "ollama-cloud")

@@ -72,6 +72,11 @@ def kanban_launch_policy(task, cwd, config, private=None):
     for name, value in (('model', task.model_override), ('provider', task.provider_override), ('reasoning', task.reasoning_effort)):
         if value:
             params[name] = value
+    if task.model_override:  # a pin may name a ``model_aliases`` entry, as ``-m`` and session.create do
+        from gateway.session_local import profile_env_scope
+        from gateway.session_local_route import resolve_launch_route
+        with profile_env_scope():
+            params = resolve_launch_route(params, config)
     policy = build_policy(params, config, private_secrets={} if private is None else private)
     if policy.model is None:
         model, unresolved = task_model(task, config)
