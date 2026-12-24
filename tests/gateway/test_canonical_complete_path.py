@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from gateway import session_policy
+from gateway.config import Platform
 from gateway.session_authority import LiveSession, SessionAuthority
 from gateway.session_controls import AuthorityConnection
 from persistence_assembly import open_persistence, profile_scope
@@ -39,6 +40,7 @@ def rpc(tmp_path, monkeypatch):
         async def call(params):
             return await connection.dispatch({'id': 1, 'method': 'complete.path', 'params': params})
 
+        call.authority = authority
         yield call, backend
 
 
@@ -65,3 +67,19 @@ async def test_complete_path_refuses_a_session_it_does_not_serve(rpc):
     call, _ = rpc
     reply = await call({'word': '@file:', 'session_id': 'other'})
     assert reply['error']['data']['reason'] == 'not_found'
+
+
+@pytest.mark.asyncio
+async def test_complete_path_roots_a_session_without_a_policy_in_the_terminal_cwd(rpc, tmp_path, monkeypatch):
+    """api_server and messaging sessions have no frozen policy; ``@`` expansion uses the terminal cwd."""
+    call, _ = rpc
+    monkeypatch.setattr(session_policy, 'policy_for_source', lambda runner, source: None)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('USERPROFILE', str(tmp_path))
+    (tmp_path / 'home' / 'config.yaml').write_text(
+        json.dumps({'terminal': {'backend': 'local', 'cwd': '~/project'}}), encoding='utf-8')
+    call.authority.sessions['s'] = LiveSession(SimpleNamespace(platform=Platform.API_SERVER), 'route')
+
+    reply = await call({'word': '@file:', 'session_id': 's'})
+
+    assert '@file:project-notes.md' in [item['text'] for item in reply['result']['items']]

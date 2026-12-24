@@ -1,11 +1,12 @@
 """``complete.path`` on the shared gateway: the sidecar's path / ``@`` listing, rooted in one session's folder.
 
 The Ink TUI asks its canonical connection for composer completions. The listing is the sidecar's own
-(``tui_gateway/methods_complete.py``); its root is the session's frozen policy cwd, never a cwd the
-client sends or the daemon's own folder.
+(``tui_gateway/methods_complete.py``); its root is the session's frozen policy cwd (the profile's
+terminal cwd for a session without one, as ``@`` expansion does), never a cwd the client sends.
 """
 import asyncio
 import json
+import os
 from pathlib import Path
 
 from gateway.session_busy_controls import authorize
@@ -24,8 +25,11 @@ async def complete_path(connection, ref, params):
         raise AuthorityRefusal('not_found')
     authorize(connection, ref, params, 'session:read')
     from gateway.session_policy import policy_for_source, terminal_uses_host_cwd
-    policy = policy_for_source(authority.runner, authority.sessions[ref.session_id].source)
-    if policy is None or not terminal_uses_host_cwd(json.loads(policy.terminal_json)):
+    source = authority.sessions[ref.session_id].source
+    policy = policy_for_source(authority.runner, source)
+    if policy is None and source is None:  # a history mount, which runs nothing
+        return {'items': []}
+    if policy is not None and not terminal_uses_host_cwd(json.loads(policy.terminal_json)):
         # A remote or sandboxed backend's tree is not this host's; completion is advisory, so nothing.
         return {'items': []}
     # The listing helpers are bound onto the sidecar module's globals (method_ctx.bind_module).
@@ -33,7 +37,18 @@ async def complete_path(connection, ref, params):
 
     def listing():
         from gateway.run import _profile_runtime_scope
+        from gateway.session_context_refs import _inbound_cwd
+        from terminal_backends.terminal_scope import terminal_env
         with _profile_runtime_scope(Path(authority.profile_id)):
-            return server._path_completion_items(word, policy.cwd, None, True)
+            if policy is not None:
+                root = policy.cwd
+            elif terminal_uses_host_cwd({name: terminal_env(name) for name in (
+                    'TERMINAL_ENV', 'TERMINAL_DOCKER_MOUNT_CWD_TO_WORKSPACE')}):
+                # api_server and messaging sessions have no frozen policy: the @-expander's root applies.
+                # A configured ``~/...`` cwd stays unexpanded in the scope; the expander expands it too.
+                root = os.path.expanduser(_inbound_cwd(authority.runner, source))
+            else:
+                return []
+            return server._path_completion_items(word, root, None, True)
 
     return {'items': await asyncio.to_thread(listing)}
