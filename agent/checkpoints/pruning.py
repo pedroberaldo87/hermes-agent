@@ -55,7 +55,14 @@ class Pruner:
         """Full ``git gc`` — tens of seconds on a GB store, so only the periodic prune calls it.
         A ref rewrite that ran without it leaves a marker so the next prune reclaims."""
         self._git(["reflog", "expire", "--expire=now", "--all"])
-        self._git(["gc", "--prune=now", "--quiet"], timeout=self.timeout * 3)
+        gc = ["gc", "--prune=now", "--quiet"]
+        try:
+            self._git(gc, timeout=self.timeout * 3)
+        except PruneError as exc:
+            if "bad tree object" not in str(exc):
+                raise
+            self._rebuild_trees_from_indexes()
+            self._git(gc, timeout=self.timeout * 3)
         # Bare stores must remain usable when gc packs all refs.
         for name in ("refs/heads", "branches"):
             (self.store / name).mkdir(parents=True, exist_ok=True)
@@ -63,6 +70,14 @@ class Pruner:
             (self.store / GC_PENDING_NAME).unlink()
         except OSError:
             pass
+
+    def _rebuild_trees_from_indexes(self) -> None:
+        """A commit whose tree is gone fails every later gc. A project index that still matches
+        that snapshot writes the identical tree back; nothing is rewritten or discarded."""
+        for index in (self.store / "indexes").glob("*"):
+            if index.suffix != ".lock":
+                # Best effort: one unreadable index must not stop the others.
+                self.run_git(["write-tree"], self.store, self.cwd, index_file=index)
 
     def gc_pending(self) -> bool:
         return (self.store / GC_PENDING_NAME).exists()
