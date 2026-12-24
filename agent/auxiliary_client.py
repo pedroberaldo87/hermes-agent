@@ -5434,7 +5434,7 @@ def resolve_vision_provider_client(
     if requested == "auto":
         return _vision_auto_route(runtime, resolved_model, resolved_api_mode, async_mode)
     if requested in _VISION_AUTO_PROVIDER_ORDER:
-        sync_client, default_model = _resolve_strict_vision_backend(requested, resolved_model)
+        sync_client, default_model = resolve_keyed_vision_backend(requested, resolved_model, resolved_api_key)
         return _finalize_vision_client(requested, sync_client, default_model, resolved_model, async_mode)
     if requested == "zai":
         for _zai_url in _ZAI_OPENAI_VISION_URLS:
@@ -5448,7 +5448,7 @@ def resolve_vision_provider_client(
         # Fallback: try without explicit base_url (old behavior)
     client, final_model = _get_cached_client(
         raw_requested, resolved_model, async_mode, api_mode=resolved_api_mode, main_runtime=runtime, is_vision=True,
-    )
+        api_key=named_vision_key(requested, resolved_api_key) if requested == "anthropic" else None)
     return requested, client, (final_model if client is not None else None)
 
 
@@ -5986,7 +5986,7 @@ _COMPRESSION_TIMEOUT_FLOOR_SECONDS = 300.0
 
 # Read-time resolution of auxiliary.<task> (plugin defaults, inherit_from) lives in its own module;
 # re-exported here because callers and tests reach it as agent.auxiliary_client._get_auxiliary_task_config.
-from agent.auxiliary_task_config import _get_auxiliary_task_config
+from agent.auxiliary_task_config import _get_auxiliary_task_config, named_vision_key, resolve_keyed_vision_backend
 
 
 class CompressionFastLane(NamedTuple):

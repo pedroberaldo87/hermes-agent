@@ -42,6 +42,23 @@ def authoritative_auxiliary_task(task: str | None) -> str:
     return task if isinstance(task, AuthoritativeAuxiliaryTask) else AuthoritativeAuxiliaryTask(str(task or ""))
 
 
+def named_vision_key(provider: str, api_key: str | None) -> str | None:
+    """*api_key* when ``auxiliary.vision.provider`` names *provider*, else None. A retry after the fallback to
+    auto names the backend that answered while still carrying the configured provider's key."""
+    from agent import auxiliary_client  # lazy: auxiliary_client imports this module
+    configured = str(auxiliary_client._get_auxiliary_task_config("vision").get("provider") or "").strip()
+    return api_key if auxiliary_client._normalize_vision_provider(configured) == provider else None
+
+
+def resolve_keyed_vision_backend(provider: str, model: str | None, api_key: str | None) -> tuple[Any, str | None]:
+    """The strict vision backend for an explicitly named provider. For OpenRouter a configured
+    ``auxiliary.vision.api_key`` wins over the credential pool and the environment."""
+    from agent import auxiliary_client  # lazy: auxiliary_client imports this module
+    if provider == "openrouter" and (key := named_vision_key(provider, api_key)):
+        return auxiliary_client._try_openrouter(explicit_api_key=key, model=model)
+    return auxiliary_client._resolve_strict_vision_backend(provider, model)
+
+
 def _get_auxiliary_task_config(task: str, _seen: frozenset = frozenset()) -> dict[str, Any]:
     """Config dict for auxiliary.<task>, or {} when unavailable. Plugin-registered tasks get their
     declared defaults layered under user config (user wins); built-in defaults live in DEFAULT_CONFIG.
