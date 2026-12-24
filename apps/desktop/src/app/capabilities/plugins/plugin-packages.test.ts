@@ -36,6 +36,16 @@ describe('mergePluginPackages', () => {
     expect(rows[0].agent?.name).toBe('hermes-media-studio')
   })
 
+  it('pairs a desktop half with a pip entry-point agent row by name', () => {
+    const rows = mergePluginPackages(
+      [desktop({ id: 'desk-ui', name: 'Office Desk', packageName: 'office-desk' })],
+      [agent({ name: 'office-desk', source: 'entrypoint', install_dir: 'hermes_office.plugin:register' })]
+    )
+
+    expect(rows).toHaveLength(1)
+    expect(rows[0].desktop?.id).toBe('desk-ui')
+  })
+
   it('pairs a desktop half with an agent row whose folder differs from its manifest name', () => {
     // Electron names the half after the package FOLDER (plugins/<folder>/desktop);
     // the agent row is named from its manifest. `hermes plugins install` lands a

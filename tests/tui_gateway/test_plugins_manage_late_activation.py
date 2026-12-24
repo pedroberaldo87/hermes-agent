@@ -40,6 +40,15 @@ def _commit_plugin_selection(enabled, disabled, **_kwargs):
     save_config(cfg)
 
 
+def test_plugin_rows_report_no_install_dir_for_an_entry_point():
+    from tui_gateway.methods_tools import _plugin_rows
+
+    entry = ("office-desk", "1.0.0", "d", "entrypoint", "hermes_office.plugin:register", "office-desk")
+    with patch("hermes_cli.plugins_cmd._discover_all_plugins", return_value=[entry]):
+        rows = _plugin_rows()
+    assert [(row["name"], row["install_dir"]) for row in rows] == [("office-desk", "")]
+
+
 def test_plugins_manage_install_rescans_fires_on_plugin_loaded_and_exposes_mcp_servers():
     (Path(os.environ["HERMES_HOME"]) / "plugins").mkdir(exist_ok=True)
     manager = get_plugin_manager()

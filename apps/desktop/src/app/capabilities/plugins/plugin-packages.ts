@@ -59,6 +59,11 @@ export function agentPackageName(row: AgentPluginRow): string {
     return row.key
   }
 
+  // Older backends report an entry point's `module:attr` as its install_dir.
+  if (row.source === 'entrypoint') {
+    return row.name
+  }
+
   return row.install_dir?.split(/[\\/]/).filter(Boolean).pop() ?? row.name
 }
 

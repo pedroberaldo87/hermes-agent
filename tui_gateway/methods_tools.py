@@ -1677,7 +1677,8 @@ def _plugin_rows_in_snapshot() -> list[dict]:
         # key = canonical registry key (names collide across category dirs); portable = Agent Plugins v1.
         # ``has_desktop_half``: the package also ships a Desktop UI half (``desktop_source``: a root or
         # ``desktop/`` plugin.js). The app pairs its app-level copy of that half with this ONE row.
-        _dir_path = Path(str(_dir)) if _dir else None
+        # An entry point's "dir" is its ``module:attr`` string, not a folder.
+        _dir_path = Path(str(_dir)) if _dir and source != "entrypoint" else None
         portable = pc._is_portable_plugin_dir(_dir)
         provenance = cat.catalog_row_fields(_dir, pins, versions)
         out.append({
