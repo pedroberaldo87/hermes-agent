@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { TodoItem } from '@/lib/todos'
 
+import { clearSessionSubagents, upsertSubagent } from './subagents'
 import {
   $retainedTodosBySession,
   $todoRevisionsBySession,
@@ -75,6 +76,23 @@ describe('clearActiveSessionTodos (turn-end cleanup)', () => {
   afterEach(() => {
     clearSessionTodos('s1')
     vi.useRealTimers()
+  })
+
+  it('keeps an active list while the session has a live subagent', () => {
+    const active = [todo('a', 'completed'), todo('b', 'in_progress')]
+    setSessionTodos('s1', active)
+    upsertSubagent('s1', { goal: 'lane', status: 'running', subagent_id: 'c1', task_index: 0 })
+
+    clearActiveSessionTodos('s1')
+
+    expect($todosBySession.get().s1).toEqual(active)
+    expect(todosForHydration(active, 's1')).toEqual(active)
+    expect(todosForHydration(active, 'other')).toBeNull()
+
+    clearSessionSubagents('s1')
+    clearActiveSessionTodos('s1')
+
+    expect($todosBySession.get().s1).toBeUndefined()
   })
 
   it('drops a still-active list when the turn has ended', () => {

@@ -649,7 +649,7 @@ export async function hydrateStoredSessionTranscript({
       }
 
       const latestTodos = latestSessionTodos(messages)
-      const restored = todosForHydration(latestTodos)
+      const restored = todosForHydration(latestTodos, runtimeSessionId)
 
       if (latestTodos?.length === 0) {
         // An explicit empty result retires the list; missing paged history does not.

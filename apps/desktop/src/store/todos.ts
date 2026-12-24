@@ -6,6 +6,7 @@ import { latestSessionTodoSnapshot, parseTodoRevision, parseTodos, type TodoItem
 
 import { $sessions, lineageAliases } from './session'
 import { $storedIdByRuntime } from './stored-id-by-runtime'
+import { $subagentsBySession, activeSubagentCount } from './subagents'
 
 /**
  * Live todo list per runtime session, rendered by the composer status stack
@@ -53,15 +54,20 @@ export const $todoProgressBySession = computed(
   }
 )
 
+// A queued or running subagent means the plan is still being worked on, even
+// though the parent's turn has ended (#161134).
+const hasLiveSubagents = (sid: string) => activeSubagentCount($subagentsBySession.get()[sid] ?? []) > 0
+
 // Decide which todo list to restore when rehydrating a session from stored
 // history. Rehydration runs *after* a turn completes, so an active list (last
 // item still pending/in_progress) is stale — the turn ended without a final
 // `todo` update — and must NOT be re-pinned (that would undo the turn-end
 // clear and, because it's read back from history, resurrect on restart). A
 // finished list can still supply the last checkmark for an existing panel.
+// An active list is kept when `sid` still has live subagents.
 // Returns null when there's nothing to restore (caller should clear).
-export function todosForHydration(todos: readonly TodoItem[] | null): TodoItem[] | null {
-  return todos && !todoListActive(todos) ? [...todos] : null
+export function todosForHydration(todos: readonly TodoItem[] | null, sid?: string): TodoItem[] | null {
+  return todos && (!todoListActive(todos) || (sid && hasLiveSubagents(sid))) ? [...todos] : null
 }
 
 // Once a list finishes (every item completed/cancelled), the final state
@@ -200,11 +206,11 @@ export function clearAllSessionTodos() {
 // end, when an unfinished list means the turn stopped without a final `todo`
 // update, so the "Tasks N/M" panel would otherwise stay pinned above the
 // composer forever. A finished list is left untouched so its short linger
-// still shows the last checkmark landing.
+// still shows the last checkmark landing. Live subagents keep the list.
 export function clearActiveSessionTodos(sid: string) {
   const todos = getSessionTodos($todosBySession.get(), sid)
 
-  if (!todos || !todoListActive(todos)) {
+  if (!todos || !todoListActive(todos) || hasLiveSubagents(sid)) {
     return
   }
 
@@ -248,7 +254,7 @@ export function restoreSessionTodosFromHistory(sid: string, messages: readonly {
 }
 
 function applySessionTodos(sid: string, todos: TodoItem[], revision: null | number, running: boolean) {
-  const visible = running ? todos : todosForHydration(todos)
+  const visible = running ? todos : todosForHydration(todos, sid)
 
   if (visible?.length) {
     setSessionTodos(sid, visible, revision)
