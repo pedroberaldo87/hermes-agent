@@ -57,8 +57,9 @@ does not extend to MSIX packages: on Windows 10 or Windows 11 earlier than 22H2,
 use the [Windows source installer (`install.ps1`)](#quick-install) above or
 [WSL2](./windows-wsl-quickstart.md).
 
-Install from the Microsoft Store, or open the downloaded `.appinstaller` file
-with Windows App Installer. It installs a signed universal bundle and records
+Install from the Microsoft Store, or download the
+[stable `.appinstaller` file](https://hermes-assets.nousresearch.com/releases/win32/stable/stable.appinstaller)
+and open it with Windows App Installer. It installs a signed universal bundle and records
 the update source. The package includes Python, Node, supported dependencies,
 and prebuilt interfaces. It does not clone a checkout or build the base runtime
 on first launch.

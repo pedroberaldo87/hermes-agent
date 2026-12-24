@@ -49,7 +49,7 @@ iex (irm https://hermesagent.com/install.ps1)
 
 自包含桌面软件包（包括 Microsoft Store 版本和侧载 `.appinstaller` MSIX，支持 x64 和 ARM64）要求 **Windows 11 22H2 或更新版本（`10.0.22621.0`）**。
 Windows 10 源码安装支持不代表 MSIX 支持 Windows 10：在 Windows 10 或低于 22H2 的 Windows 11 上，请使用上方的源码安装脚本（`install.ps1`）或 [WSL2](./windows-wsl-quickstart.md)。
-可从 Microsoft Store 安装，或打开 `.appinstaller` 文件，Windows 会安装签名包并记录更新源。
+可从 Microsoft Store 安装，或下载并打开[稳定版 `.appinstaller` 文件](https://hermes-assets.nousresearch.com/releases/win32/stable/stable.appinstaller)，Windows 会安装签名包并记录更新源。
 软件包包含 Python、Node 和基础依赖，首次启动无需克隆或编译源码。
 
 执行别名提供 `hermes`、`hermes-agent` 和 `hermes-acp`。
