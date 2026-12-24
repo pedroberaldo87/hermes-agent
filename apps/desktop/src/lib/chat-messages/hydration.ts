@@ -50,8 +50,10 @@ const CONTEXT_REF_RE = /@(file|folder|url|image|tool|terminal):(?:"[^"\n]+"|'[^'
 
 // Native ingress persists the image-routing hints followed by one placeholder
 // per flattened image part. Recognize that suffix only, not quoted caption prose.
+const PERSISTED_IMAGE_SUFFIX_RE = /\n\n((?:\[Image attached(?: at)?: [^\n]+\]\n)+)((?:\[screenshot\](?:\n|$))+)$/
+
 function persistedImageRefs(text: string) {
-  const suffix = /\n\n((?:\[Image attached(?: at)?: [^\n]+\]\n)+)((?:\[screenshot\](?:\n|$))+)$/.exec(text)
+  const suffix = PERSISTED_IMAGE_SUFFIX_RE.exec(text)
 
   if (!suffix) { return extractImageRefs(text) }
   const paths = [...suffix[1].matchAll(/^\[Image attached(?: at)?: (.+)\]$/gm)].map(match => match[1])
@@ -236,7 +238,11 @@ function displayContentForMessage(role: SessionMessage['role'], content: unknown
   // backend that stripped the tokens. Re-listing an inline ref would chip twice.
   const missing = refs.filter(ref => !visibleText.includes(ref))
 
-  return [missing.join('\n'), visibleText].filter(Boolean).join('\n\n') || visibleText
+  // The persisted image markers follow the context block; the attachment row
+  // is built from them, so they survive the trim.
+  const imageSuffix = PERSISTED_IMAGE_SUFFIX_RE.exec(attachedContext)?.[0] ?? ''
+
+  return ([missing.join('\n'), visibleText].filter(Boolean).join('\n\n') || visibleText) + imageSuffix
 }
 
 function transcriptContent(
