@@ -355,3 +355,20 @@ def test_child_attempting_default_complete_does_not_finish_parent_or_delete_work
     assert task.status == "running"
     assert run.status == "running"
     assert workspace.is_dir()
+
+
+def test_worker_shell_refusal_says_the_worker_itself_is_not_fenced(monkeypatch, tmp_path, capsys):
+    """A dispatcher worker reads this from its own terminal and must not conclude its process is a child."""
+    import argparse
+
+    from agent.delegation_context import DELEGATED_CHILD_ENV_MARKER
+    from hermes_cli import kanban
+
+    _kb, tid, _workspace, _attachments_root = _make_running_kanban_task(monkeypatch, tmp_path)
+    monkeypatch.setenv(DELEGATED_CHILD_ENV_MARKER, "1")
+    parser = argparse.ArgumentParser()
+    kanban.build_parser(parser.add_subparsers(dest="cmd"))
+
+    assert kanban.kanban_command(parser.parse_args(["kanban", "unblock", tid])) == 1
+    message = capsys.readouterr().err
+    assert "Kanban worker" in message and "kanban_* tools" in message
