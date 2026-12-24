@@ -17,6 +17,8 @@ Both paths now share ``_is_unusable_container_cwd()``; these tests pin its
 behaviour so neither path can regress.
 """
 
+import pytest
+
 import tools.terminal_tool as tt
 
 class TestIsUnusableContainerCwd:
@@ -27,6 +29,13 @@ class TestIsUnusableContainerCwd:
 
     def test_posix_home_host_path_rejected(self):
         assert tt._is_unusable_container_cwd("/home/ben/projects") is True
+
+    @pytest.mark.platforms("windows")
+    @pytest.mark.parametrize("configured", ["/workspace", "/factory"])
+    def test_configured_container_cwd_survives_on_a_windows_host(self, monkeypatch, configured):
+        monkeypatch.setenv("TERMINAL_CWD", configured)
+        cwd, _host_cwd = tt._resolve_config_cwd("docker", False)
+        assert cwd == configured
 
 class TestOverrideCwdSanitizedAtCallSite:
     """E2E pin: a per-task cwd OVERRIDE that is a host path must NOT reach the
