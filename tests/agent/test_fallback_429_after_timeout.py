@@ -156,3 +156,29 @@ class TestFallbackChainResetOnTransportRecovery:
         assert agent.model == "glm-4.7"
 
 # Defensive: pure-timeout cycle without 429 still works
+
+
+def test_auto_vision_route_stays_auto_for_the_recovery_ladder(monkeypatch):
+    from agent import auxiliary_client as aux
+
+    monkeypatch.setattr(aux, "resolve_vision_provider_client",
+                        lambda **kw: ("openrouter", object(), "some-model"))
+
+    route = aux._resolve_call_client(
+        "vision", provider=None, model=None, base_url=None, api_key=None, resolved_provider="auto",
+        resolved_model=None, resolved_base_url=None, resolved_api_key=None, resolved_api_mode=None,
+        main_runtime=None, async_mode=False)
+
+    assert route.resolved_provider == "auto"
+    assert route.effective_provider == "openrouter"
+
+
+def test_vision_skips_main_fallback_entries_without_image_input(monkeypatch):
+    from agent import auxiliary_client as aux
+
+    chain = [{"provider": "openrouter", "model": "text-only"}, {"provider": "openrouter", "model": "sees-images"}]
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly", lambda: {"fallback_providers": chain})
+    monkeypatch.setattr(aux, "_main_model_supports_vision", lambda provider, model: model != "text-only")
+    monkeypatch.setattr(aux, "_resolve_fallback_entry", lambda entry: (object(), entry["model"]))
+
+    assert aux._try_main_fallback_chain("vision", "auto")[1] == "sees-images"

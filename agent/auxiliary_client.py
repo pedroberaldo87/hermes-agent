@@ -4242,6 +4242,11 @@ def _try_main_fallback_chain(
         if fb_norm == "auto" or skip(fb_provider, fb_model, fb_base_url):
             tried.append(f"{label} (skipped)")
             continue
+        if task == "vision" and (
+                fb_norm in _PROVIDERS_WITHOUT_VISION or not _main_model_supports_vision(fb_provider, fb_model)):
+            # Same gate as the main-agent net (#108349): an image sent to a text-only model is a sure 400.
+            tried.append(f"{label} (no image input)")
+            continue
         if _is_provider_unhealthy(fb_norm, fb_base_url, fb_model):
             _log_skip_unhealthy(fb_norm, task, base_url=fb_base_url, model=fb_model)
             tried.append(f"{label} (unhealthy)")
@@ -7129,7 +7134,8 @@ def _resolve_call_client(
             effective_provider, client, final_model = resolve_vision_provider_client(
                 provider="auto", model=resolved_model, async_mode=async_mode,
                 main_runtime=main_runtime)
-        if client is not None:
+        # "auto" stays "auto", as on the text path: the recovery ladder reads it to walk fallback_providers.
+        if client is not None and resolved_provider != "auto":
             resolved_provider = effective_provider or resolved_provider
     else:
         client, final_model = _get_cached_client(
