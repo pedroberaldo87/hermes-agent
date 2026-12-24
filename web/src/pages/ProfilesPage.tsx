@@ -345,6 +345,10 @@ export default function ProfilesPage() {
     { provider: string; model: string; label: string }[] | null
   >(null);
   const modelChoicesLoading = useRef(false);
+  // The model editor lists the edited profile's own catalog, not the one above.
+  const [editModelChoices, setEditModelChoices] =
+    useState<typeof modelChoices>(null);
+  const activeModelRequest = useRef<string | null>(null);
   const [modelChoice, setModelChoice] = useState("");
   const closeCreateModal = useCallback(() => setCreateModalOpen(false), []);
   const createModalRef = useModalBehavior({
@@ -388,29 +392,31 @@ export default function ProfilesPage() {
   const modelKey = (provider: string | null, model: string | null) =>
     provider && model ? `${provider}\u0000${model}` : "";
 
+  const fetchModelChoices = useCallback(async (profile?: string) => {
+    const res = await api.getModelOptions(profile);
+    const flat: { provider: string; model: string; label: string }[] = [];
+    for (const prov of res.providers ?? []) {
+      for (const m of prov.models ?? []) {
+        flat.push({
+          provider: prov.slug,
+          model: m,
+          label: `${prov.name} · ${m}`,
+        });
+      }
+    }
+    return flat;
+  }, []);
+
   const loadModelChoices = useCallback(() => {
     if (modelChoices !== null || modelChoicesLoading.current) return;
     modelChoicesLoading.current = true;
-    api
-      .getModelOptions()
-      .then((res) => {
-        const flat: { provider: string; model: string; label: string }[] = [];
-        for (const prov of res.providers ?? []) {
-          for (const m of prov.models ?? []) {
-            flat.push({
-              provider: prov.slug,
-              model: m,
-              label: `${prov.name} · ${m}`,
-            });
-          }
-        }
-        setModelChoices(flat);
-      })
+    fetchModelChoices()
+      .then(setModelChoices)
       .catch(() => setModelChoices([]))
       .finally(() => {
         modelChoicesLoading.current = false;
       });
-  }, [modelChoices]);
+  }, [fetchModelChoices, modelChoices]);
 
   const load = useCallback(() => {
     Promise.all([api.getProfiles(), api.getActiveProfile().catch(() => null)])
@@ -535,6 +541,7 @@ export default function ProfilesPage() {
   const closeEditor = useCallback(() => {
     activeSoulRequest.current = null;
     activeDescRequest.current = null;
+    activeModelRequest.current = null;
     setEditingModelFor(null);
     setEditingDescFor(null);
     setEditingSoulFor(null);
@@ -673,14 +680,23 @@ export default function ProfilesPage() {
       setEditingDescFor(null);
       setEditingModelFor(p.name);
       setModelEditChoice(modelKey(p.provider, p.model));
-      loadModelChoices();
+      setEditModelChoices(null);
+      activeModelRequest.current = p.name;
+      fetchModelChoices(p.name)
+        .catch(() => [])
+        .then((choices) => {
+          // A slow reply for a previously opened profile must not land here.
+          if (activeModelRequest.current === p.name) {
+            setEditModelChoices(choices);
+          }
+        });
     },
-    [closeEditor, editingModelFor, loadModelChoices],
+    [closeEditor, editingModelFor, fetchModelChoices],
   );
 
   const handleSaveModel = async (name: string) => {
     const picked = modelEditChoice
-      ? modelChoices?.find(
+      ? editModelChoices?.find(
           (c) => `${c.provider}\u0000${c.model}` === modelEditChoice,
         )
       : undefined;
@@ -1272,19 +1288,19 @@ export default function ProfilesPage() {
               )}
             >
               {editorKind === "model" &&
-                (modelChoices !== null && modelChoices.length === 0 ? (
+                (editModelChoices !== null && editModelChoices.length === 0 ? (
                   <p className="text-xs text-muted-foreground">{L.modelNone}</p>
                 ) : (
                   <>
                     <Select
                       value={modelEditChoice}
-                      disabled={modelChoices === null}
+                      disabled={editModelChoices === null}
                       placeholder={
-                        modelChoices === null ? L.modelLoading : L.modelSelect
+                        editModelChoices === null ? L.modelLoading : L.modelSelect
                       }
                       onValueChange={setModelEditChoice}
                     >
-                      {(modelChoices ?? []).map((c) => (
+                      {(editModelChoices ?? []).map((c) => (
                         <SelectOption
                           key={`${c.provider}\u0000${c.model}`}
                           value={`${c.provider}\u0000${c.model}`}
@@ -1301,7 +1317,7 @@ export default function ProfilesPage() {
                         onClick={() => handleSaveModel(editorName)}
                         disabled={
                           modelSaving ||
-                          !modelChoices?.some(
+                          !editModelChoices?.some(
                             (c) =>
                               `${c.provider}\u0000${c.model}` ===
                               modelEditChoice,
