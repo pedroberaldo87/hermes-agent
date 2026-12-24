@@ -3334,7 +3334,8 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
         names: dict[str, str] = {}
         for uid in {match.group(1) for match in matches}:
             name = await self._resolve_user_name(uid, chat_id=chat_id, team_id=team_id)
-            names[uid] = (name or uid).strip() or uid
+            # A display name is picked by its owner: keep it on one line.
+            names[uid] = " ".join((name or "").split()) or uid
         return splice_mentions(text, matches, names)
 
     def _build_identity_prompt(self, team_id: str = "") -> str:
@@ -6105,6 +6106,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
         ) or self._bot_user_id
         is_self_bot_reply = is_bot and not is_parent and self_bot_uid and msg_user == self_bot_uid
         prefix = "[thread parent] " if is_parent else "[assistant] " if is_self_bot_reply else ""
+        msg_text = await self._humanize_user_mentions(msg_text, chat_id=channel_id, team_id=team_id)
         if is_self_bot_reply:
             return f"{prefix}{msg_text}"
         display_user = msg_user or "unknown"
