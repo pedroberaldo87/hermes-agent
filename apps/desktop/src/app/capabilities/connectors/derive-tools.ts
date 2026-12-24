@@ -180,7 +180,8 @@ export function facetSummary(tools: readonly ToolRowModel[], isOn: (slug: string
 const plainWords = (value: string) =>
   value
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim()
 
 export function describesNothingNew(tool: ToolRowModel): boolean {
