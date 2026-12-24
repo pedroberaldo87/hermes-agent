@@ -16,6 +16,7 @@ import importlib.util
 import json
 import logging
 import os
+import platform
 import re
 import tempfile
 import uuid
@@ -237,7 +238,16 @@ def _select_builtin_engine(provider: str) -> tuple:
     entry = _BUILTIN_DISPATCH.get(provider)
     if entry is not None:
         available, _label, _generator, missing_error = entry
-        return provider, (_error_json(missing_error) if available is not None and not available() else None)
+        if available is None or available():
+            return provider, None
+        if provider == "neutts":
+            from pm.extras import extra_supported
+            if not extra_supported("neutts"):
+                # Pointing at setup would send the user to an install that cannot succeed.
+                missing_error = (
+                    f"NeuTTS does not support this Python ({platform.python_version()}) or platform, "
+                    "so it cannot be installed here. Choose another TTS provider.")
+        return provider, _error_json(missing_error)
     if _importable(_import_edge_tts):
         return provider, None  # Edge default; the reported provider stays as configured
     if _check_neutts_available():
@@ -246,7 +256,7 @@ def _select_builtin_engine(provider: str) -> tuple:
     return provider, _error_json(
         "No TTS provider available. Enable Edge TTS with: "
         f"{install_hint('edge-tts')} "
-        "or run 'hermes setup tts' and choose NeuTTS for local synthesis.")
+        "or run 'hermes setup tts' and choose a local provider.")
 
 
 def _synthesize_builtin(engine: str, text: str, file_str: str, tts_config: dict[str, Any], instructions: Optional[str]) -> None:

@@ -78,3 +78,16 @@ def test_second_provider_needs_its_own_credential_before_first_use_counts(monkey
     _lazy_installs(monkeypatch, True)
     assert tts_tool.check_tts_requirements() is False
     assert installs == []
+
+
+def test_neutts_on_an_unsupported_python_does_not_send_the_user_to_setup(monkeypatch):
+    import pm.extras
+
+    monkeypatch.setattr(tts_tool, "_check_neutts_available", lambda: False)
+    monkeypatch.setattr(pm.extras, "extra_supported", lambda extra, **_: False)
+
+    engine, error = tts_tool._select_builtin_engine("neutts")
+
+    assert engine == "neutts"
+    assert "cannot be installed here" in error
+    assert "hermes setup" not in error
