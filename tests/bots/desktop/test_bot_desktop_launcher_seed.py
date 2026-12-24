@@ -23,7 +23,7 @@ def _seed(tmp_path: Path, fake_bins: list[str], browser_exec: str = "", profile_
         exe.chmod(0o755)
     # The launcher only needs xauth to accept the generated cookie; the test host need not ship X11 tools.
     xauth = bindir / "xauth"
-    xauth.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    xauth.write_text('#!/bin/sh\ncat > "$HOME/xauth.in"\n', encoding="utf-8")
     xauth.chmod(0o755)
     # The script's own tooling (mkdir, sed, cat, awk...) symlinked in, so PATH need not contain the
     # host's /usr/bin where a real chrome/thunar would leak into the dock under test.
@@ -43,6 +43,12 @@ def _seed(tmp_path: Path, fake_bins: list[str], browser_exec: str = "", profile_
     }
     subprocess.run(["bash", str(LAUNCHER)], env=env, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
     return cfg
+
+
+def test_cookie_ignores_an_unrelated_od_earlier_on_path(tmp_path):
+    _seed(tmp_path, ["od"])  # a same-named CLI that prints nothing useful
+    cookie = (tmp_path / "xauth.in").read_text(encoding="utf-8").split()[-1]
+    assert len(cookie) == 32 and int(cookie, 16) >= 0
 
 
 def test_dock_lists_only_programs_present_on_path(tmp_path):
