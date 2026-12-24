@@ -73,3 +73,18 @@ def test_search_title_lane_respects_limit(db_path_for_profile):
     """The merged result stays capped at limit across all lanes."""
     response = asyncio.run(_rt_sessions.search_sessions(q="modpack", limit=1))
     assert len(response["results"]) == 1
+
+
+def test_search_keeps_a_title_match_when_content_hits_fill_the_page(real_db, db_path_for_profile):
+    """A common word in many transcripts must not crowd out the chat named after it."""
+    for n in range(6):
+        seed_session(real_db, f"noisy_{n}", "cli", model="m")
+        seed_messages(real_db, f"noisy_{n}", {"role": "tool", "content": "box-shadow: 0 0 1px"})
+    seed_session(real_db, "shadow_chat", "cli", model="m", title="Shadow DOM notes")
+    seed_messages(real_db, "shadow_chat", {"role": "user", "content": "hello"})
+
+    response = asyncio.run(_rt_sessions.search_sessions(q="shadow", limit=4))
+    ids = [row["session_id"] for row in response["results"]]
+
+    assert "shadow_chat" in ids
+    assert len(ids) == 4

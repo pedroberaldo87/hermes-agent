@@ -611,42 +611,47 @@ async def search_sessions(
                 prefix_query, source_filter=include_sources,
                 exclude_sources=exclude_list or None, limit=max(safe_limit * 5, 50),
                 fields=("session_id", "role", "snippet", "source", "model", "session_started"))
-            for m in matches:
+            # Title matches (#66242): the FTS index only covers message content, so a term that
+            # lives solely in a manually-set sessions.title would otherwise return nothing. The
+            # DB layer already knows how to LIKE-match titles across the whole compression chain
+            # (the listing's ``search_text``, the same helper the sidebar listing uses), so reuse
+            # it rather than adding a second title query path here. Best-effort: an old/odd store
+            # that rejects the call just skips the lane.
+            try:
+                title_rows = store.sessions.list_sessions(
+                    SessionQuery(search_text=q.strip(), include_archived=True, order=SessionOrder.LAST_ACTIVE,
+                                 sources=tuple(include_sources) if include_sources else None,
+                                 exclude_sources=tuple(exclude_list)),
+                    SessionWindow(limit=safe_limit))
+            except Exception:  # health: allow BLE001 -- best-effort supplement lane: an old/odd store that rejects the search_query read must not fail the id+content results already collected
+                _log.debug("Title-match supplement skipped for %r", q[: 200])
+                title_rows = []
+            title_rows = [entry for entry in title_rows if entry.session.session_id]
+            # Content hits rank first, but leave room for the title matches (up to half the
+            # page): a common word fills every slot with tool output otherwise.
+            roots = dict.fromkeys(compression_root(entry.session.session_id) for entry in title_rows)
+            held = set([root for root in roots if root not in seen][: safe_limit // 2])
+
+            def add_content_hits() -> None:
+                for m in matches:
+                    if len(seen) + len(held) >= safe_limit:
+                        break
+                    add_lineage_result(
+                        m.session_id,
+                        hit_payload(m.snippet, m.role, m.source, m.model, m.session_started))
+                    held.discard(compression_root(m.session_id))
+
+            add_content_hits()
+            for entry in title_rows:
                 if len(seen) >= safe_limit:
                     break
+                row = entry.session
+                preview = entry.preview.strip()
                 add_lineage_result(
-                    m.session_id,
-                    hit_payload(m.snippet, m.role, m.source, m.model, m.session_started))
-
-            # Title matches fill any remaining slots (#66242): the FTS index
-            # only covers message content, so a term that lives solely in a
-            # manually-set sessions.title would otherwise return nothing. The
-            # DB layer already knows how to LIKE-match titles across the whole
-            # compression chain (the listing's ``search_text``, the same
-            # helper the sidebar listing uses), so reuse it rather than adding
-            # a second title query path here. Best-effort: an old/odd store
-            # that rejects the call just skips the lane.
-            if len(seen) < safe_limit:
-                try:
-                    title_rows = store.sessions.list_sessions(
-                        SessionQuery(search_text=q.strip(), include_archived=True, order=SessionOrder.LAST_ACTIVE,
-                                     sources=tuple(include_sources) if include_sources else None,
-                                     exclude_sources=tuple(exclude_list)),
-                        SessionWindow(limit=safe_limit))
-                except Exception:  # health: allow BLE001 -- best-effort supplement lane: an old/odd store that rejects the search_query read must not fail the id+content results already collected
-                    _log.debug("Title-match supplement skipped for %r", q[: 200])
-                    title_rows = []
-                for entry in title_rows:
-                    if len(seen) >= safe_limit:
-                        break
-                    row = entry.session
-                    sid = row.session_id
-                    if not sid:
-                        continue
-                    preview = entry.preview.strip()
-                    add_lineage_result(
-                        sid, hit_payload(preview or f"Session title matched: {q.strip()}",
-                                         None, row.source, row.model, row.started_at, entry.last_active))
+                    row.session_id, hit_payload(preview or f"Session title matched: {q.strip()}",
+                                                None, row.source, row.model, row.started_at, entry.last_active))
+            held.clear()
+            add_content_hits()  # slots no title row used
             return {"results": list(seen.values())}
 
         # FTS over a large state.db is the slowest read here; keep it (and the uninitialized-store
