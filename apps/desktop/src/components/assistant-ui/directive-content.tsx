@@ -88,6 +88,7 @@ function useSessionFilePath(path: string): string {
  * inline chips. Embedded MEDIA images render below as a thumbnail row.
  */
 export function DirectiveContent({ text }: { text: string }) {
+  const sourceStoredId = useStore(useSessionView().$transcriptStoredId)
   const { cleanedText, images } = useMemo(() => safeEmbeddedImages(text ?? ''), [text])
   const segments = useMemo(() => safeDirectiveSegments(cleanedText), [cleanedText])
 
@@ -108,7 +109,12 @@ export function DirectiveContent({ text }: { text: string }) {
         segment.kind === 'text' ? (
           <Fragment key={`t-${index}`}>{segment.text}</Fragment>
         ) : mentionDisplay(segment) !== 'chip' ? null : segment.type === 'session' ? (
-          <SessionRefChip key={`m-${index}-${segment.id}`} label={segment.label} value={segment.id} />
+          <SessionRefChip
+            key={`m-${index}-${segment.id}`}
+            label={segment.label}
+            sourceStoredId={sourceStoredId}
+            value={segment.id}
+          />
         ) : segment.type === 'skill' ? (
           <SlashChip key={`m-${index}-${segment.id}`} kind="skill" label={segment.label} value={segment.id} />
         ) : segment.type === 'file' ? (
