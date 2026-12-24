@@ -295,6 +295,27 @@ class TestBlueBubblesAttachmentSend:
         )
         assert captured["data"]["chatGuid"] == "iMessage;+;chat-guid"
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("guid", [
+        "any;-;user@example.com", "iMessage;-;user@example.com", "RCS;-;user@example.com"])
+    async def test_direct_chat_attachment_targets_the_bare_address(self, monkeypatch, tmp_path, guid):
+        adapter = _make_adapter(monkeypatch)
+        file_path = tmp_path / "payload.bin"
+        file_path.write_bytes(b"x")
+        captured = {}
+
+        async def handler(request):
+            captured["body"] = request.content
+            return httpx.Response(200, json={"status": 200, "data": {"guid": "message-guid"}})
+
+        adapter.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        result = await adapter._send_attachment(guid, str(file_path))
+        await adapter.client.aclose()
+
+        assert result.success is True
+        assert b"user@example.com" in captured["body"]
+        assert b";-;" not in captured["body"]
+
 
 # ---------------------------------------------------------------------------
 # Webhook registration

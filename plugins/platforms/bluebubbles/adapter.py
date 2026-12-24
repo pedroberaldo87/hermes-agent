@@ -483,7 +483,11 @@ class BlueBubblesAdapter(BasePlatformAdapter):
             # httpx's async multipart iterator reads file objects through a sync chunk generator —
             # read the bytes off the event-loop thread first.
             payload = await asyncio.to_thread(Path(file_path).read_bytes)
-            data: dict[str, str] = {"chatGuid": guid, "name": fname, "tempGuid": uuid.uuid4().hex}
+            # The attachment endpoint reads a 1:1 ``<service>;-;<address>`` GUID as a recipient named
+            # after the service, so it gets the bare address; group (``;+;``) GUIDs pass through.
+            service, direct, address = guid.partition(";-;")
+            target = address if direct and service in ("any", "iMessage", "SMS", "RCS") else guid
+            data: dict[str, str] = {"chatGuid": target, "name": fname, "tempGuid": uuid.uuid4().hex}
             if is_audio_message:
                 data["isAudioMessage"] = "true"
             res = await self.client.post(self._api_url("/api/v1/message/attachment"), data=data, timeout=120,
