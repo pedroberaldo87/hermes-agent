@@ -99,7 +99,10 @@ def _same_endpoint(a: Any, b: Any) -> bool:
 def entry_points_elsewhere(entry: Any, base_url: str) -> bool:
     """A configured provider block that names a DIFFERENT host than the submitted endpoint. Its
     credentials belong to that host; a block for the same host (e.g. its ``key_env``) still applies."""
-    return isinstance(entry, dict) and not _same_endpoint(entry.get("base_url"), base_url)
+    if not isinstance(entry, dict):
+        return False
+    # Same key order as ``providers.resolve_user_provider``: a block may spell its URL ``api`` or ``url``.
+    return not _same_endpoint(entry.get("api") or entry.get("url") or entry.get("base_url"), base_url)
 
 
 def is_explicit_custom_endpoint(provider: str, base_url: str) -> bool:

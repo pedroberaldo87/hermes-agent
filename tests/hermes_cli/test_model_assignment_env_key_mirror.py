@@ -80,3 +80,12 @@ def test_literal_key_still_mirrored(_hermes_home):
     )
     _apply("mylocal")
     assert _raw_model_cfg(_hermes_home).get("api_key") == "literal-key-abc"
+
+
+@pytest.mark.parametrize("url_key", ["api", "url", "base_url"])
+def test_entry_for_the_same_endpoint_is_not_elsewhere_whatever_its_url_key(url_key):
+    from hermes_cli.model_assignment import entry_points_elsewhere
+
+    entry = {url_key: "http://lmstudio.local:1234/v1/"}
+    assert not entry_points_elsewhere(entry, "http://lmstudio.local:1234/v1")
+    assert entry_points_elsewhere(entry, "http://other.local:1234/v1")
