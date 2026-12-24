@@ -19,7 +19,7 @@ from collections import deque
 from contextlib import suppress
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 from urllib.parse import parse_qs, urlparse, urlunparse
 
 from agent.context_compressor import ContextCompressor
@@ -955,11 +955,11 @@ def _client_kwargs_from_routed(client, timeout) -> dict[str, Any]:
     kwargs = {"api_key": client.api_key, "base_url": str(client.base_url)}
     if timeout is not None:
         kwargs["timeout"] = timeout
-    headers = (
-        getattr(client, "_custom_headers", None)
-        or getattr(client, "default_headers", None)
-        or getattr(client, "_default_headers", None)
-    )
+    headers = getattr(client, "_custom_headers", None)
+    # An SDK client with no custom headers has none to carry: its ``default_headers`` is the merged platform
+    # block (SDK User-Agent included), which would override the provider's attribution.
+    if not isinstance(headers, Mapping):
+        headers = getattr(client, "default_headers", None) or getattr(client, "_default_headers", None)
     if headers:
         kwargs["default_headers"] = dict(headers)
     return kwargs
