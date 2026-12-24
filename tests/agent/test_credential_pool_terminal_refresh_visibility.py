@@ -215,3 +215,20 @@ def test_nous_transient_error_still_benched(monkeypatch, caplog):
 
     assert result is None and cleared == [] and benched == ["e1"]
     assert not [r for r in caplog.records if r.levelno == logging.WARNING and "terminally invalid" in r.getMessage()]
+
+
+def test_unreachable_token_endpoint_keeps_a_still_valid_anthropic_token(monkeypatch):
+    pool = _pool("anthropic")
+    entry = PooledCredential(id="e1", provider="anthropic", auth_type="oauth", access_token="live-access",
+                             refresh_token="live-refresh", label="e1", source="manual:hermes_pkce", priority=0,
+                             expires_at_ms=int(time.time() * 1000) + 90_000)
+    pool._entries = [entry]
+
+    def unreachable(*args, **kwargs):
+        raise ConnectionError("network is down")
+
+    monkeypatch.setattr(pool, "_store_can_save_rotation", lambda e: True)
+    monkeypatch.setattr(pool, "_refresh_anthropic", unreachable)
+
+    assert pool._refresh_entry_impl(entry, force=False) is entry
+    assert pool._entries[0].last_status != cp.STATUS_EXHAUSTED

@@ -12,6 +12,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
+from urllib.error import URLError
 
 import hermes_cli.auth as auth_mod
 from agent.credential_persistence import is_borrowed_credential_source
@@ -1122,6 +1123,11 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
             return done.result
         except Exception as exc:
             logger.debug("Credential refresh failed for %s/%s: %s", self.provider, entry.id, exc)
+            # A proactive refresh that never got an answer says nothing about the credential, and the
+            # current access token still works until it expires: keep using it.
+            if (not force and self.provider == "anthropic" and isinstance(exc, (URLError, TimeoutError, ConnectionError))
+                    and (entry.expires_at_ms or 0) > time.time() * 1000):
+                return entry
             return self._recover_failed_refresh(entry, exc, failed_key=failed_key)
 
         return self._commit_rotation(entry, updated)
