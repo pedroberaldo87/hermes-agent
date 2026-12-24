@@ -318,3 +318,22 @@ async def test_a_write_before_the_submit_keeps_its_place(rig, owner, lanes):
     assert log.index("done:write") < log.index("start:read") and log.index("done:write") < log.index("start:submit")
     sock.inbound.put_nowait(None)
     await asyncio.wait_for(task, 30)
+
+
+@pytest.mark.asyncio
+async def test_shell_command_does_not_hold_the_next_prompt(rig, owner):
+    """``shell.exec`` leaves the serial lane: a later submit runs, a later command waits its turn."""
+    sock, gates, log = rig
+    gates["shell.exec"] = release = asyncio.Event()
+    task = asyncio.create_task(ws_mod.handle_ws(sock))
+    try:
+        sock.inbound.put_nowait(rpc(1, "shell.exec", session_id="live"))
+        sock.inbound.put_nowait(rpc(2, "shell.exec", session_id="live"))
+        sock.inbound.put_nowait(rpc(3, "prompt.submit", session_id="live"))
+        assert await settle(lambda: "done:3" in log), log
+        assert "start:1" in log and "start:2" not in log, log
+    finally:
+        release.set()
+        sock.inbound.put_nowait(None)
+        await asyncio.wait_for(task, timeout=5.0)
+    assert log.index("done:1") < log.index("start:2") < log.index("done:2"), log

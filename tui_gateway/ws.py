@@ -116,7 +116,7 @@ _WS_DISPATCH_QUEUE_MAX = 256
 _WS_CONCURRENT_READ_METHODS = frozenset({"session.context_breakdown", "session.transcript", "session.account_usage"})
 # Desktop's post-create burst. These qualify only on the session authority, whose handlers were read
 # as pure projections (gateway/session_ancillary.py, session_config.py, session_discovery.py,
-# session_complete_path.py, session_active_list.py); the legacy handlers are a different
+# session_complete_path.py, session_active_list.py, session_readiness.py); the legacy handlers are a different
 # implementation and stay in order. A frame naming a session the authority has not restored yet
 # also stays in order: its first dispatch commits that session's compression catch-up
 # (``adopt_before_restore``). ``model.options`` qualifies unless ``refresh`` (re-probes providers and
@@ -124,7 +124,7 @@ _WS_CONCURRENT_READ_METHODS = frozenset({"session.context_breakdown", "session.t
 # runs in detached threads whichever lane started it.
 _WS_OWNER_READ_METHODS = frozenset({
     "subagent.list", "process.list", "config.get", "commands.catalog", "complete.path", "session.active_list",
-    "model.options",
+    "model.options", "setup.status",
 })
 # Running reads per socket (each holds at most one worker thread). Waiting ones sit on a semaphore.
 _WS_CONCURRENT_READ_LIMIT = 2
@@ -132,6 +132,10 @@ _WS_CONCURRENT_READ_LIMIT = 2
 # Desktop's whole post-create burst plus its per-session polls fits: a parked reader would leave the
 # ``prompt.submit`` behind that burst unread, which is the wait this lane exists to remove.
 _WS_WAITING_READ_LIMIT = 16
+# ``shell.exec`` on the session authority runs a real command (30 s) that enters neither the transcript
+# nor the admission FIFO, so a ``prompt.submit`` need not wait for it. Commands keep arrival order
+# among themselves and never overtake an earlier write; past this many, the serial lane parks.
+_WS_SHELL_QUEUE_MAX = 8
 # The verbs a person reaches for WHILE a turn runs: Stop, and a mid-thinking correction plus its
 # queue edits. They must never wait behind a slow handler on the same socket — a `shell.exec` that
 # runs a real command, a cold `session.resume`, a model-list refresh. Parked, the client's request
@@ -553,6 +557,7 @@ class _WSDispatchLanes:
     * control lane (``_WS_CONTROL_METHODS``): ``control_pending`` drained by ``control_dispatcher``, so a
       Stop / correction never waits on the serial lane's in-flight handler;
     * concurrent reads (``_WS_CONCURRENT_READ_METHODS``): bounded tasks beside the serial lane;
+    * shell commands (``shell.exec`` on an authority): one chain beside the serial lane;
     * held lanes: frames waiting for a profile's start, one task per start.
 
     A reply that cannot be written sets ``send_failed`` (ends the reader). A reader park past
@@ -581,6 +586,9 @@ class _WSDispatchLanes:
         self.concurrent_read_slots = asyncio.Semaphore(_WS_CONCURRENT_READ_LIMIT)
         # Running + waiting reads: taken by the reader before a read is queued, so a flood parks it.
         self.read_admission = asyncio.Semaphore(_WS_CONCURRENT_READ_LIMIT + _WS_WAITING_READ_LIMIT)
+        self.shell_tasks: set[asyncio.Task] = set()
+        self.shell_tail: asyncio.Task | None = None
+        self.shell_slots = asyncio.Semaphore(_WS_SHELL_QUEUE_MAX)
         # Set when a lane could not send a reply (or the watchdog tripped): ends the reader without
         # cancelling the handler the serial lane is running.
         self.send_failed: asyncio.Future = asyncio.get_running_loop().create_future()
@@ -670,6 +678,21 @@ class _WSDispatchLanes:
         self.read_admission.release()
         self.concurrent_reads.discard(task)
         self.started_reads.discard(task)
+        with contextlib.suppress(asyncio.CancelledError, _SendFailed):
+            task.result()
+
+    async def _dispatch_shell(self, req: Any, previous: asyncio.Task | None) -> None:
+        if previous is not None:
+            await asyncio.wait({previous})
+        try:
+            await self.dispatch_one(req)
+        except _SendFailed:
+            self._fail()
+            raise
+
+    def _finish_shell(self, task: asyncio.Task) -> None:
+        self.shell_slots.release()
+        self.shell_tasks.discard(task)
         with contextlib.suppress(asyncio.CancelledError, _SendFailed):
             task.result()
 
@@ -785,6 +808,13 @@ class _WSDispatchLanes:
                 # In order instead: a read for a profile still starting waits in that start's held
                 # lane like every frame naming it; a cold session's first read adopts in order.
                 self.read_admission.release()
+            if (req_method == "shell.exec" and self.authority_connection is not None
+                    and self._runs_beside(req, req_method)):
+                await self.shell_slots.acquire()
+                self.shell_tail = task = asyncio.create_task(self._dispatch_shell(req, self.shell_tail))
+                self.shell_tasks.add(task)
+                task.add_done_callback(self._finish_shell)
+                continue
             if await self._hold_for_profile_start(req):
                 continue
             self.active_serial_req = (req_id, req_method)
@@ -920,6 +950,7 @@ class _WSDispatchLanes:
             if shutting_down or read not in self.started_reads:
                 read.cancel()  # reads that never started are dropped: their client is gone
         await _settle(self.concurrent_reads, cancel=False, bounded=stalled)
+        await _settle(self.shell_tasks, cancel=shutting_down or _cancelling(), bounded=stalled)
         await _settle(self.held_lanes, cancel=shutting_down or _cancelling(), bounded=stalled)
 
     async def _end_dispatcher(self, stalled: bool) -> None:
