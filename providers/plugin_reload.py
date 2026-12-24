@@ -30,12 +30,14 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from pathlib import Path
 
 from hermes_cli.home_data_layout import PROVIDER_PLUGIN_SNAPSHOT_PARTS
 from hermes_constants import get_default_hermes_root, mkdir_under_hermes_home
 from pm.filesystem import long_root
+from utils.files import _is_contended_windows_replace_error, _replace_retry_delay
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +59,7 @@ _REAPING_PREFIX = f".reaping-{_OWNED_PREFIX}"
 _OWNER_LOCK = "owner.lock"
 _SETUP_LOCK = ".setup.lock"
 _SETUP_WAIT_SECONDS = 30
+_PUBLISH_ATTEMPTS = 12
 # One directory per process for the frozen copies; removed on a normal exit, reclaimed later otherwise.
 _snapshot_root: Path | None = None
 _snapshot_lock = threading.Lock()
@@ -148,6 +151,20 @@ def _new_root() -> Path:
     return root
 
 
+def _publish_copy(source: Path, target: Path) -> None:
+    """Rename a finished copy into place. On Windows a scanner can hold a just-written file and deny the
+    directory rename for a moment, so a contended rename is retried (about a second in all)."""
+    for attempt in range(1, _PUBLISH_ATTEMPTS):
+        try:
+            os.rename(source, target)
+            return
+        except OSError as exc:
+            if target.is_dir() or not _is_contended_windows_replace_error(exc):
+                raise
+            time.sleep(_replace_retry_delay(attempt))
+    os.rename(source, target)
+
+
 def _snapshot(plugin_dir: Path, module_name: str) -> Path:
     """A frozen copy of *plugin_dir* for *module_name* (per home, plugin and tree), named like the original
     (load errors key on it). Copied into a private directory and published by one rename, so a concurrent scan
@@ -169,7 +186,7 @@ def _snapshot(plugin_dir: Path, module_name: str) -> Path:
     private = Path(tempfile.mkdtemp(prefix=".copy-", dir=target_fs.parent))
     try:
         shutil.copytree(long_root(plugin_dir), private / plugin_dir.name, ignore=_snapshot_ignore)
-        os.rename(private / plugin_dir.name, target_fs)
+        _publish_copy(private / plugin_dir.name, target_fs)
     except OSError:
         if not target_fs.is_dir():  # another scan publishing the same copy first is fine
             raise

@@ -199,3 +199,27 @@ def test_a_data_only_uninstall_keeps_the_snapshots_live_processes_import(loader,
 
     assert not failures and not (home / "notes.md").exists()
     assert (root / "pkg" / "lazy.py").is_file()
+
+
+def test_a_briefly_denied_publish_rename_still_loads_the_copy(loader, tmp_path, monkeypatch):
+    """Windows: a scanner holding a just-copied file denies the directory rename for a moment."""
+    import utils.files
+
+    reload, _hooks = loader
+    plugin = tmp_path / "demo"
+    plugin.mkdir()
+    (plugin / "__init__.py").write_text("", encoding="utf-8")
+    real_rename, denials = os.rename, []
+
+    def denied_once(src, dst):
+        if not denials and Path(src).name == plugin.name:
+            denials.append(src)
+            exc = PermissionError(13, "Access is denied")
+            exc.winerror = 5
+            raise exc
+        real_rename(src, dst)
+
+    monkeypatch.setattr(utils.files, "_IS_WINDOWS", True)
+    monkeypatch.setattr(os, "rename", denied_once)
+    copy = reload._snapshot(plugin, "_demo_plugin")
+    assert denials and (copy / "__init__.py").is_file()
