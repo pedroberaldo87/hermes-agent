@@ -15,6 +15,10 @@ from gateway.action_handoff import bind_restart_record
 from gateway.config import GatewayConfig
 from gateway.run_runtime_listener import exit_on_invalid_api_port
 
+# How long startup waits for the bundled-skills sync. It reads every skills.external_dirs entry, and a
+# stalled network share blocks such a read indefinitely.
+_SKILLS_SYNC_WAIT_SECONDS = 30.0
+
 
 def _start_deferred_state_db_integrity_check(evidence: dict) -> None:
     """Run the store scan an unclean-exit report deferred, once the runner is live.
@@ -192,11 +196,18 @@ def _start_gateway_configure_logging(verbosity: Optional[int]) -> None:
         from tools.skills_sync import sync_skills
         sync_skills(quiet=True)
 
-    _best_effort(_sync_skills)
+    from agent.memory_provider import spawn_context_thread
+    sync_thread = spawn_context_thread(lambda: _best_effort(_sync_skills), name="startup-skills-sync")
+    sync_thread.start()
+    sync_thread.join(_SKILLS_SYNC_WAIT_SECONDS)
 
     # Centralized logging (agent.log INFO+, errors.log WARNING+, gateway.log gateway-only); idempotent.
     from hermes_logging import setup_logging, _safe_stderr
     setup_logging(hermes_home=_hermes_home, mode="gateway")
+    if sync_thread.is_alive():
+        logging.getLogger(__name__).warning(
+            "Bundled skills sync still running after %.0fs; continuing startup. Check that every "
+            "skills.external_dirs path is reachable.", _SKILLS_SYNC_WAIT_SECONDS)
 
     def _security_audit() -> None:
         # Warn-on-load, never blocks: surfaces root / weak-SSH / unauthenticated-listener exposure.

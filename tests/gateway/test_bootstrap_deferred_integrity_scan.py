@@ -108,3 +108,21 @@ async def test_clean_previous_exit_launches_no_scan(_startup):
 
     assert events == ["runner_started", "ready", ("runtime_waited", False)]
     assert not scan_entered.is_set()
+
+
+def test_stalled_skills_sync_does_not_hold_startup(monkeypatch):
+    release, finished = threading.Event(), threading.Event()
+
+    def stalled_sync(quiet=True):
+        release.wait(10)
+        finished.set()
+
+    monkeypatch.setattr("tools.skills_sync.sync_skills", stalled_sync)
+    monkeypatch.setattr("hermes_logging.setup_logging", lambda **kw: None)
+    monkeypatch.setattr(run_bootstrap, "_SKILLS_SYNC_WAIT_SECONDS", 0.05, raising=False)
+
+    run_bootstrap._start_gateway_configure_logging(None)
+
+    returned_while_stalled = not finished.is_set()
+    release.set()
+    assert returned_while_stalled
