@@ -172,6 +172,18 @@ def test_normalize_rejects_malformed_batches(bad, expected_fragment):
     assert expected_fragment in (err or "")
 
 
+def test_foreign_parameters_on_tool_call_redirect_to_the_direct_tool():
+    entries, err = normalize_tool_call_entries({"command": "ls -1", "limit": 500})
+    assert entries == []
+    assert "requires 'calls'" in (err or "")
+    assert "'command', 'limit'" in err
+    assert "call it directly by its own name" in err
+
+    # A nameless legacy envelope is tool_call's own shape, not another tool's parameters.
+    _, err = normalize_tool_call_entries({"arguments": {"command": "ls -1"}})
+    assert "call it directly" not in (err or "")
+
+
 # ---------------------------------------------------------------------------
 # dispatch_tool_search: remote merge
 # ---------------------------------------------------------------------------

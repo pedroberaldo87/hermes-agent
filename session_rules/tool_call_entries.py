@@ -30,7 +30,14 @@ def normalize_tool_call_entries(args: dict) -> tuple[list[dict], str | None]:
     raw_calls = args.get("calls")
     if raw_calls is None:
         if not str(args.get("name") or "").strip():
-            return [], "tool_call requires 'calls' (an array of {name, arguments})"
+            error = "tool_call requires 'calls' (an array of {name, arguments})"
+            # Small models pick `tool_call` but send another tool's own parameters, then repeat
+            # the call unchanged unless told what is wrong with it (#153962).
+            stray = ", ".join(repr(str(key)[:40]) for key in list(args)[:6] if key not in ("calls", "name", "arguments"))
+            if stray:
+                error += (f". Received {stray} instead, which look like another tool's parameters: if that tool "
+                          "is in your tool list, call it directly by its own name, not through tool_call.")
+            return [], error
         raw_calls = [{"name": args.get("name"), "arguments": args.get("arguments")}]
     if isinstance(raw_calls, str):
         # Tolerate the model emitting the batch envelope as a JSON string —
