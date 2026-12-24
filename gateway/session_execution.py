@@ -73,7 +73,8 @@ class GatewaySessionAgentMixin:
         policy = policy_for_source(self._runner, self._ctx.source)
         if policy:
             return policy.ignore_rules
-        platforms_cfg = (self._ctx.user_config.get("gateway") or {}).get("platforms") or {}
+        section = self._ctx.user_config.get("gateway")
+        platforms_cfg = (section.get("platforms") if isinstance(section, dict) else None) or {}
         # ``hermes gateway setup`` writes ``gateway.platforms`` as a LIST of enabled platform names,
         # not a dict; treat any non-dict shape as "no per-platform overrides" rather than crashing.
         if not isinstance(platforms_cfg, dict):

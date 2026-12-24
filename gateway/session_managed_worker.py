@@ -65,7 +65,8 @@ def policy_if_managed(policy):
         return None
     if policy.ignore_user_config or policy.kanban_json is not None:
         return policy
-    if policy.config().get('gateway', {}).get('managed_workers') is not True:
+    gateway = policy.config().get('gateway')  # a hand- or tool-written scalar holds no settings
+    if not isinstance(gateway, dict) or gateway.get('managed_workers') is not True:
         return None
     request = json.loads(policy.request_json)
     if policy.platform != 'cli' or request.get('provider') != 'custom' or not request.get('base_url'):
