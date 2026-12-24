@@ -13,6 +13,7 @@ import { ContextMenu, ContextMenuTrigger, HERMES_CONTEXT_MENU_TRIGGER_ATTR } fro
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { registry } from '@/contrib/registry'
 import { setInterfaceMode } from '@/store/interface-mode'
+import { $notifications } from '@/store/notifications'
 import { OVERVIEW_PANE_ID } from '@/store/overview-pane'
 import { $previewTabs, closeRightRail } from '@/store/preview'
 import { $connection } from '@/store/session'
@@ -873,6 +874,16 @@ describe('AppContextMenu guest (in-app browser)', () => {
     selectionText: '',
     srcURL: '',
     ...overrides
+  })
+
+  it('reports a failed image save as a toast', async () => {
+    installBridge({ saveImageFromUrl: vi.fn().mockRejectedValue(new Error('download failed')) })
+    mountMenu()
+
+    openGuestContextMenu(10, 10, guestParams({ srcURL: 'https://example.com/pic.png' }), guestHandle())
+    fireEvent.click(await screen.findByText('Save image as…'))
+
+    await waitFor(() => expect($notifications.get().map(item => item.kind)).toContain('error'))
   })
 
   it('runs inspect element against the handle', async () => {

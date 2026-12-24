@@ -29,6 +29,7 @@ import { formatCombo } from '@/lib/keybinds/combo'
 import { isRemoteGateway } from '@/lib/media'
 import { reachablePreviewUrl } from '@/lib/preview-reach'
 import { isBrowserOwnedTouch } from '@/lib/touch-interaction'
+import { notifyError } from '@/store/notifications'
 import { openUrlInNewBrowserTab } from '@/store/preview'
 import { setReplyTarget } from '@/store/reply-target'
 
@@ -271,7 +272,7 @@ function domImageSection(
         icon="copy"
         key="image-copy-address"
         label={copy.image.copyImageAddress}
-        onSelect={() => void writeClipboardText(target.imageUrl)}
+        onSelect={() => void copyImageAddress(target.imageUrl, t)}
       />
     ) : null,
     target.imageUrl ? (
@@ -279,7 +280,7 @@ function domImageSection(
         icon="save"
         key="image-save"
         label={copy.image.saveImageAs}
-        onSelect={() => void window.hermesDesktop?.saveImageFromUrl?.(target.imageUrl)}
+        onSelect={() => void saveImage(target.imageUrl, t)}
       />
     ) : null
   ].filter(Boolean)
@@ -508,6 +509,13 @@ function domSections(
   return sections
 }
 
+// The menu is gone by the time these settle, so a failure is reported as a toast.
+const copyImageAddress = (url: string, t: Translations) =>
+  writeClipboardText(url).catch(error => notifyError(error, t.common.copyFailed))
+
+const saveImage = (url: string, t: Translations) =>
+  window.hermesDesktop?.saveImageFromUrl?.(url).catch(error => notifyError(error, t.desktop.imageDownloadFailed))
+
 /** The guest (in-app browser) menu: link/image/selection/editable sections
  *  from the Chromium params, plus select all for the page, closed by
  *  Inspect element. The page-level verbs (copy URL, open externally,
@@ -573,7 +581,7 @@ function guestSections(open: Extract<OpenContextMenu, { kind: 'guest' }>, t: Tra
             icon="copy"
             key="guest-image-copy-address"
             label={copy.image.copyImageAddress}
-            onSelect={() => void writeClipboardText(imageUrl)}
+            onSelect={() => void copyImageAddress(imageUrl, t)}
           />
         ) : null,
         imageUrl ? (
@@ -581,7 +589,7 @@ function guestSections(open: Extract<OpenContextMenu, { kind: 'guest' }>, t: Tra
             icon="save"
             key="guest-image-save"
             label={copy.image.saveImageAs}
-            onSelect={() => void window.hermesDesktop?.saveImageFromUrl?.(imageUrl)}
+            onSelect={() => void saveImage(imageUrl, t)}
           />
         ) : null
       ].filter(Boolean)
