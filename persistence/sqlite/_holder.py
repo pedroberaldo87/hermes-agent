@@ -1301,11 +1301,14 @@ class StoreHolder:
         # originally opened (out-of-band restore/cp/mv), reconnecting would write into the new generation
         # through stale WAL/shm assumptions (#89332). Refuse instead.
         if self._db_replaced or self._db_file_was_replaced():
+            first = not self._db_replaced
             self._db_replaced = True
             self._disable_close_time_checkpoint()
-            logger.error(_STATE_DB_REPLACED_MSG)
+            if first:
+                logger.error(_STATE_DB_REPLACED_MSG)
             raise StateDbReplacedError(_STATE_DB_REPLACED_MSG)
         if self._db_wal_generation_lost or self._wal_generation_was_lost():
+            first = not self._db_wal_generation_lost
             self._db_wal_generation_lost = True
             self._disable_close_time_checkpoint()
             try:
@@ -1315,7 +1318,8 @@ class StoreHolder:
                     "Could not capture the retired WAL generation of %s at halt: %s. close() retries "
                     "the capture and refuses to settle without it.", self.db_path, exc,
                 )
-            logger.error(_DELETED_WAL_GENERATION_MSG)
+            if first:
+                logger.error(_DELETED_WAL_GENERATION_MSG)
             raise DeletedWalGenerationError(_DELETED_WAL_GENERATION_MSG)
 
     def _capture_retired_generation(self, trigger: str) -> Path:

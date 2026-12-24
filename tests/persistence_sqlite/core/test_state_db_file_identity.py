@@ -51,6 +51,19 @@ def test_second_write_after_halt_does_not_attempt_repair(tmp_path):
     db.close()
 
 
+@pytest.mark.platforms("posix")
+def test_replaced_file_is_logged_once_per_handle(tmp_path, caplog):
+    live = tmp_path / "state.db"
+    db = _make_db(live, "s", "a")
+    _require_identity(db)
+    db.close()
+    live.unlink()
+    for _ in range(3):
+        with pytest.raises(StateDbReplacedError):
+            db._halt_if_db_generation_changed()
+    assert len([r for r in caplog.records if "was replaced underneath" in r.getMessage()]) == 1
+
+
 def test_classify_replaced_is_not_disk_or_fts_repair():
     err = StateDbReplacedError(
         "FATAL: state.db was replaced underneath the gateway; refusing further writes"
