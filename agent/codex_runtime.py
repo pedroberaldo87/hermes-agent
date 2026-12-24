@@ -821,6 +821,23 @@ def _transform_codex_reply(agent, turn, turn_id: Any) -> dict[str, Any]:
             "pre_transform_response": public_pre_transform(agent, pre_transform)}
 
 
+def _fail_empty_codex_turn(turn) -> None:
+    """A turn that "completed" with no reply and no tool work is a failure, not a success: record it as
+    one and drop its blank assistant rows so they never reach the transcript."""
+    if turn.interrupted or turn.error is not None or turn.tool_iterations or turn.final_text.strip():
+        return
+
+    def blank(row: dict) -> bool:
+        return (row.get("role") == "assistant" and not row.get("tool_calls")
+                and not str(row.get("content") or "").strip())
+
+    rows = turn.projected_messages
+    if not any(blank(row) for row in rows) or any(row.get("role") == "assistant" and not blank(row) for row in rows):
+        return
+    turn.projected_messages = [row for row in rows if not blank(row)]
+    turn.error = "codex app-server returned an empty response"
+
+
 def run_codex_app_server_turn(agent, *, user_message: str, original_user_message: Any, messages: list[dict[str, Any]],
                               effective_task_id: str, should_review_memory: bool = False,
                               turn_id: Any = None) -> dict[str, Any]:
@@ -853,6 +870,7 @@ def run_codex_app_server_turn(agent, *, user_message: str, original_user_message
     if getattr(turn, "should_retire", False):
         logger.warning("codex app-server session retired (turn error: %s)", turn.error)
         _close_codex_session(agent)
+    _fail_empty_codex_turn(turn)
     reply = _transform_codex_reply(agent, turn, turn_id)
     # The binding is published only once the transcript it belongs to is durable, and never for a
     # retired thread (the next agent would only resume into the same wedge).

@@ -676,6 +676,22 @@ class TestErrorHandling:
         assert result["error"] == "user interrupted"
 
 
+class TestEmptyCodexTurn:
+    def test_blank_reply_without_tools_is_a_failed_turn(self, monkeypatch):
+        def empty_turn(self, user_input, **kwargs):
+            return TurnResult(final_text="", projected_messages=[{"role": "assistant", "content": ""}],
+                              turn_id="t", thread_id="th")
+
+        monkeypatch.setattr(CodexAppServerSession, "ensure_started", lambda self: "th")
+        monkeypatch.setattr(CodexAppServerSession, "run_turn", empty_turn)
+        agent = _make_codex_agent()
+        with patch.object(agent, "_spawn_background_review", return_value=None):
+            result = agent.run_conversation("hi")
+        assert result["completed"] is False
+        assert result["error"] == "codex app-server returned an empty response"
+        assert not any(m["role"] == "assistant" and not m.get("content") for m in result["messages"])
+
+
 class TestQuotaFailureFallsOverToConfiguredFallback:
     """A codex app-server turn that ends in a usage-limit error must hand the same user turn to the
     configured ``fallback_providers`` entry instead of failing outright (#71633). The fallback is a
