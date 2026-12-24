@@ -256,16 +256,34 @@ export async function uploadComposerAttachment(
 
   const stageForSession = async (liveSessionId: string): Promise<ComposerAttachment> => {
     if (attachment.kind === 'image') {
-      const result = imagePayload
-        ? await requestGateway<ImageAttachResponse>('image.attach_bytes', {
-            session_id: liveSessionId,
-            content_base64: imagePayload.contentBase64,
-            filename: imagePayload.filename
-          })
-        : await requestGateway<ImageAttachResponse>('image.attach', {
-            path,
-            session_id: liveSessionId
-          })
+      const attachBytes = (payload: NonNullable<typeof imagePayload>) =>
+        requestGateway<ImageAttachResponse>('image.attach_bytes', {
+          session_id: liveSessionId,
+          content_base64: payload.contentBase64,
+          filename: payload.filename
+        })
+
+      const attachPath = async () => {
+        try {
+          return await requestGateway<ImageAttachResponse>('image.attach', { path, session_id: liveSessionId })
+        } catch (err) {
+          // A stale owner can make a remote gateway look local. It cannot see
+          // this machine's path, so send the bytes instead.
+          if (!(err instanceof Error) || !/image not found/i.test(err.message)) {
+            throw err
+          }
+
+          const payload = await readImageForRemoteAttach(path).catch(() => null)
+
+          if (!payload) {
+            throw err
+          }
+
+          return attachBytes(payload)
+        }
+      }
+
+      const result = imagePayload ? await attachBytes(imagePayload) : await attachPath()
 
       if (!result.attached) {
         throw new Error(result.message || `Could not attach ${label}`)

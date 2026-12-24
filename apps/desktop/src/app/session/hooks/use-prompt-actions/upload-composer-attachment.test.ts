@@ -197,3 +197,32 @@ describe('uploadComposerAttachment audio and video clips', () => {
     ).rejects.toThrow('clip is longer than 20 minutes')
   })
 })
+
+describe('uploadComposerAttachment path the gateway cannot see', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('sends the image bytes when image.attach reports the client path as not found', async () => {
+    Object.defineProperty(window, 'hermesDesktop', {
+      configurable: true,
+      value: { readFileDataUrl: vi.fn(async () => 'data:image/png;base64,ZnJvbS1kaXNr') }
+    })
+
+    const requestGateway = vi.fn(async (method: string) => {
+      if (method === 'image.attach') {
+        throw new Error('image not found: /local/shot.png')
+      }
+
+      return { attached: true, path: '/gw/images/shot.png' } as never
+    })
+
+    const uploaded = await uploadComposerAttachment(
+      { id: 'image:shot.png', kind: 'image', label: 'shot.png', path: '/local/shot.png' },
+      { remote: false, requestGateway, sessionId: RUNTIME_SESSION_ID }
+    )
+
+    expect(requestGateway).toHaveBeenCalledWith('image.attach_bytes', expect.anything())
+    expect(uploaded.path).toBe('/gw/images/shot.png')
+  })
+})
