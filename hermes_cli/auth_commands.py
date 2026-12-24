@@ -462,8 +462,16 @@ def _unsuppress_provider_sources(provider: str) -> None:
 def _add_api_key_credential(args, provider: str, pool) -> PooledCredential:
     # Through ``_ask``: a closed stdin or Ctrl-C/Ctrl-D at either prompt is "no answer", which
     # ends on a clean exit with nothing saved, not a traceback.
-    token = ((getattr(args, "api_key", None) or "").strip()
-             or _ask("Paste your API key: ", masked_secret_prompt) or "")
+    given = getattr(args, "api_key", None)
+    token = (given or "").strip()
+    if not token:
+        # A prompt here can block for good: an empty --api-key is usually an unset variable in a
+        # script, and Windows getpass reads the console, not a redirected stdin.
+        if given is not None:
+            raise SystemExit("No API key provided: --api-key is empty.")
+        if sys.platform == "win32" and not sys.stdin.isatty():
+            raise SystemExit("No API key provided: stdin is not a terminal, so pass --api-key.")
+        token = _ask("Paste your API key: ", masked_secret_prompt) or ""
     if not token:
         raise SystemExit("No API key provided.")
     default_label = f"api-key-{len(pool.entries()) + 1}"

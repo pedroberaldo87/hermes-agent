@@ -139,6 +139,22 @@ def test_auth_add_with_a_closed_stdin_exits_cleanly_and_saves_nothing(tmp_path, 
     assert not payload.get("credential_pool", {}).get("openrouter")
 
 
+def test_auth_add_with_an_empty_api_key_flag_fails_without_prompting(tmp_path, monkeypatch):
+    """``--api-key "$UNSET"`` must not fall through to a prompt nothing will answer (#129429)."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes"))
+    _write_auth_store(tmp_path, {"version": 1, "providers": {}})
+    prompted = []
+    monkeypatch.setattr("hermes_cli.auth_commands.masked_secret_prompt",
+                        lambda prompt: prompted.append(prompt) or "sk-typed")
+    from types import SimpleNamespace
+    from hermes_cli.auth_commands import auth_add_command
+
+    with pytest.raises(SystemExit, match="--api-key is empty"):
+        auth_add_command(SimpleNamespace(provider="openrouter", auth_type="api-key", api_key="", label=None))
+
+    assert not prompted
+
+
 def test_auth_add_migrates_legacy_prefixed_key_for_configured_provider(
     tmp_path, monkeypatch
 ):
