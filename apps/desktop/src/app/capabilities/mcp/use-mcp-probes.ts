@@ -71,11 +71,18 @@ export function useMcpProbes({
     setProbes(current => ({ ...current, [serverName]: 'probing' }))
 
     try {
-      // A probe still waiting when the profile changes is dropped without calling the backend.
-      const call = async () =>
-        profileEpoch.current === epoch ? testMcpServer(serverName, profile ?? undefined, options) : null
+      const auto = Boolean(options?.useCache && !options.refresh)
 
-      const result = await (options?.useCache && !options.refresh ? autoProbeSlot(call) : call())
+      // While queued, a profile switch drops the probe and a result cached meanwhile is reused.
+      const call = async () => {
+        if (profileEpoch.current !== epoch) {
+          return null
+        }
+
+        return (auto && freshProbe(key)) || testMcpServer(serverName, profile ?? undefined, options)
+      }
+
+      const result = await (auto ? autoProbeSlot(call) : call())
 
       if (!result || profileEpoch.current !== epoch) {
         return
