@@ -61,6 +61,31 @@ def test_pre_turn_named_custom_provider_identity_selects_vision_override(monkeyp
     ) == "native"
 
 
+def test_pre_turn_model_override_probes_the_picked_entrys_endpoint(monkeypatch):
+    """A fresh /model override names the picked entry only under ``provider``."""
+    runner = _make_runner()
+    cfg = {
+        "agent": {"image_input_mode": "auto"},
+        "model": {"provider": "cloud-proxy", "default": "cloud-model", "base_url": "https://cloud.example/v1"},
+        "providers": {"ollama-lan": {"api": "http://192.168.1.50:11434/v1"}},
+    }
+    monkeypatch.setattr(
+        runner,
+        "_resolve_session_agent_runtime",
+        lambda **_: ("qwen3-vl:8b", {"provider": "ollama-lan", "requested_provider": None}),
+    )
+    probed = []
+    monkeypatch.setattr("agent.models_dev.get_model_capabilities", lambda *a, **k: None)
+    monkeypatch.setattr("agent.image_routing._should_probe_ollama_vision", lambda *a, **k: True)
+    monkeypatch.setattr(
+        "agent.model_metadata.query_ollama_supports_vision",
+        lambda model, base_url, **_: probed.append(base_url) or True,
+    )
+
+    assert runner._decide_image_input_mode(source=_source(), user_config=cfg) == "native"
+    assert probed == ["http://192.168.1.50:11434/v1"]
+
+
 @pytest.mark.asyncio
 async def test_prepare_route_identity_check_keeps_event_loop_responsive(monkeypatch):
     """A slow route-identity check must not block gateway heartbeats."""

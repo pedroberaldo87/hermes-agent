@@ -397,12 +397,45 @@ def _probe_nous_catalog(provider: str, model: str, cfg: Optional[dict[str, Any]]
     return nous_model_supports_vision(model, allow_fetch=True)
 
 
-def _probe_ollama(provider: str, model: str, cfg: Optional[dict[str, Any]]) -> Optional[bool]:
+def _session_entry_endpoint(cfg: Optional[dict[str, Any]], requested_provider: str) -> tuple[str, str | ProbeAuth]:
+    """``(base_url, api_key)`` of the named entry a session switched to, else ``("", "")``. Without
+    this a named custom provider (runtime ``custom``) is probed at the persisted ``model.base_url``.
+    A live runtime that carries its own URL for that name, and the persisted default, keep the
+    ordinary resolution."""
+    name = _clean_str(requested_provider).lower().removeprefix("custom:")
+    if not isinstance(cfg, dict) or not name:
+        return "", ""
+    default = _clean_str(_dict_or_empty(cfg.get("model")).get("provider")).lower().removeprefix("custom:")
+    live = _runtime_main("requested_provider").lower().removeprefix("custom:")
+    if name == default or (live == name and _runtime_main("base_url")):
+        return "", ""
+    from hermes_cli.runtime_provider_custom import _select_named_custom_provider
+
+    # The runtime's own matcher: slugs of spaced display names, and the ``api``/``url`` keys that
+    # migrated ``providers:`` entries use instead of ``base_url``.
+    found = _select_named_custom_provider(requested_provider, config=cfg, resolve_credentials=False)
+    resolved, path = found or ({}, None)
+    if not path:
+        return "", ""
+    from agent.model_metadata_auth import ProbeAuth
+    from hermes_cli.config_providers import normalize_extra_headers
+
+    section, key = path
+    base_url = _clean_str(resolved.get("base_url"))
+    return base_url, ProbeAuth(_entry_probe_key(cfg, cfg[section][key], base_url),
+                               normalize_extra_headers(resolved.get("extra_headers")))
+
+
+def _probe_ollama(
+    provider: str, model: str, cfg: Optional[dict[str, Any]], *, requested_provider: str = "",
+) -> Optional[bool]:
     """Ollama ``/api/show`` verdict for local endpoints (see :func:`_should_probe_ollama_vision`)."""
-    base_url = _resolve_inference_base_url(cfg, provider)
-    if not base_url and _clean_str(provider).lower() == "ollama":
-        base_url = "http://localhost:11434/v1"
-    api_key = _resolve_inference_api_key(cfg, provider)
+    base_url, api_key = _session_entry_endpoint(cfg, requested_provider)
+    if not base_url:
+        base_url = _resolve_inference_base_url(cfg, provider)
+        if not base_url and _clean_str(provider).lower() == "ollama":
+            base_url = "http://localhost:11434/v1"
+        api_key = _resolve_inference_api_key(cfg, provider)
     if not _should_probe_ollama_vision(provider, base_url, api_key=api_key):
         return None
     from agent.model_metadata import query_ollama_supports_vision
@@ -492,7 +525,9 @@ def _lookup_supports_vision(
 
     for label, probe in _VISION_PROBES:
         try:
-            verdict = probe(provider, model, cfg)
+            extra = ({"requested_provider": requested_provider}
+                     if probe is _probe_ollama and requested_provider else {})
+            verdict = probe(provider, model, cfg, **extra)
         except Exception as exc:  # pragma: no cover - defensive
             logger.debug("image_routing: %s failed for %s:%s — %s", label, provider, model, exc)
             continue

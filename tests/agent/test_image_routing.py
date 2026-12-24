@@ -592,6 +592,24 @@ class TestProbeEndpointCredentialPairing:
         assert probed == [("http://b.test/v1", ProbeAuth(_fake_key("b"), {}))]
 
 
+class TestSessionSwitchedOllamaProbe:
+    @pytest.mark.parametrize("entry", [
+        {"custom_providers": [{"name": "Ollama LAN", "base_url": "http://192.168.1.50:11434/v1"}]},
+        {"providers": {"ollama-lan": {"api": "http://192.168.1.50:11434/v1"}}},
+    ], ids=["legacy-spaced-name", "migrated-api-key"])
+    def test_probes_the_switched_entry_not_the_persisted_default(self, entry):
+        cfg = {
+            "model": {"provider": "cloud-proxy", "default": "cloud-model", "base_url": "https://cloud.example/v1"},
+            **entry,
+        }
+        with patch("agent.image_routing._should_probe_ollama_vision", return_value=True), \
+                patch("agent.models_dev.get_model_capabilities", return_value=None), \
+                patch("agent.model_metadata.query_ollama_supports_vision", return_value=True) as show:
+            mode = decide_image_input_mode("custom", "qwen3-vl:8b", cfg, requested_provider="custom:ollama-lan")
+        assert mode == "native"
+        assert show.call_args.args[1] == "http://192.168.1.50:11434/v1"
+
+
 class TestCodexContextVariantVisionLookup:
     """Issue #102189: a Codex ``-900k`` id is an alias of its base slug, so the vision-capability
     lookup keys on the base (only the context budget needs evidence that the base extends)."""

@@ -30,7 +30,7 @@ def _session_route(runner, source, session_key: Optional[str], cfg: dict) -> tup
         provider, requested, api_mode = (str(rk.get(k) or "").strip() for k in ("provider", "requested_provider", "api_mode"))
     except Exception as exc:
         logger.debug("media_input: session runtime resolution failed, falling back to config: %s", exc, exc_info=True)
-    return provider or _read_main_provider(), model or _read_main_model(), requested, api_mode
+    return provider or _read_main_provider(), model or _read_main_model(), requested or provider, api_mode
 
 
 def _settle_video_kind(audio_file_paths: list[str], video_paths: list[str]) -> tuple[list[str], list[str]]:

@@ -1924,8 +1924,8 @@ class GatewayInboundMixin(
                         resolved_model = turn_model.strip()
                     if not resolved_provider and isinstance(rk.get("provider"), str):
                         resolved_provider = rk["provider"].strip()
-                    if isinstance(rk.get("requested_provider"), str):
-                        resolved_requested_provider = rk["requested_provider"].strip()
+                    if isinstance(rk.get("requested_provider") or rk.get("provider"), str):  # /model omits the former
+                        resolved_requested_provider = (rk.get("requested_provider") or rk["provider"]).strip()
                 except Exception as exc:
                     logger.debug(
                         "image_routing: session runtime resolution failed, falling back to config — %s",
