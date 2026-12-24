@@ -48,3 +48,40 @@ def test_xvnc_never_sends_the_holders_clipboard_to_watchers(tmp_path):
     from bots.desktop.rfb_filter import _MAX_CUT_TEXT
     assert int(argv[argv.index("-MaxCutText") + 1]) == _MAX_CUT_TEXT, argv
     assert not os.path.exists(tmp_path / "rfb.sock")  # stub never bound it; nothing leaked
+
+
+@pytest.mark.parametrize("probe_error, mediation_off", [
+    ("Failed to query AppArmor policy: Read-only file system", True),
+    ("", False),
+])
+def test_session_bus_drops_apparmor_mediation_only_when_the_policy_cannot_be_queried(
+        tmp_path, probe_error, mediation_off):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    bus_log = tmp_path / "bus-argv"
+    (bindir / "dbus-run-session").write_text(
+        f'#!/bin/sh\ncase "$*" in\n  *dbus-send*) echo "{probe_error}" >&2 ;;\n'
+        f'  *) printf "%s\\n" "$1" > "{bus_log}" ;;\nesac\n', encoding="utf-8")
+    for stub in ("Xvnc", "xdpyinfo", "setxkbmap", "xsetroot", "xset", "xauth"):
+        (bindir / stub).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    for exe in bindir.iterdir():
+        exe.chmod(0o755)
+    for tool in ("mkdir", "sed", "cat", "printf", "dirname", "bash", "sh", "rm", "od", "tr", "grep", "seq", "sleep", "chmod"):
+        real = shutil.which(tool)
+        if real and not (bindir / tool).exists():
+            (bindir / tool).symlink_to(real)
+    env = {
+        "PATH": str(bindir), "HOME": str(tmp_path),
+        "HERMES_BD_PROFILE": "t", "HERMES_BD_DISPLAY_NUM": "99",
+        "HERMES_BD_SOCKET": str(tmp_path / "rfb.sock"), "HERMES_BD_XAUTH": str(tmp_path / "Xauthority"),
+        "HERMES_BD_ENV_FILE": str(tmp_path / "env"), "HERMES_BD_CONFIG_HOME": str(tmp_path / "xdg"),
+    }
+    subprocess.run(["bash", str(LAUNCHER)], env=env, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    first_arg = bus_log.read_text(encoding="utf-8-sig").strip()
+    conf = tmp_path / "xdg" / "hermes-session-bus.conf"
+    if mediation_off:
+        assert first_arg == f"--config-file={conf}"
+        assert '<apparmor mode="disabled"/>' in conf.read_text(encoding="utf-8-sig")
+    else:
+        assert first_arg == "--"
+        assert not conf.exists()

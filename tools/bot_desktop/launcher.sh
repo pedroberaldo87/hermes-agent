@@ -332,7 +332,20 @@ trap 'kill "$XVNC_PID" $WATCH_PID 2>/dev/null || true' EXIT
 # cua-driver / browser spawn for this profile source it.
 # Not exec'd: this script stays the supervisor so the EXIT trap above still reaps Xvnc when the Xfce
 # session dies on its own (exec would replace the trap's owner and orphan the X server).
-dbus-run-session -- bash -c '
+# In a container with AppArmor on and /sys read-only (Docker's default), dbus-daemon cannot query the
+# policy and refuses every call, so xfconfd and with it the panel die. Only when a probe shows that exact
+# failure, start this private bus from the stock config with AppArmor mediation off.
+BUS_ARGS=()
+bus_probe="$(dbus-run-session -- dbus-send --session --print-reply --reply-timeout=5000 \
+  --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ListNames 2>&1 || true)"
+if [[ "$bus_probe" == *"Failed to query AppArmor policy"* ]]; then
+  bus_conf="$XDG_CONFIG_HOME/hermes-session-bus.conf"
+  printf '<busconfig>\n  <include>/usr/share/dbus-1/session.conf</include>\n  <apparmor mode="disabled"/>\n</busconfig>\n' \
+    > "$bus_conf"
+  BUS_ARGS=(--config-file="$bus_conf")
+  echo "session bus: AppArmor policy cannot be queried here; starting it with AppArmor mediation off" >&2
+fi
+dbus-run-session ${BUS_ARGS[@]+"${BUS_ARGS[@]}"} -- bash -c '
   set -e
   umask 077
   printf "DISPLAY=%s\nXAUTHORITY=%s\nDBUS_SESSION_BUS_ADDRESS=%s\nXDG_CONFIG_HOME=%s\nXDG_CACHE_HOME=%s\nXDG_DATA_HOME=%s\n" \
