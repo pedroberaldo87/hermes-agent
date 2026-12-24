@@ -85,6 +85,30 @@ def capture_usage_anchor(prompt_tokens: Any, completion_tokens: Any, messages: l
     }
 
 
+def reading_contradicts_window(agent: Any, prompt_tokens: Any, messages: Any) -> bool:
+    """True when a provider prompt count is above the model window while the local estimate of the
+    same request fits it (e.g. usage summed across a provider-side run). Such a reading must not
+    size the session: the over-window gate would fail every later turn closed."""
+    from agent.conversation_compression_deadline import request_exceeds_model_window
+
+    if not messages or request_exceeds_model_window(agent, prompt_tokens) is not True:
+        return False
+    from agent.model_metadata import estimate_request_tokens_rough
+
+    estimate = estimate_request_tokens_rough(
+        messages, system_prompt=getattr(agent, "_cached_system_prompt", None) or "",
+        tools=getattr(agent, "tools", None) or None,
+    )
+    if request_exceeds_model_window(agent, estimate) is not False:
+        return False
+    logger.warning(
+        "Ignoring provider-reported prompt size %s: above the %s-token model window while the local "
+        "estimate is ~%s",
+        f"{prompt_tokens:,}", f"{agent.context_compressor.context_length:,}", f"{estimate:,}",
+    )
+    return True
+
+
 def _anchor_matches(messages: list[dict[str, Any]], anchor: dict[str, Any]) -> bool:
     try:
         base_count = int(anchor.get("base_count") or 0)
@@ -243,7 +267,9 @@ def restore_usage_anchor(agent: Any, conversation_history: Optional[list[dict[st
         return
     if anchor is None:
         return
-    if _anchor_matches(conversation_history, anchor):
+    if _anchor_matches(conversation_history, anchor) and not reading_contradicts_window(
+        agent, anchor["prompt_tokens"], conversation_history[: anchor["base_count"]]
+    ):
         agent._usage_anchor = anchor
     else:
         persist_usage_anchor(agent, None)

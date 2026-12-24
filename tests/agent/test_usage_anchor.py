@@ -342,6 +342,41 @@ class TestCodexAppServerAnchor:
         assert sid == store_sid == "s1"
         assert delta == _delta_from_queue_kwargs(kwargs)
 
+    def test_over_window_reading_the_estimate_contradicts_is_not_adopted(self):
+        from agent.usage_anchor import reading_contradicts_window
+
+        messages = _plain_history()
+        agent = SimpleNamespace(context_compressor=SimpleNamespace(context_length=500_000))
+
+        assert reading_contradicts_window(agent, 598_980, messages) is True
+        assert reading_contradicts_window(agent, 233_654, messages) is False
+        # Both signals over the window: the reading stands.
+        agent.context_compressor.context_length = 2
+        assert reading_contradicts_window(agent, 598_980, messages) is False
+
+    def test_over_window_reading_leaves_the_previous_count_and_anchor(self, tmp_path, monkeypatch):
+        from agent.turn_usage import record_response_usage
+        from run_agent import AIAgent
+
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+        agent = AIAgent(api_key="k", base_url="https://inference-api.nousresearch.com/v1", provider="nous",
+                        api_mode="chat_completions", model="anthropic/claude-fable-5.1", session_id="t",
+                        platform="cli", quiet_mode=True, skip_context_files=True, skip_memory=True,
+                        save_trajectories=False, enabled_toolsets=["file"])
+        try:
+            agent.context_compressor.context_length = 500_000
+            for call, prompt in enumerate((233_654, 598_980), start=1):
+                usage = SimpleNamespace(prompt_tokens=prompt, completion_tokens=7, total_tokens=prompt + 7,
+                                        prompt_tokens_details=None, completion_tokens_details=None)
+                record_response_usage(
+                    agent, SimpleNamespace(usage=usage, id=None, model=agent.model), messages=_plain_history(),
+                    api_call_count=call, api_duration=0.1, compression_attempts=0, max_compression_attempts=3)
+
+            assert agent.context_compressor.last_prompt_tokens == 233_654
+            assert agent._usage_anchor["prompt_tokens"] == 233_654
+        finally:
+            agent.close()
+
     def test_usage_less_turn_keeps_previous_anchor(self):
         from agent.codex_runtime import _record_codex_app_server_usage
 

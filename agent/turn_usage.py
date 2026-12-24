@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 from agent.image_token_cost import calibrate_from_usage
 from agent.moa_accounting import has_moa_accounting, has_token_usage, positive_finite_usd
 from agent.stream_diag import api_timing_field
-from agent.usage_anchor import capture_usage_anchor, set_usage_anchor
+from agent.usage_anchor import capture_usage_anchor, reading_contradicts_window, set_usage_anchor
 from agent.usage_pricing import (
     CanonicalUsage, CostResult, estimate_usage_cost, normalize_usage, with_served_service_tier,
 )
@@ -454,6 +454,22 @@ def _resolve_aggregator_pricing_route(
     return model, provider, base_url
 
 
+def _adopt_prompt_reading(
+    agent: Any, compressor: Any, usage_dict: dict[str, Any], reading: int, messages: list[dict[str, Any]],
+) -> bool:
+    """Feed an accepted response's usage to the compressor and image calibration. False when the
+    reading is implausible: the previous real count and anchor stay in charge."""
+    if reading_contradicts_window(agent, reading, messages):
+        # Same standing as a reply without usage: the last real count stays, the estimate may decide.
+        unlatch_compressor_on_usage_less_response(compressor)
+        return False
+    compressor.update_from_response(usage_dict)
+    # The provider just priced this request exactly: if the delta since the previous anchor
+    # introduced images, the residual is their real per-image cost (learned before re-anchoring).
+    calibrate_from_usage(agent, messages, reading)
+    return True
+
+
 def record_response_usage(
     agent: Any, response: Any, *, messages: list[dict[str, Any]], api_call_count: int,
     api_duration: float, compression_attempts: int, max_compression_attempts: int,
@@ -520,17 +536,15 @@ def record_response_usage(
         _completed_compaction_pending = bool(
             getattr(compressor, "_verify_compaction_cleared_threshold", False)
         )
-        compressor.update_from_response(usage_dict)
+        _reading = context_prompt_tokens or aggregator_usage.prompt_tokens
+        _adopted = _adopt_prompt_reading(agent, compressor, usage_dict, _reading, messages)
         # Usage-anchored accounting: snapshot exact provider usage against the durable
         # transcript (main-loop ONLY; MoA uses pre-fold aggregator usage). The display meter
         # anchors on the turn's FIRST response: later same-turn responses inflate
         # prompt_tokens with replayed thinking. Display-only; compression math uses real usage.
-        # The provider just priced this request exactly: if the delta since the previous anchor
-        # introduced images, the residual is their real per-image cost (learned before re-anchoring).
-        calibrate_from_usage(agent, messages, context_prompt_tokens or aggregator_usage.prompt_tokens)
         _new_anchor = capture_usage_anchor(
-            context_prompt_tokens or aggregator_usage.prompt_tokens, aggregator_usage.output_tokens, messages
-        )
+            _reading, aggregator_usage.output_tokens, messages
+        ) if _adopted else None
         if _new_anchor is not None:
             set_usage_anchor(agent, _new_anchor, turn_base=api_call_count == 1)
             agent._current_response_anchor = _new_anchor
