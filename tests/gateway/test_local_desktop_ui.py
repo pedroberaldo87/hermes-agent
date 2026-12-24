@@ -86,6 +86,13 @@ def test_window_events_reach_the_turns_stream(window):
     assert "failed: " in _emit("preview.open", {"url": "https://example.com"})
 
 
+def test_window_event_nobody_receives_is_an_error(window):
+    window.turn._publish_execution = lambda kind, payload: False
+    sinks = local_viewer_events.wire(window.turn, window.agent)
+    assert "no Hermes desktop window received" in _emit("preview.open", {"url": "https://example.com"})
+    local_viewer_events.restore(window.agent, sinks)
+
+
 def test_gui_reads_are_server_requests_to_the_session_viewers(window):
     local_viewer_events.wire(window.turn, window.agent)
     assert window.agent.read_preview_callback() == "page text"

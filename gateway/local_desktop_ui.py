@@ -97,7 +97,9 @@ def _emit(sid, event, payload) -> None:
     if publish is None:
         # Raised outside a local-viewer turn (a messaging route, a background thread): no window.
         raise RuntimeError("no Hermes desktop window is attached to this turn")
-    publish(event, dict(payload or {}))
+    if publish(event, dict(payload or {})) is False:
+        # No viewer took the frame (a group-chat member's hidden session): reporting success would be false.
+        raise RuntimeError(f"no Hermes desktop window received the {event} event")
 
 
 def _install_emitter() -> None:
