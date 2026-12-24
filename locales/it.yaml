@@ -361,6 +361,7 @@ gateway:
     title_empty_untitled: "\n⚠️ Il titolo è vuoto dopo la pulizia — sessione avviata senza titolo."
     tip: "\n✦ Suggerimento: {tip}"
     paused_left: "\n⚠️ {count} messaggio/i inviati mentre la conversazione precedente era in pausa sono ancora salvati nella conversazione precedente, senza risposta. Per eseguirli: /resume {session_id}, poi {discard}."
+    queued_cancelled: "\n⚠️ {count} messaggio/i in coda annullati: non riceveranno risposta. Inviali di nuovo se ti servono ancora."
   restart:
     in_progress: "⏳ Riavvio del gateway già in corso..."
     restarting: "♻ Riavvio del gateway. Se non ricevi una notifica entro 60 secondi, riavvia dalla console con `hermes gateway restart`."

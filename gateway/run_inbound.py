@@ -658,7 +658,8 @@ class GatewayInboundMixin(
                 self._revoke_slash_confirm_for_stop(event, _quick_key)  # ty: ignore[missing-attribute]  # GatewayRunner mixin
             if _cmd_def_inner.name in ("stop", "new"):
                 self._hm_drop_held_input(event)  # before the fence: a burst flushing later would pass it
-                await self._hm_stop_owner_turn(_quick_key, arrival=getattr(event, '_relay_arrival', None))
+                dropped = await self._hm_stop_owner_turn(_quick_key, arrival=getattr(event, '_relay_arrival', None))
+                event._dropped_queued = dropped  # /new's reply names them; its own stop pass finds none
             # Any recognized slash command dispatches per its declared busy_policy (dispatch /
             # interrupt_then_dispatch / reject). Unrecognized commands and plain text fall through.
             return True, await self._dispatch_busy_slash_command(event, _cmd_def_inner, _quick_key, source)
@@ -679,12 +680,13 @@ class GatewayInboundMixin(
         if (adapter := self._intake_adapter_for(event.source)) is not None:
             adapter._discard_text_debounce(adapter._event_session_key(event))
 
-    async def _hm_stop_owner_turn(self, _quick_key: str, *, arrival: Optional[int] = None) -> None:
+    async def _hm_stop_owner_turn(self, _quick_key: str, *, arrival: Optional[int] = None) -> int:
         """Messaging /stop and /new (busy, idle or confirmed) act on the authority's turn, as main
         cancelled the adapter task that ran it and dropped its pending slot. Cancels the still-queued
         ``messaging:*`` rows and their goal reminders first (other automation, LOCAL/API input
         and ``unknown`` rows are untouched; settled silently, no pause notice), then interrupts the
-        claimed generation: a turn still constructing its agent latches the Stop for adopt_agent."""
+        claimed generation: a turn still constructing its agent latches the Stop for adopt_agent.
+        Returns how many of the chat's queued messages it cancelled."""
         from gateway.session_authorities import active_authority
         authority = active_authority(self)
         sid = authority.logical_owner(self.session_store.peek_session_id(_quick_key)) if authority else None
@@ -692,7 +694,7 @@ class GatewayInboundMixin(
             if authority is not None:
                 # The chat's first input, and a command's turn, not committed yet never commit.
                 authority.fence_route(_quick_key, arrival)
-            return
+            return 0
         from gateway.session_contract import SessionActor, SessionRef
         from gateway.session_persistence import authority_persistence
         from persistence.core.errors import AuthorityRefusal, StoreUnavailable
@@ -717,6 +719,7 @@ class GatewayInboundMixin(
             async with ordered:
                 rows = await asyncio.to_thread(store.admissions.list, session_id=sid)
         from gateway.session_automation import goal_wake_round
+        dropped = 0
         for row in [] if paused else rows:
             if row.status == 'queued' and (row.principal_id.startswith('messaging:') or (
                     row.principal_id == 'automation:' + _quick_key and goal_wake_round(row.request_id)[0])):
@@ -725,11 +728,13 @@ class GatewayInboundMixin(
                 # Claimed meanwhile (stale_generation): it runs as main's post-claim race does.
                 with suppress(AuthorityRefusal):
                     await authority.cancel_queued(actor, ref, row.admission_id)
+                    dropped += row.principal_id.startswith('messaging:')
         handle = authority._handle(ref)
         if handle.execution_state == 'running':
             # Settled meanwhile (stale_generation): there is no claimed turn left to stop.
             with suppress(AuthorityRefusal):
                 await authority.interrupt(actor, ref, handle.execution_generation)
+        return dropped
 
     def _hm_in_telegram_grace(self, event: MessageEvent, source: SessionSource, _quick_key: str) -> bool:
         """A Telegram text or voice follow-up inside the post-start grace window (it waits, never interrupts).

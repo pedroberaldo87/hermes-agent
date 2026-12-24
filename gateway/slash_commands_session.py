@@ -334,7 +334,8 @@ class GatewaySessionCommandsMixin:
         event.accept_interrupt()  # past admission and slash access: the adapter may cancel the turn
         source = event.source
         session_key = self._session_key_for_source(source)
-        await self._hm_stop_owner_turn(session_key, arrival=getattr(event, '_relay_arrival', None))
+        dropped = await self._hm_stop_owner_turn(session_key, arrival=getattr(event, '_relay_arrival', None))
+        dropped = (dropped or 0) + (getattr(event, '_dropped_queued', 0) or 0)
         self._invalidate_session_run_generation(session_key, reason="session_reset")
         # Evict the running-agent slot now that the generation is bumped: the in-flight run's own
         # guarded release (old generation) returns False and would leave a zombie slot that silently
@@ -406,6 +407,8 @@ class GatewaySessionCommandsMixin:
         except Exception:
             _tip_line = ""
         body = f"{header}\n\n{session_info}" if session_info else header
+        if dropped:
+            body += t("gateway.reset.queued_cancelled", count=dropped)
         if paused_count:
             from gateway.session_authorities import active_authority
             body += t("gateway.reset.paused_left", count=paused_count, discard=discard_command_for(source),

@@ -9,10 +9,8 @@ from gateway.config import Platform
 from gateway.session import SessionSource
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("platform,discard", [(Platform.SLACK, "/hermes discard"), (Platform.TELEGRAM, "/discard")])
-async def test_reset_reply_names_the_platform_discard_command(monkeypatch, platform, discard):
-    """The /new handler itself fills {discard} per platform, not only the helper."""
+async def _reset_reply(monkeypatch, platform, *, paused_rows=0, dropped=0):
+    """The real /new handler's reply over a stubbed store and authority."""
     from datetime import datetime
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, MagicMock
@@ -40,9 +38,24 @@ async def test_reset_reply_names_the_platform_discard_command(monkeypatch, platf
     runner.session_store.reset_session.return_value = entry("sid-2")
 
     async def paused(_runner, session_id):
-        return 2 if session_id == "sid-1" else 0
+        return paused_rows if session_id == "sid-1" else 0
     monkeypatch.setattr(session_commands, "paused_followers", paused)
     monkeypatch.setattr(authorities, "active_authority", lambda _runner: MagicMock(logical_owner=lambda sid: sid, sessions={}))
+    event = MessageEvent(text="/new", source=source, message_id="m1")
+    event._dropped_queued = dropped
+    return await runner._handle_reset_command(event)
 
-    reply = await runner._handle_reset_command(MessageEvent(text="/new", source=source, message_id="m1"))
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("platform,discard", [(Platform.SLACK, "/hermes discard"), (Platform.TELEGRAM, "/discard")])
+async def test_reset_reply_names_the_platform_discard_command(monkeypatch, platform, discard):
+    """The /new handler itself fills {discard} per platform, not only the helper."""
+    reply = await _reset_reply(monkeypatch, platform, paused_rows=2)
     assert "/resume sid-1" in reply and f"then {discard}." in reply, reply
+
+
+@pytest.mark.asyncio
+async def test_reset_reply_says_how_many_queued_messages_it_cancelled(monkeypatch):
+    """A follow-up queued behind the busy turn dies with /new, so the reply must say so."""
+    assert "1 queued message(s) were cancelled" in await _reset_reply(monkeypatch, Platform.TELEGRAM, dropped=1)
+    assert "cancelled" not in await _reset_reply(monkeypatch, Platform.TELEGRAM)
