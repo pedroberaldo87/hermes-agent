@@ -909,7 +909,7 @@ _queue_atexit_registered = False
 # threads can interleave stop()/reassign/start() and leave two live listeners.
 _queue_state_lock = threading.Lock()
 # Makes _add_rotating_handler's path dedupe and registration one step. Separate from
-# _queue_state_lock: building a handler takes logging._lock, which must not nest inside it.
+# _queue_state_lock, which is not reentrant and which _register_queued_handler takes itself.
 _add_handler_lock = threading.Lock()
 
 
