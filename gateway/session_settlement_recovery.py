@@ -53,6 +53,16 @@ async def recover_failed_settlement(authority, row):
             wait = _next_disk_full_wait(wait)
 
 
+async def _read_back(read):
+    """A recovery read, retried through transient storage failures: an escaping one would leave the
+    turn looking uncommitted and drop a reply that is already stored."""
+    while True:
+        try:
+            return read()
+        except (OSError, *STORE_FAILURES):
+            await asyncio.sleep(1)
+
+
 def _local_viewer_streamed_final(response, captured_result):
     """Final reply text for a streamed local-viewer turn whose handler returned ``None`` to
     suppress messaging-adapter resend, matching tui_gateway's ``message.complete`` contract."""
@@ -340,7 +350,10 @@ def publish_terminal(authority, ref, row, settled, response, captured, *, shown=
         if not shown:
             _publish_completion(authority, live, ref, row, settled, response, captured)
     # Idle follows the completion so a viewer cannot mistake a settled turn for a lost frame.
-    authority._publish_pending(ref)
+    try:
+        authority._publish_pending(ref)
+    except (OSError, *STORE_FAILURES):
+        logger.exception('Idle publication failed for admission %s', row['admission_id'])
 
 
 async def settle_and_deliver(authority, live, ref, row, response, outcome):
@@ -387,7 +400,8 @@ async def settle_and_deliver(authority, live, ref, row, response, outcome):
                     return False
                 # Discard can race the off-loop recovery stamp; its terminal decision wins.
                 from gateway.session_authority import admission_row
-                current = admission_row(authority_persistence(authority).admissions.get(admission_id=admission_id))
+                current = admission_row(await _read_back(
+                    lambda: authority_persistence(authority).admissions.get(admission_id=admission_id)))
                 status = current['status']
                 if status == 'unknown':
                     from gateway.session_ingress import retain_unsettled_delivery
@@ -400,7 +414,8 @@ async def settle_and_deliver(authority, live, ref, row, response, outcome):
                 from gateway.session_results import admission_result
                 # Read before the lock (no storage I/O under it: persistence.core.io_guard). A discard
                 # commits outside that lock too, so holding it across the read ordered nothing.
-                captured = admission_result(authority_persistence(authority), admission_id)
+                captured = await _read_back(
+                    lambda: admission_result(authority_persistence(authority), admission_id))
                 with live.event_stream.lock:
                     authority.pending_results.pop(admission_id, None)
                     settled = current

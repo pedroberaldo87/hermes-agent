@@ -96,6 +96,53 @@ async def test_commit_then_error_publishes_the_exact_committed_result(tmp_path, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('failing_read', ['stored_result', 'idle_publication'])
+async def test_a_committed_reply_survives_one_failed_recovery_read(tmp_path, monkeypatch, failing_read):
+    from gateway import session_results, session_settlement_recovery
+    from persistence.core.errors import StoreContention
+    db, authority = _authority(tmp_path, monkeypatch)
+    # One settlement attempt: a retry would read the committed row back and never reach recovery.
+    monkeypatch.setattr(session_settlement_recovery, '_SETTLE_RETRY_DELAYS_S', ())
+    frames = []
+    authority.sessions['s'].event_stream.observers.add(frames.append)
+    async def execute(owner, ref, row):
+        owner.pending_results[row['admission_id']] = {
+            'result': {'final_response': 'done', 'completed': True}, 'usage': {}}
+        return 'done'
+    monkeypatch.setattr('gateway.session_finite.execute_finite_admission', execute)
+    commit, read, failed_reads = session_results.finish_result, session_results.admission_result, []
+    def locked_once(*args, **kwargs):
+        # Recovery holds this function by name, so the retry calls it again: fail only the first time.
+        if not failed_reads:
+            failed_reads.append(True)
+            raise StoreContention('database is locked')
+        return read(*args, **kwargs)
+    publish = authority._publish_pending
+    def publish_locked_once(ref):
+        # The idle publication reads the pending rows; fail the first one after the completion.
+        if not failed_reads and any(f['params']['type'] == 'message.complete' for f in frames):
+            failed_reads.append(True)
+            raise StoreContention('database is locked')
+        return publish(ref)
+    def fail_after_commit(*args, **kwargs):
+        monkeypatch.setattr(session_results, 'finish_result', commit)
+        commit(*args, **kwargs)
+        if failing_read == 'stored_result':
+            monkeypatch.setattr(session_results, 'admission_result', locked_once)
+        else:
+            monkeypatch.setattr(authority, '_publish_pending', publish_locked_once)
+        raise OSError('commit response lost')
+    monkeypatch.setattr(session_results, 'finish_result', fail_after_commit)
+    with db:
+        receipt = await authority.submit(ACTOR, Submission('reread', REF, {'text': 'work'}, 'queue'))
+        waiter = authority.waiters.setdefault(receipt.admission_id, asyncio.get_running_loop().create_future())
+        await asyncio.wait_for(authority.sessions['s'].task, 10)
+        assert await waiter == 'done' and failed_reads
+        complete, = [f['params']['payload'] for f in frames if f['params']['type'] == 'message.complete']
+        assert complete['text'] == 'done'
+
+
+@pytest.mark.asyncio
 async def test_transient_settlement_failure_commits_the_completed_result(tmp_path, monkeypatch):
     """One locked/full write must not turn a finished answer into an ``unknown`` turn whose result
     lives only in memory: settlement retries, commits the exact result once, and the FIFO moves on."""
