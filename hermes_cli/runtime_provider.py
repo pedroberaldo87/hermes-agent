@@ -24,6 +24,7 @@ from agent.credential_pool import (  # custom_provider_pool_key_candidates is re
     AUTH_TYPE_OAUTH, CredentialPool, PooledCredential, _is_manual_source, credential_pool_matches_provider,
     custom_provider_pool_key_candidates, load_pool,
 )
+from agent.proxy_bypass import is_loopback_host
 from agent.secret_scope import get_secret_str
 from hermes_cli.runtime_readiness import runtime_has_credentials
 from hermes_cli.auth import (  # resolve_external_process_provider_credentials is read via origin by runtime_provider_backends
@@ -485,9 +486,18 @@ def _anthropic_base_url_override_ok(base_url: str) -> bool:
 
 
 def _anthropic_cfg_base_url(model_cfg: dict[str, Any]) -> str:
-    """Config base_url for native Anthropic, or "" when absent/untrustworthy."""
+    """Config base_url for native Anthropic, or "" when absent/untrustworthy.
+
+    A loopback proxy root (bare or ``/v1``) has no ``/anthropic`` path to recognise it by, and a
+    leftover local OpenAI-compatible server looks the same, so it needs
+    ``model.api_mode: anthropic_messages`` alongside it."""
     cfg_base_url = _config_base_url_for_provider(model_cfg, "anthropic")
-    return cfg_base_url if _anthropic_base_url_override_ok(cfg_base_url) else ""
+    if _anthropic_base_url_override_ok(cfg_base_url):
+        return cfg_base_url
+    local_proxy = (_parse_api_mode(model_cfg.get("api_mode")) == "anthropic_messages"
+                   and is_loopback_host(base_url_hostname(cfg_base_url))
+                   and base_url_path(cfg_base_url).strip("/") in ("", "v1"))
+    return cfg_base_url if local_proxy else ""
 
 
 def _anthropic_token_or_raise(*, model: str | None = None) -> str:

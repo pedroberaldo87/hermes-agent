@@ -2171,3 +2171,11 @@ def test_configured_key_env_resolving_empty_is_logged(monkeypatch, caplog):
         assert rp.resolve_runtime_provider(requested="custom:local")["api_key"] == "no-key-required"
     hits = [r for r in caplog.records if "UNSET_LLM_KEY" in r.getMessage()]
     assert len(hits) == 1 and "scw" in hits[0].getMessage()
+
+
+@pytest.mark.parametrize("base_url", ["http://127.0.0.1:8080", "http://localhost:8080/v1"])
+def test_anthropic_cfg_base_url_honors_declared_loopback_proxy_root(base_url):
+    cfg = {"provider": "anthropic", "base_url": base_url, "api_mode": "anthropic_messages"}
+    assert rp._anthropic_cfg_base_url(cfg) == base_url
+    # Without the declared wire it may be a leftover local OpenAI-compatible server.
+    assert rp._anthropic_cfg_base_url({"provider": "anthropic", "base_url": base_url}) == ""
