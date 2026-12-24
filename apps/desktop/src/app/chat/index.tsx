@@ -530,6 +530,8 @@ function sessionHasHistory(sessions: ReturnType<typeof $sessions.get>, id: null 
   return Boolean(id && sessions.some(row => sessionMatchesStoredId(row, id) && sessionShouldHaveTranscript(row)))
 }
 
+// The chat surface and thread box use `overflow-clip`, not `hidden`: a hidden box can still be scrolled
+// by focus or scrollIntoView, which lifts the composer and leaves a blank band.
 const ChatViewContent = memo(function ChatViewContent({
   className,
   gateway,
@@ -744,7 +746,7 @@ const ChatViewContent = memo(function ChatViewContent({
   return (
     <div
       className={cn(
-        'relative isolate flex h-full min-w-0 flex-col overflow-hidden bg-(--ui-chat-surface-background)',
+        'relative isolate flex h-full min-h-0 min-w-0 flex-col overflow-clip bg-(--ui-chat-surface-background)',
         className
       )}
       data-chat-landing={landing.centered}
@@ -794,7 +796,7 @@ const ChatViewContent = memo(function ChatViewContent({
         suppressMessages={routeSessionMismatch}
       >
         <div
-          className="relative min-h-0 max-w-full flex-1 overflow-hidden bg-(--ui-chat-surface-background) contain-[layout_paint]"
+          className="relative min-h-0 max-w-full flex-1 overflow-clip bg-(--ui-chat-surface-background) contain-[layout_paint]"
           data-intro-holding={introHoldsThread ? '' : undefined}
           data-slot="composer-bounds"
           {...dropHandlers}
