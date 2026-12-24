@@ -27,6 +27,10 @@ function runGit(gitBin, args, cwd): Promise<string> {
   })
 }
 
+// A symbolic ref (`refs/remotes/origin/HEAD`) is an alias, not a branch. Its short
+// name is the bare remote (`origin`), so it cannot be recognized by name: print nothing.
+const BRANCH_NAME_FORMAT = '%(if)%(symref)%(then)%(else)%(refname:short)%(end)'
+
 // Fetch `<remote>/<branch>` by explicit refspec; true when the remote has the
 // branch. A tag-pinned narrow clone maps only the tag in remote.<remote>.fetch,
 // so a by-name fetch writes FETCH_HEAD without creating the tracking ref
@@ -474,8 +478,8 @@ async function listBranches(repoPath, gitBin) {
     // Both children own cwd handles: a failed probe must still wait for its
     // sibling before the caller may remove or switch the repository directory.
     const probes = await Promise.allSettled([
-      runGit(gitBin, ['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/heads'], resolved),
-      runGit(gitBin, ['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/remotes'], resolved)
+      runGit(gitBin, ['for-each-ref', `--format=${BRANCH_NAME_FORMAT}`, '--sort=-committerdate', 'refs/heads'], resolved),
+      runGit(gitBin, ['for-each-ref', `--format=${BRANCH_NAME_FORMAT}`, '--sort=-committerdate', 'refs/remotes'], resolved)
     ])
 
     const [local, remote] = probes
@@ -500,12 +504,6 @@ async function listBranches(repoPath, gitBin) {
     const localSet = new Set(locals)
 
     const remotes = names(remoteOut).filter(name => {
-      // "origin/HEAD" is a symbolic alias for the default branch of the remote.
-      // It is not a branch, and it shows in the list as a duplicate.
-      if (name.endsWith('/HEAD')) {
-        return false
-      }
-
       // The user reaches a remote branch that they track locally through its
       // local head. To list both is noise, and a checkout of the
       // remote-tracking ref detaches HEAD.
@@ -593,7 +591,8 @@ async function listBaseBranches(repoPath, gitBin) {
       gitBin,
       [
         'for-each-ref',
-        '--format=%(refname:short)\t%(committerdate:iso)',
+        // The whole line stays empty for a symbolic ref (see BRANCH_NAME_FORMAT).
+        '--format=%(if)%(symref)%(then)%(else)%(refname:short)\t%(committerdate:iso)%(end)',
         '--sort=-committerdate',
         'refs/heads',
         'refs/remotes'

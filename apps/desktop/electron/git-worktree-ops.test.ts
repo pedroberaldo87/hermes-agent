@@ -507,6 +507,23 @@ function seedRemoteAndClone(label, branches) {
   return { cloneDir, remoteDir }
 }
 
+test('the branch lists leave out the origin/HEAD symref', async () => {
+  const { cloneDir, remoteDir } = seedRemoteAndClone('origin-head', ['teammate-work'])
+
+  try {
+    for (const list of [await listBranches(cloneDir, 'git'), await listBaseBranches(cloneDir, 'git')]) {
+      const names = list.map(branch => branch.name)
+
+      assert.ok(names.includes('origin/teammate-work'))
+      assert.ok(!names.includes('origin'))
+      assert.ok(!names.includes('origin/HEAD'))
+    }
+  } finally {
+    fs.rmSync(remoteDir, { recursive: true, force: true })
+    fs.rmSync(cloneDir, { recursive: true, force: true })
+  }
+})
+
 test('listBranches: offers remote branches that have no local counterpart', async () => {
   const { cloneDir, remoteDir } = seedRemoteAndClone('branches-remote', ['teammate-work'])
 
