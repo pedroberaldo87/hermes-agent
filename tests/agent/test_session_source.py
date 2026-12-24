@@ -31,7 +31,7 @@ def test_session_source_falls_back_to_platform(monkeypatch):
 
 
 
-@pytest.mark.parametrize("inherited", ["", "tui", "desktop"])
+@pytest.mark.parametrize("inherited", ["", "tui", "desktop", "gui"])
 def test_oneshot_run_gets_distinct_source(monkeypatch, inherited):
     """A finite `hermes chat -q` / `hermes -z` run is tagged `oneshot`, whether launched from a plain shell
     or spawned inside a TUI/Desktop session (whose transport label it inherits but is not) (#112550)."""
