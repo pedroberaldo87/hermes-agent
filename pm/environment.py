@@ -99,10 +99,6 @@ _BYTECODE_COMPILE_MARKER = "failed to bytecode-compile"
 _STREAM_TAIL_MARKERS = _RESOLVER_MARKERS + (_BYTECODE_COMPILE_MARKER, *_BUILD_MARKERS, *_HTTP_FAILURE_MARKERS,
                                           *_GIT_FETCH_MARKERS, *_GIT_NETWORK_MARKERS, *_GIT_PERMANENT_MARKERS)
 
-# Retries after purging corrupt cached packages. Each round must name a package
-# not purged before, so this bounds a cache with several damaged entries, never
-# a loop on one broken wheel.
-_CACHE_RECOVERY_ROUNDS = 3
 # The pyvenv.cfg key every PM-built environment carries; site ignores keys it does not know.
 PM_BUILT_KEY = "hermes-pm-built"
 
@@ -749,7 +745,9 @@ class PythonEnvironment:
 
         purged: set[str] = set()
         result = attempt()
-        for _ in range(_CACHE_RECOVERY_ROUNDS):
+        # Every round purges a package not purged before, so this ends after at most one round per
+        # locked package; a fixed cap would give up while each repair is still working.
+        while True:
             if not result.returncode:
                 return result
             failed = failed_cached_packages(f"{result.stderr or ''}\n{result.stdout or ''}")

@@ -118,3 +118,23 @@ def test_sync_recovers_from_nul_filled_cache_entries(project, tmp_path, monkeypa
     assert sum(c[0] == "sync" for c in calls) == 2
     assert corrupt_cached_packages(cache) == set()
     assert "alpha-dep, beta-dep is corrupt" in notes.getvalue()
+
+
+def test_recovery_continues_while_each_retry_names_a_new_package(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from pm import uv_cache_health
+
+    broken = ["a-dep", "b-dep", "c-dep", "d-dep", "e-dep"]
+    purged: list[str] = []
+    monkeypatch.setattr(uv_cache_health, "failed_cached_packages", lambda text: {text.strip()})
+    monkeypatch.setattr(uv_cache_health, "corrupt_cached_packages", lambda cache: set())
+
+    def attempt():
+        left = [name for name in broken if name not in purged]
+        return subprocess.CompletedProcess([], 1 if left else 0, stdout="", stderr=left[0] if left else "")
+
+    env = SimpleNamespace(cache=tmp_path, output=None, offline=False, purge_cached_packages=purged.extend)
+
+    assert PythonEnvironment._with_cache_recovery(env, "sync", attempt).returncode == 0
+    assert purged == broken
