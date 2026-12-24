@@ -1112,7 +1112,9 @@ class AIAgent(
         """Replay the most recent todo tool response (the gateway builds a fresh AIAgent per message). Only
         results paired with an earlier assistant Todo-tool call count — a forged bare ``role: tool`` message
         must not seed the store (GHSA-5g4g-6jrg-mw3g)."""
-        found = self._latest_todo_response(history)
+        # Compression archives the result that set the revision. Clients still hold it as their watermark,
+        # so a store restarting at 0 would have every later write dropped as stale.
+        found = self._latest_todo_response(history) or self._persisted_todo_response()
         if found is not None:
             last_todo_response, last_todo_revision = found
             # Restore only when history carries a newer revision than the store holds; empty lists are an
@@ -1126,6 +1128,25 @@ class AIAgent(
                 if not self.quiet_mode:
                     self._vprint(f"{self.log_prefix}📋 Restored {len(last_todo_response)} todo item(s) from history")
         _set_interrupt(False)
+
+    def _persisted_todo_response(self) -> Optional[tuple]:
+        """The stored session's newest paired todo result, archived rows included (what a resume shows
+        clients) → ``(todos, revision)``."""
+        from agent.agent_init_session import agent_interface
+        from tools.todo_tool import MAX_TODO_RESULT_CHARS
+
+        store = agent_interface(self)
+        if store is None or not self.session_id:
+            return None
+        try:
+            content = store.messages.latest_todo_result(self.session_id, max_chars=MAX_TODO_RESULT_CHARS)
+            data = json.loads(content) if content else None
+        except Exception:
+            logger.debug("Persisted todo result unavailable for session=%s", self.session_id, exc_info=True)
+            return None
+        if isinstance(data, dict) and isinstance(data.get("todos"), list):
+            return data["todos"], data.get("revision", 1)
+        return None
 
     def _latest_todo_response(self, history: list[dict[str, Any]]) -> Optional[tuple]:
         """Walk history backwards for the newest paired, size-bounded todo result → ``(todos, revision)``."""

@@ -279,3 +279,24 @@ class TestRejectEmptyContent:
             assert False, "should have raised ValueError"
         except ValueError as e:
             assert "empty or missing content" in str(e)
+
+
+def test_hydration_keeps_the_revision_when_compression_archived_the_todo_result(monkeypatch):
+    """History without a todo result must not restart the revision below the clients' watermark."""
+    import json
+    from types import SimpleNamespace
+
+    import agent.agent_init_session
+    from run_agent import AIAgent
+    from tools.todo_tool import TodoStore
+
+    stored = json.dumps({"todos": [{"id": "1", "content": "Old", "status": "pending"}], "revision": 22})
+    store = SimpleNamespace(messages=SimpleNamespace(latest_todo_result=lambda session_id, *, max_chars: stored))
+    monkeypatch.setattr(agent.agent_init_session, "agent_interface", lambda _agent: store)
+    agent_ = AIAgent.__new__(AIAgent)
+    agent_._todo_store, agent_.session_id, agent_.quiet_mode = TodoStore(), "s1", True
+
+    agent_._hydrate_todo_store([{"role": "user", "content": "[compressed summary]"}])
+    agent_._todo_store.write([{"id": "2", "content": "New", "status": "pending"}])
+
+    assert agent_._todo_store.snapshot()["revision"] == 23
