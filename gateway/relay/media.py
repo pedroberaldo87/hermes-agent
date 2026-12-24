@@ -3,7 +3,7 @@
 The relay wire carries media BY REFERENCE: inbound ``media_urls`` name connector
 re-hosts (``{connector}/relay/media/{id}``) and an outbound ``send_media`` op names
 a ``source_url`` the connector resolves back to bytes. ``download(url)`` GETs a
-re-hosted attachment to a local temp file (vision/file tools consume LOCAL paths,
+re-hosted attachment to a local cache file (vision/file tools consume LOCAL paths,
 like every native adapter); ``upload(path)`` POSTs local bytes to ``/relay/media``
 and returns the reference for a subsequent ``send_media`` op. Both present the
 per-gateway signed bearer the WS upgrade uses; stdlib ``urllib`` in a thread executor.
@@ -223,18 +223,18 @@ class RelayMediaClient:
         return None, reason
 
     async def download(self, url: str, *, suggested_name: Optional[str] = None) -> Optional[str]:
-        """GET an attachment to a local temp file; return its path or None on any failure."""
+        """GET an attachment into the media cache; return its path or None on any failure."""
         result = await self.download_with_name(url, suggested_name=suggested_name)
         return result[0] if result else None
 
     async def download_with_name(
         self, url: str, *, suggested_name: Optional[str] = None
     ) -> Optional[tuple[str, str]]:
-        """GET an attachment to a local temp file; return ``(path, original_name)`` or None.
+        """GET an attachment into the pruned document cache; return ``(path, original_name)`` or None.
 
         ``original_name`` is ``suggested_name`` when given, else the response's
         ``Content-Disposition`` filename, cleaned for display; ``""`` when neither names it.
-        The file is always a random ``relay_media_*`` temp name (the name only picks the
+        The file is always a random ``relay_media_*`` name (the name only picks the
         extension), so identical names never collide.
         The bearer is presented only for connector re-host URLs; public URLs
         (e.g. a Discord CDN pass-through) are fetched without it.
@@ -249,6 +249,14 @@ class RelayMediaClient:
         headers = {"User-Agent": _MEDIA_USER_AGENT}
         if needs_auth:
             headers["Authorization"] = f"Bearer {self._bearer()}"
+
+        # Resolved here, not in the worker: the executor does not carry the profile's context.
+        from gateway.platforms.base import get_document_cache_dir
+        try:
+            cache_dir = get_document_cache_dir()
+        except OSError as exc:
+            logger.warning("relay media cache unavailable, dropping %s: %s", url, exc)
+            return None
 
         def _get() -> Optional[tuple[str, str]]:
             try:
@@ -278,7 +286,7 @@ class RelayMediaClient:
                     if not ext:
                         mime = (resp.headers.get("Content-Type") or "").split(";")[0]
                         ext = mimetypes.guess_extension(mime) or ".bin"
-                    fd, tmp_path = tempfile.mkstemp(prefix="relay_media_", suffix=ext)
+                    fd, tmp_path = tempfile.mkstemp(prefix="relay_media_", suffix=ext, dir=cache_dir)
                     with os.fdopen(fd, "wb") as fh:
                         fh.write(data)
                     return tmp_path, name

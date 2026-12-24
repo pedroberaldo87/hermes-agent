@@ -584,3 +584,27 @@ async def test_download_rejects_a_truncated_body(monkeypatch, body):
     monkeypatch.setattr("gateway.relay.media.open_credentialed_url", lambda req, timeout=None: _Resp())
     c = RelayMediaClient("https://conn.example", "gw1", "sec")
     assert await c.download("https://conn.example/relay/media/short") is None
+
+
+@pytest.mark.asyncio
+async def test_download_lands_in_the_pruned_document_cache(monkeypatch):
+    from gateway.platforms.base import get_document_cache_dir
+
+    class _Resp:
+        headers = {"Content-Type": "image/png", "Content-Length": "4"}
+
+        def read(self, *_a):
+            return b"\x89PNG"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+    monkeypatch.setattr("gateway.relay.media.open_credentialed_url", lambda req, timeout=None: _Resp())
+    c = RelayMediaClient("https://conn.example", "gw1", "sec")
+    path = await c.download("https://conn.example/relay/media/abc")
+
+    assert Path(path).parent == get_document_cache_dir()
+    assert Path(path).name.startswith("relay_media_")
