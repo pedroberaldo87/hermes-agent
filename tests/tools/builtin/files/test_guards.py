@@ -277,6 +277,23 @@ def test_protected_instruction_files_gated_including_inside_hermes_home(tmp_path
     assert not _j(write_file_tool(str(plain), "fine\n", task_id="tprot")).get("error")
 
 
+def test_protected_instruction_write_on_a_finite_turn_refuses_without_parking_a_prompt(tmp_path, monkeypatch):
+    """A daemon `-z` turn registers a notifier, but nobody can answer it."""
+    import approval.gate as approval_gate
+    from gateway.session_finite import finite_turn_scope
+
+    _bind_local(monkeypatch, tmp_path)
+    prompted = []
+    monkeypatch.setattr(approval_gate, "_gateway_notify_cb", lambda session_key: prompted.append)
+    monkeypatch.setattr("approval.gateway_wait._await_gateway_decision",
+                        lambda *a, **kw: prompted.append(a) or {"resolved": True, "choice": "once"})
+    target = tmp_path / "AGENTS.md"
+    with finite_turn_scope(True, unattended=True):
+        result = _j(write_file_tool(str(target), "# hi\n", task_id="tfinite"))
+    assert "no interactive user" in (result.get("error") or ""), result
+    assert not prompted and not target.exists()
+
+
 def test_binary_document_and_remote_binary_write_guards(tmp_path, monkeypatch):
     """Replays d17ff29f7d: existing remote binary refused via execution-target probe; probe failure fails closed."""
     _bind_local(monkeypatch, tmp_path)
