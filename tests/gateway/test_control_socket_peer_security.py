@@ -21,6 +21,16 @@ def test_symlinked_home_still_authenticates_same_uid_peers(tmp_path):
     assert GatewayControlServer(tmp_path / "link")._posix_peer_subject(Writer()) == f"uid:{os.getuid()}"
 
 
+def test_a_faked_getuid_still_recognises_its_own_kernel_uid(monkeypatch):
+    # proot: getuid() lies to every process in the sandbox, SO_PEERCRED does not.
+    from hermes_cli.gateway_runtime_discovery import socket_peer_uid
+    faked = os.getuid() + 1
+    ours, theirs = socket.socketpair(socket.AF_UNIX)
+    with ours, theirs:
+        monkeypatch.setattr(os, "getuid", lambda: faked)
+        assert socket_peer_uid(ours) == faked
+
+
 def test_restart_heals_a_world_readable_pointer_left_by_an_older_gateway(tmp_path):
     import asyncio
     from gateway.control_socket import GatewayControlServer
@@ -123,7 +133,7 @@ def test_clients_refuse_a_control_listener_run_by_another_uid(tmp_path, monkeypa
         assert await server.start()
         try:
             path = discovery.resolve_private_socket_path(home)
-            monkeypatch.setattr(discovery.os, "getuid", lambda: real_uid + 1)
+            monkeypatch.setattr(discovery, "socket_peer_uid", lambda _sock: real_uid + 1)
             monkeypatch.setattr(discovery, "resolve_private_socket_path", lambda _home: path)
             with pytest.raises(discovery.DiscoveryError, match="unsafe_control_peer"):
                 await asyncio.to_thread(discovery.query_identify, home, timeout=2)

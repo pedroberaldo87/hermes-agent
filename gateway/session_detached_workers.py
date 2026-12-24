@@ -34,6 +34,7 @@ import time
 from agent.managed_worker import encode_frame, outbox_dir, read_frame
 from gateway.session_contract import DetachedHoldWindow, SessionRef
 from gateway.session_persistence import authority_persistence
+from hermes_cli.gateway_runtime_discovery import socket_peer_uid
 from persistence.core.errors import AuthorityRefusal
 from persistence.workers.executions import UNVERIFIED_CHECK_OFFSETS_S
 
@@ -470,8 +471,8 @@ def _handshake(record):
     while True:
         sock = _connect_spared_worker(record, deadline)
         try:
-            pid, uid, _gid = _PEERCRED.unpack(sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, _PEERCRED.size))
-            if pid != record['pid'] or uid != os.getuid():  # windows-footgun: ok — POSIX only (detach_enabled)
+            pid = _PEERCRED.unpack(sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, _PEERCRED.size))[0]
+            if pid != record['pid'] or socket_peer_uid(sock) != os.getuid():  # windows-footgun: ok — POSIX only (detach_enabled)
                 raise AuthorityRefusal('permission_denied')
             try:
                 # A retiring listener can drop a queued connection. Only retry if

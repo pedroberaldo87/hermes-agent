@@ -103,12 +103,25 @@ def _open_mode(path: Path, mode: int, expected: int) -> DiscoveryError:
                           f"chmod {expected:o} {shlex.quote(str(path))}")
 
 
+def _peercred_uid(sock: socket.socket) -> int:
+    import struct
+    return struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+
+
 def socket_peer_uid(sock: socket.socket) -> int | None:
     """Kernel-reported uid of the process on the other end of a connected AF_UNIX socket
-    (SO_PEERCRED on Linux, getpeereid on macOS); None where neither exists."""
+    (SO_PEERCRED on Linux, getpeereid on macOS); None where neither exists.
+
+    On Linux a peer running as this process's own kernel uid is reported as ``os.getuid()``:
+    proot and similar tracers fake ``getuid()`` while SO_PEERCRED keeps the real uid."""
     if hasattr(socket, "SO_PEERCRED"):
-        import struct
-        return struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+        uid = _peercred_uid(sock)
+        if uid == os.getuid():  # windows-footgun: ok — SO_PEERCRED platforms only
+            return uid
+        ours, theirs = socket.socketpair(socket.AF_UNIX)
+        with ours, theirs:
+            own_kernel_uid = _peercred_uid(ours)
+        return os.getuid() if uid == own_kernel_uid else uid  # windows-footgun: ok — SO_PEERCRED platforms only
     if sys.platform != "darwin":
         return None
     import ctypes

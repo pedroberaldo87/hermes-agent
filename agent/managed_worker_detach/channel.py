@@ -17,7 +17,6 @@ import os
 from pathlib import Path
 import socket
 import stat
-import struct
 import threading
 import time
 
@@ -25,6 +24,7 @@ from agent.managed_worker import WorkerChannel, encode_frame, read_frame
 from agent.runtime_session_store import (
     WorkerOwnerChanged, WorkerOwnerStarting, WorkerOwnerUnreachable, WorkerPersistenceError,
 )
+from hermes_cli.gateway_runtime_discovery import socket_peer_uid
 
 # How long an orphaned worker waits for a new owner before it ends itself and its group, as an
 # attached worker does when its owner dies. A gateway restart takes seconds; a host that never
@@ -37,7 +37,6 @@ OWNER_LOSS_SETTLE_SECONDS = 10
 # text); results, tool and prompt frames are always kept.
 BUFFER_BYTES = 8 * 1024 * 1024
 _DROPPABLE = frozenset({'delta'})
-_PEERCRED = struct.Struct('3i')
 # Store calls safe to resend: a worker.persist is keyed by (execution, sequence, digest) and an
 # exact retry returns its stored receipt.
 _RETRY_METHODS = frozenset({'worker.persist'})
@@ -192,8 +191,7 @@ class DetachableChannel(WorkerChannel):
 
     def _reattach(self, conn, *, unpublish=None):
         """Hand the turn to a verified same-user owner: hello, its epoch, then the buffered frames."""
-        uid = _PEERCRED.unpack(conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, _PEERCRED.size))[1]
-        if uid != os.getuid():  # windows-footgun: ok — POSIX only (detach_spec refuses nt)
+        if socket_peer_uid(conn) != os.getuid():  # windows-footgun: ok — POSIX only (detach_spec refuses nt)
             return False
         conn.settimeout(30)
         reader, writer = conn.makefile('rb'), conn.makefile('wb')
