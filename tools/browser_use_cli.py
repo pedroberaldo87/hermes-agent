@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -337,6 +338,29 @@ def _find_screenshot(stdout: str, since: float) -> Optional[str]:
         except OSError:
             continue
     return None
+
+
+_KEPT_STEP_FRAMES = 50
+
+
+def _keep_step_frame(path: str) -> str:
+    """``capture_screenshot()`` without a path always writes ``shot.png``, so the next step overwrites
+    it. Give this step's result its own copy (newest ``_KEPT_STEP_FRAMES`` kept); a path the agent
+    chose is left alone."""
+    shot = Path(path)
+    if shot.name != "shot.png":
+        return path
+    kept = shot.with_name(f"shot-{time.time_ns()}.png")
+    try:
+        shutil.copyfile(shot, kept)
+    except OSError as e:
+        logger.debug("Could not keep the step screenshot: %s", e)
+        return path
+    with contextlib.suppress(OSError):
+        # Only names this function writes (19-digit time_ns): the directory may be the agent's own.
+        for old in sorted(shot.parent.glob("shot-" + "[0-9]" * 19 + ".png"))[:-_KEPT_STEP_FRAMES]:
+            old.unlink()
+    return str(kept)
 
 
 def _native_screenshot_result(result: dict[str, Any], path: str) -> Optional[dict[str, Any]]:
@@ -1218,6 +1242,7 @@ def browser_exec(code: str, session: str = "", timeout_s: int = _DEFAULT_TIMEOUT
         result["stderr"] = stderr
     screenshot = _find_screenshot(proc.stdout, started)
     if screenshot:
+        screenshot = _keep_step_frame(screenshot)
         result["screenshot_path"] = screenshot
         native = _native_screenshot_result(result, screenshot)
         if native is not None:

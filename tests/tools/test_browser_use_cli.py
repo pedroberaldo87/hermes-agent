@@ -679,7 +679,7 @@ class TestNativeScreenshots:
         assert isinstance(result, dict) and result["_multimodal"] is True
         kinds = [part["type"] for part in result["content"]]
         assert kinds == ["text", "image_url"]
-        assert result["meta"]["screenshot_path"] == shot
+        assert Path(result["meta"]["screenshot_path"]).read_bytes() == Path(shot).read_bytes()
         assert shot in result["text_summary"]
 
     def test_text_only_model_gets_plain_result_with_path(self, tmp_path, monkeypatch):
@@ -690,7 +690,17 @@ class TestNativeScreenshots:
             "tools.vision_tools._should_use_native_vision_fast_path", lambda: False
         )
         result = json.loads(bu_cli.browser_exec("print(capture_screenshot())"))
-        assert result["screenshot_path"] == shot
+        assert Path(result["screenshot_path"]).read_bytes() == Path(shot).read_bytes()
+
+    def test_later_step_does_not_overwrite_an_earlier_steps_screenshot(self, tmp_path, monkeypatch):
+        shot = tmp_path / "shot.png"
+        monkeypatch.setattr("tools.vision_tools._should_use_native_vision_fast_path", lambda: False)
+        frames = []
+        for frame in ("first", "second"):
+            cli = _fake_cli(tmp_path, f'cat > /dev/null\nprintf {frame} > "{shot}"\necho "{shot}"\n')
+            monkeypatch.setattr(bu_cli, "_find_cli", lambda: [cli])
+            frames.append(json.loads(bu_cli.browser_exec("print(capture_screenshot())"))["screenshot_path"])
+        assert [Path(p).read_text(encoding="utf-8") for p in frames] == ["first", "second"]
 
     def test_no_screenshot_keeps_string_result(self, tmp_path, monkeypatch):
         cli = _fake_cli(tmp_path, 'cat > /dev/null\necho "no images here"\n')
