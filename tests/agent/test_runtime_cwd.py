@@ -64,3 +64,13 @@ class TestSessionCwdOverride:
         finally:
             rt._SESSION_CWD.reset(token)
 
+
+@pytest.mark.parametrize("backend, warns", [("ssh", False), ("local", True)])
+def test_missing_terminal_cwd_warns_only_for_the_local_backend(monkeypatch, tmp_path, caplog, backend, warns):
+    monkeypatch.setenv("TERMINAL_ENV", backend)
+    monkeypatch.setenv("TERMINAL_CWD", str(tmp_path / "only-on-the-remote"))
+    clear_session_cwd()
+    assert resolve_context_cwd() is None
+    assert any("TERMINAL_CWD does not exist" in r.getMessage() and r.levelname == "WARNING"
+               for r in caplog.records) is warns
+

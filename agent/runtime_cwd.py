@@ -75,11 +75,23 @@ def scope_terminal_cwd() -> str:
     return terminal_env("TERMINAL_CWD", "")
 
 
+def _backend_is_local() -> bool:
+    """Whether the terminal backend runs on this host; True when that cannot be read."""
+    try:
+        from terminal_backends.terminal_scope import terminal_env
+
+        return (terminal_env("TERMINAL_ENV") or "local").strip().lower() == "local"
+    except Exception:
+        return True
+
+
 def _existing_dir(raw: str, label: str) -> Path | None:
     p = Path(raw).expanduser()
     if p.is_dir():
         return p
-    logger.warning("%s does not exist: %s", label, raw)
+    # A remote or container backend's cwd is a path over there; missing on this host is expected.
+    level = logging.WARNING if _backend_is_local() else logging.DEBUG
+    logger.log(level, "%s does not exist: %s", label, raw)
     return None
 
 
