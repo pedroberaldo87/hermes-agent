@@ -431,3 +431,24 @@ def test_oauth_concurrent_401_refresh_storm_and_rejected_refresh(hermes_home) ->
         mcp_srv.faults.resource_metadata_url = oauth_srv.protected_resource_metadata_url
         with pytest.raises(Exception):
             asyncio.run(login_device("no_dev_srv", mcp_srv.url, {}))
+
+
+def test_oauth_console_notices_survive_a_dead_stderr_pipe(monkeypatch) -> None:
+    from tools.mcp.auth import flows
+
+    class _DeadPipe:
+        def write(self, _text):
+            raise BrokenPipeError(32, "Broken pipe")
+
+        def flush(self):
+            raise BrokenPipeError(32, "Broken pipe")
+
+    monkeypatch.setattr(flows, "_can_open_browser", lambda: False)
+    monkeypatch.setattr(flows, "_is_interactive", lambda: True)
+    monkeypatch.setattr(flows, "_paste_callback_reader", lambda *_args: None)
+    monkeypatch.setattr("sys.stderr", _DeadPipe())
+
+    flows._announce_authorization_url("https://as.example/authorize", 0, None)
+    # The waiter gets past its paste prompt and ends on its own timeout, not on the pipe.
+    with pytest.raises(flows.OAuthNonInteractiveError, match="timed out"):
+        asyncio.run(flows._make_callback_waiter(0, timeout=0)())

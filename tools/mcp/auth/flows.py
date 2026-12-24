@@ -428,6 +428,13 @@ def _make_callback_handler() -> tuple[type[_OAuthCallbackHandler], dict]:
     return _Handler, result
 
 
+def _say(message: str) -> None:
+    """Best-effort console notice. In a gateway or other headless host ``sys.stderr`` may be a dead pipe
+    or a closed file, and a notice nobody can read must not abort the authorization flow."""
+    with contextlib.suppress(OSError, ValueError):
+        print(message, file=sys.stderr, flush=True)
+
+
 def _paste_callback_reader(result: dict, lock: threading.Lock | None = None) -> None:
     """Read one stdin line as an OAuth redirect (full URL, bare query, or a ``_SKIP_TOKENS`` word that
     exits without auth) into *result*. Parse failures, EOF and interrupts are swallowed — best-effort
@@ -443,25 +450,24 @@ def _paste_callback_reader(result: dict, lock: threading.Lock | None = None) -> 
     if line.lower() in _SKIP_TOKENS:
         if not _claim_result(result, lock, error=_USER_SKIPPED_SENTINEL):
             return
-        print(
+        _say(
             "  OAuth skipped. Run `hermes mcp login <server>` later to authenticate, "
-            "or set ``enabled: false`` on that server in config.yaml to disable persistently.",
-            file=sys.stderr)
+            "or set ``enabled: false`` on that server in config.yaml to disable persistently.")
         return
     query = line.split("?", 1)[1] if "?" in line else line
     try:
         parsed = _parse_redirect_query(query.removeprefix("?"))
     except (ValueError, TypeError):
-        print("  Could not parse pasted input as an OAuth redirect — ignoring.", file=sys.stderr)
+        _say("  Could not parse pasted input as an OAuth redirect — ignoring.")
         return
     if not parsed["code"] and not parsed["error"]:
-        print("  Pasted input did not contain ``code=`` or ``error=`` — ignoring.", file=sys.stderr)
+        _say("  Pasted input did not contain ``code=`` or ``error=`` — ignoring.")
         return
     if not _claim_result(result, lock, auth_code=parsed["code"], state=parsed["state"], error=parsed["error"],
                          iss=parsed["iss"]):
         return
     if parsed["code"]:
-        print("  Got authorization code from paste — completing flow.", file=sys.stderr)
+        _say("  Got authorization code from paste — completing flow.")
 
 
 _SSH_HINT_PROXY = (
@@ -489,12 +495,12 @@ def _announce_authorization_url(
     authorization_url: str, port: int, redirect_uri: str | None, redirect_host: str | None = None,
 ) -> None:
     """Print the URL (always, as the fallback) and open the browser when possible."""
-    print(f"\n  MCP OAuth: authorization required.\n  Open this URL in your browser:\n\n    {authorization_url}\n", file=sys.stderr)
+    _say(f"\n  MCP OAuth: authorization required.\n  Open this URL in your browser:\n\n    {authorization_url}\n")
     if os.getenv("SSH_CLIENT") or os.getenv("SSH_TTY"):
         if redirect_uri:
-            print(_SSH_HINT_PROXY.format(redirect_uri=redirect_uri), file=sys.stderr)
+            _say(_SSH_HINT_PROXY.format(redirect_uri=redirect_uri))
         elif port:
-            print(_SSH_HINT_LOOPBACK.format(host=redirect_host or "127.0.0.1", port=port), file=sys.stderr)
+            _say(_SSH_HINT_LOOPBACK.format(host=redirect_host or "127.0.0.1", port=port))
     if not _can_open_browser():
         note = "Headless environment detected — open the URL manually."
     else:
@@ -502,7 +508,7 @@ def _announce_authorization_url(
         with contextlib.suppress(Exception):
             opened = webbrowser.open(authorization_url)
         note = "Browser opened automatically." if opened else "Could not open browser — please open the URL manually."
-    print(f"  ({note})\n", file=sys.stderr)
+    _say(f"  ({note})\n")
 
 
 def _make_redirect_handler(port: int, redirect_uri: str | None = None, redirect_host: str | None = None):
@@ -630,10 +636,9 @@ def _make_callback_waiter(port: int, cimd_url: str | None = None, timeout: float
         # left the port bound and the retry on the same pinned/cached port died with EADDRINUSE (#113771).
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.25}, daemon=True).start()
         if _is_interactive() and dashboard_flow is None:
-            print(
+            _say(
                 "\n  Or paste the redirect URL here (or the ``?code=...&state=...`` portion) and press Enter. "
-                "Type ``skip`` + Enter to continue without this server:",
-                file=sys.stderr, flush=True)
+                "Type ``skip`` + Enter to continue without this server:")
             threading.Thread(target=_paste_callback_reader, args=(result, handler_cls.result_lock), daemon=True).start()
         elapsed = 0.0
         try:
