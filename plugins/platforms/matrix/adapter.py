@@ -1357,7 +1357,8 @@ class MatrixAdapter(BasePlatformAdapter):
         except Exception as exc:
             logger.warning("Matrix: failed to download image %s: %s", _redact_url_for_log(image_url), exc)
             fallback = t("platform.matrix.media.image_download_failed")
-            return await self.emit_media_warning(chat_id, fallback, caption=caption, reply_to=reply_to, metadata=metadata)
+            return await self.emit_media_warning(chat_id, fallback, caption=caption, reply_to=reply_to,
+                                                 metadata=metadata, shown_metadata=metadata)
         return await self._upload_and_send(chat_id, data, fname, ct, "m.image", caption, reply_to, metadata)
 
     async def _download_external_media_with_cap(self, url: str) -> tuple[bytes, str, str]:
@@ -1679,7 +1680,8 @@ class MatrixAdapter(BasePlatformAdapter):
             # file_path is host-local; never echo it into chat.
             logger.warning("[%s] upload fallback: media file not found for %s", self.name, file_path)
             text = t("platform.shared.media.attachment_failed")
-            return await self.emit_media_warning(room_id, text, caption=caption, reply_to=reply_to, metadata=metadata)
+            return await self.emit_media_warning(room_id, text, caption=caption, reply_to=reply_to,
+                                                 metadata=metadata, shown_metadata=metadata)
         try:
             file_size = p.stat().st_size
         except OSError:
