@@ -28,6 +28,8 @@ FORWARDED_UV_SETTINGS = frozenset({
     "UV_FIND_LINKS", "UV_INDEX_STRATEGY", "UV_KEYRING_PROVIDER",
     "UV_NATIVE_TLS", "UV_INSECURE_HOST", "UV_HTTP_TIMEOUT",
     "UV_CONCURRENT_DOWNLOADS", "UV_HTTP_RETRIES",
+    # How files leave the cache: ``copy`` is the way out on filesystems that refuse reflinks (ZFS binds).
+    "UV_LINK_MODE",
 })
 
 _UV_INDEX_KNOBS = ("UV_INDEX_URL", "UV_DEFAULT_INDEX", "UV_INDEX")

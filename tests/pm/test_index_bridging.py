@@ -146,3 +146,10 @@ def test_uv_own_download_timeout_names_the_concurrency_knob():
     assert "UV_CONCURRENT_DOWNLOADS" in classify_uv_failure("sync", 1, output).remedy
     local_write = "error: Failed to write to the cache\n  Caused by: operation timed out\n"
     assert "UV_CONCURRENT_DOWNLOADS" not in classify_uv_failure("sync", 1, local_write).remedy
+
+
+def test_link_mode_reaches_uv(clean_index_env, monkeypatch):
+    """Filesystems that refuse reflinks need UV_LINK_MODE=copy; it selects no project or cache."""
+    monkeypatch.setenv("UV_LINK_MODE", "copy")
+
+    assert _base_environment()["UV_LINK_MODE"] == "copy"
