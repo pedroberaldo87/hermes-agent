@@ -6,6 +6,7 @@ issuer. A browser Origin (including an empty one) always disqualifies this path.
 """
 from __future__ import annotations
 
+import asyncio
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -67,7 +68,7 @@ async def _check_profile_scope(request, profile_id):
                                    '/api/fs/download', '/api/fs/read-data-url', '/api/fs/stat',
                                    '/api/fs/rename'))
     for value in request.query_params.getlist('profile'):
-        _own_profile(value, profile_id, current=current)
+        await asyncio.to_thread(_own_profile, value, profile_id, current=current)
     content_type = request.headers.get('content-type', '').split(';', 1)[0].strip().lower()
     if not content_type or content_type == 'application/json' or (
             content_type.startswith('application/') and content_type.endswith('+json')):
@@ -76,7 +77,7 @@ async def _check_profile_scope(request, profile_id):
         except (ValueError, UnicodeError):
             body = None  # Route validation still owns malformed JSON.
         if isinstance(body, dict) and 'profile' in body:
-            _own_profile(body['profile'], profile_id, current=current)
+            await asyncio.to_thread(_own_profile, body['profile'], profile_id, current=current)
     if path.startswith('/api/cron/jobs') and not request.query_params.get('profile'):
         # Job-id discovery and the default list scan other profiles. Require an
         # explicit, verified named profile instead of silently changing defaults.
@@ -98,13 +99,13 @@ async def _check_profile_scope(request, profile_id):
                 raise PermissionError('profile_scope_mismatch')
             for value in values:
                 # These routes interpret absent/all differently from /api/config.
-                _own_profile(value, profile_id, current=False)
+                await asyncio.to_thread(_own_profile, value, profile_id, current=False)
         elif collection == 'active' and request.method == 'GET':
             return  # Discovery of sticky defaults does not switch this daemon.
         elif collection in {'active', 'import'}:
             raise PermissionError('profile_scope_mismatch')
         else:
-            _own_profile(suffix.split('/', 1)[0], profile_id, current=False)
+            await asyncio.to_thread(_own_profile, suffix.split('/', 1)[0], profile_id, current=False)
             if request.method in {'PATCH', 'DELETE'}:
                 # Moving/deleting a home is a registry operation, not a profile REST write: it
                 # rides the dedicated ``native-profile-registry`` grant (_check_registry_scope).
@@ -304,7 +305,7 @@ async def authenticate_native_http(request):
         return JSONResponse({'detail': 'Unauthorized'}, status_code=401)
     try:
         if grant['purpose'] == 'native-profile-registry':
-            _check_registry_scope(request, grant['profile_id'], _launch_home(runner))
+            await asyncio.to_thread(_check_registry_scope, request, grant['profile_id'], _launch_home(runner))
         elif grant['purpose'] != 'native-profile-create':
             await _check_profile_scope(request, grant['profile_id'])
     except PermissionError:
