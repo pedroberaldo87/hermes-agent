@@ -85,15 +85,13 @@ def test_json_schema_response_format_uses_native_output_config():
     _assert_no_raw_response_format(api_kwargs)
 
 
-def test_json_object_response_format_uses_permissive_object_schema():
+def test_json_object_response_format_sends_no_output_format():
+    """Anthropic rejects a bare object schema, so schema-less JSON mode sends none."""
     api_kwargs = _capture_anthropic_kwargs({
         "response_format": {"type": "json_object"},
     })
 
-    assert api_kwargs["output_config"]["format"] == {
-        "type": "json_schema",
-        "schema": {"type": "object"},
-    }
+    assert "format" not in api_kwargs.get("output_config", {})
     _assert_no_raw_response_format(api_kwargs)
 
 
