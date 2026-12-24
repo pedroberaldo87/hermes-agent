@@ -688,6 +688,8 @@ def _run_cli_killing_process_group(cmd, code, env, timeout):
 
 # How often a running browser_exec re-checks for the daemon its first call starts.
 _OWN_DURING_CALL_S = 0.5
+# How often a running local browser_exec re-stamps Bot Desktop use (idle windows can be a few seconds).
+_DESKTOP_STAMP_S = 5.0
 # Harness daemons this process drove: each latches BU_CDP_* at start and outlives every call, so a backend
 # swap (/browser connect|disconnect) leaves later calls in the old browser until these are stopped.
 _driven_daemons: dict[tuple[str, ...], str] = {}  # daemon identity -> home
@@ -1161,6 +1163,10 @@ def browser_exec(code: str, session: str = "", timeout_s: int = _DEFAULT_TIMEOUT
             # it publishes its pid, so a Hermes killed mid-call takes it along (the call's end owns it too).
             from agent.periodic_scheduler import schedule
             owning = schedule(lambda: _own_harness_daemon_until_owned(env), _OWN_DURING_CALL_S)
+            stamping = None
+            if bot_desktop_browser:  # a long call is still use: the idle stop must not take its screen
+                from bots.desktop import runtime as desktop_runtime
+                stamping = schedule(desktop_runtime.touch_activity, _DESKTOP_STAMP_S)
             try:
                 return {"proc": _run_cli_killing_process_group(cmd, code, env, timeout)}
             except subprocess.TimeoutExpired:
@@ -1176,6 +1182,9 @@ def browser_exec(code: str, session: str = "", timeout_s: int = _DEFAULT_TIMEOUT
             finally:
                 env.pop(CREATED_TARGETS_ENV, None)
                 owning.cancel(wait=5)  # an in-flight check finishes before the post-call one runs
+                if stamping is not None:
+                    stamping.cancel()
+                    desktop_runtime.touch_activity()  # the idle window starts when the call ends
                 if created := _consume_created_targets(targets_log):
                     record_session_created_targets(
                         session_cache_key, created,

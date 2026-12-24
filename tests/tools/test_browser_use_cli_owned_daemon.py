@@ -300,6 +300,34 @@ def test_a_long_first_browser_exec_owns_its_daemon_before_the_call_returns(monke
     assert owned_during_call.is_set(), "the daemon was only owned after the CLI call returned"
 
 
+def test_a_long_local_browser_exec_keeps_stamping_bot_desktop_use(monkeypatch):
+    """The idle stop measures time since the last stamp, so a running call has to keep stamping."""
+    import threading
+
+    from bots.desktop import runtime as desktop_runtime
+
+    stamped = threading.Event()
+    seen_during_call = []
+
+    def run_cli(*_args):
+        seen_during_call.append(stamped.wait(10))
+        return subprocess.CompletedProcess([], 0, "ok", "")
+
+    monkeypatch.setattr(desktop_runtime, "touch_activity", stamped.set)
+    monkeypatch.setattr(browser_use_cli, "_DESKTOP_STAMP_S", 0.01)
+    monkeypatch.setattr(browser_use_cli, "_find_cli", lambda: ["browser-use"])
+    monkeypatch.setattr(browser_use_cli, "_base_subprocess_env", dict)
+    monkeypatch.setattr(browser_use_cli, "_route_exec_current",
+                        lambda env, *_a: ({**env, "BU_CDP_URL": "http://127.0.0.1:9222",
+                                           browser_use_cli._BOT_DESKTOP_BROWSER_SENTINEL: "local"},
+                                          None, False, 0))
+    monkeypatch.setattr(browser_use_cli, "_run_cli_killing_process_group", run_cli)
+    monkeypatch.setattr(browser_use_cli, "_driven_daemons", {})
+
+    browser_use_cli.browser_exec("print(page_info())", task_id="long-desktop-call")
+    assert seen_during_call == [True]
+
+
 def test_a_managed_worker_never_owns_its_harness_daemon(fake_daemon, registered, monkeypatch):
     """A managed per-turn worker keeps its browser between turns (agent/managed_worker.py); owning
     the daemon would kill it with every turn's worker, as _owns_job already avoids for jobs."""
