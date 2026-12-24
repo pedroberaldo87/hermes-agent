@@ -348,6 +348,18 @@ import {
 }
 
 {
+  for (const [ext, mimetype] of [['html', 'text/html'], ['htm', 'text/html'], ['txt', 'text/plain'], ['csv', 'text/csv']]) {
+    const payload = mediaPayloadForFile({
+      buffer: Buffer.from('report'),
+      filePath: `/tmp/report.${ext}`,
+      mediaType: 'document',
+    });
+    assert.equal(payload.mimetype, mimetype);
+  }
+  console.log('  ✓ text and web documents keep their MIME type');
+}
+
+{
   const payload = buildPollPayload({
     question: 'Proceed?',
     options: ['Approve', 'Deny'],
