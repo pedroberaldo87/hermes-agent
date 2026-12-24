@@ -107,6 +107,17 @@ export function createGlobalRemoteSessionRoute(deps: GlobalRemoteSessionDeps) {
 
 type FetchPublicJson = (url: string, options?: { timeoutMs?: number }) => Promise<unknown>
 
+/** The `/api/health` body when it can stand in for `/api/status`, else null. */
+async function readHealthAsStatus(baseUrl: string, fetchPublicJson: FetchPublicJson): Promise<any> {
+  try {
+    const health = (await fetchPublicJson(`${baseUrl}/api/health`, { timeoutMs: 8_000 })) as any
+
+    return typeof health?.auth_required === 'boolean' ? health : null
+  } catch {
+    return null
+  }
+}
+
 export async function probeRemoteAuthMode(rawUrl: string, fetchPublicJson: FetchPublicJson) {
   // Determine how a remote gateway expects callers to authenticate, WITHOUT
   // sending any credentials. ``/api/status`` is public on every Hermes
@@ -127,13 +138,19 @@ export async function probeRemoteAuthMode(rawUrl: string, fetchPublicJson: Fetch
   try {
     status = await fetchPublicJson(`${baseUrl}/api/status`, { timeoutMs: 8_000 })
   } catch (error: any) {
-    return {
-      baseUrl,
-      reachable: false,
-      authMode: 'unknown',
-      providers: [],
-      version: null,
-      error: error instanceof Error ? error.message : String(error)
+    // A reverse proxy can 404 /api/status alone. /api/health is public too and
+    // carries the same `auth_required`.
+    status = error?.statusCode === 404 ? await readHealthAsStatus(baseUrl, fetchPublicJson) : null
+
+    if (!status) {
+      return {
+        baseUrl,
+        reachable: false,
+        authMode: 'unknown',
+        providers: [],
+        version: null,
+        error: error instanceof Error ? error.message : String(error)
+      }
     }
   }
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 import { test } from 'vitest'
 
-import { createGlobalRemoteSessionRoute } from './global-remote-session-route'
+import { createGlobalRemoteSessionRoute, probeRemoteAuthMode } from './global-remote-session-route'
 import { fetchPrimaryProfileSessions, primaryAggregateConnectionId } from './profile-session-routing'
 
 // Mixed remote mode (#81198): app-global remote + an explicit override on the active profile.
@@ -68,4 +68,23 @@ test('the aggregate owner is the global remote it was read from, not the overrid
   assert.equal(await primaryAggregateConnectionId(sessions.aggregateBackend), 'conn-global')
   const plain = route({ primaryHasRemoteOverride: () => false }).sessions
   assert.equal(await primaryAggregateConnectionId(plain.aggregateBackend), 'conn-override')
+})
+
+test('the auth probe falls back to /api/health when only /api/status is a 404', async () => {
+  const probe = await probeRemoteAuthMode('https://remote.example', async url => {
+    if (url.endsWith('/api/status')) {
+      throw Object.assign(new Error('404: 404 page not found'), { statusCode: 404 })
+    }
+
+    return url.endsWith('/api/health')
+      ? { ok: true, version: '1.0.0', auth_required: true }
+      : { providers: [{ name: 'basic', supports_password: true }] }
+  })
+
+  assert.equal(probe.reachable, true)
+  assert.equal(probe.authMode, 'oauth')
+  assert.deepEqual(
+    probe.providers.map(provider => provider.name),
+    ['basic']
+  )
 })
