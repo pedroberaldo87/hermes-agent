@@ -85,4 +85,18 @@ describe('startDragSession threshold (HADESK-1016)', () => {
     expect(spec.onCommit).toHaveBeenCalledTimes(1)
     expect(spec.onTap).not.toHaveBeenCalled()
   })
+
+  it('marks <body> with the drag cursor only while a drag is engaged', () => {
+    const spec = { onCommit: vi.fn(), onEngage: vi.fn(), resolveMove: vi.fn(() => null) }
+
+    startDragSession(pointerDown(dragHandle(), 100, 100), spec)
+    expect(document.body.dataset.dragCursor).toBeUndefined()
+
+    pointerMove(120, 100)
+    flushFrames()
+    expect(document.body.dataset.dragCursor).toBe('no-drop')
+
+    pointerUp()
+    expect(document.body.dataset.dragCursor).toBeUndefined()
+  })
 })

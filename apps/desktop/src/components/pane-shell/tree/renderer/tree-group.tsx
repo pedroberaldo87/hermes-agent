@@ -599,17 +599,9 @@ function orderPinnedFirst(shown: string[], pinFirstPaneId?: string): string[] {
     : shown
 }
 
-function tabCursorStyle(pinned: boolean): CSSProperties {
-  return { cursor: pinned ? 'pointer' : 'grab' }
-}
-
-/** A strip sharing the window band is native drag chrome: its empty space must not show the pane-drag
- *  hand, while strips below the band keep grab. */
-function tabStripDragStyle(tabsInTitlebar: boolean, dragging: string | null): CSSProperties {
-  return {
-    cursor: tabsInTitlebar ? undefined : 'grab',
-    WebkitAppRegion: dragging ? 'no-drag' : undefined
-  } as CSSProperties
+/** A strip sharing the window band is native drag chrome, so a pane drag has to carve it out. */
+function tabStripDragStyle(dragging: string | null): CSSProperties {
+  return { WebkitAppRegion: dragging ? 'no-drag' : undefined } as CSSProperties
 }
 
 function tabCloseableFlag(pinned: boolean, closeable: boolean): boolean {
@@ -1124,7 +1116,7 @@ export function TreeGroup({
                     }
                   }}
                   ref={stripRef}
-                  style={tabStripDragStyle(tabsInTitlebar, dragging)}
+                  style={tabStripDragStyle(dragging)}
                   titlebar={tabsInTitlebar}
                   trailing={
                     <>
@@ -1228,7 +1220,6 @@ export function TreeGroup({
                         }}
                         role="tab"
                         selected={isSelected}
-                        style={tabCursorStyle(isPinnedFirst)}
                       >
                         {chrome.tabLead ? (
                           <TabKeyHint groupId={node.id} slot={index + 1}>

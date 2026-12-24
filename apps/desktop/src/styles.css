@@ -1900,6 +1900,12 @@ body.guest-pointer-lock :is(webview, iframe) {
   --pane-tab-close-width: 1.5rem;
 }
 
+/* Tabs set an arrow cursor of their own, which would override the drag cursor
+   drag-session puts on <body>. Unlayered, so it beats the cursor utilities. */
+body[data-drag-cursor] :is([data-slot='pane-tab'], [data-slot='pane-tab'] *) {
+  cursor: inherit;
+}
+
 [data-slot='pane-tab'][data-closeable]:hover > .pane-tab-content {
   mask-image: linear-gradient(
     to right,

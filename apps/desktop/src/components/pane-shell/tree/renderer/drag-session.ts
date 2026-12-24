@@ -270,6 +270,8 @@ export function startDragSession(e: ReactPointerEvent<HTMLElement>, spec: DragSe
     if (cursor !== value) {
       cursor = value
       document.body.style.cursor = value
+      // Lets styles.css make tabs inherit it over their own arrow cursor.
+      document.body.dataset.dragCursor = value
     }
   }
 
@@ -360,6 +362,7 @@ export function startDragSession(e: ReactPointerEvent<HTMLElement>, spec: DragSe
     }
 
     document.body.style.cursor = restoreCursor
+    delete document.body.dataset.dragCursor
     document.body.style.userSelect = restoreSelect
     ghost?.destroy()
     ghost = null

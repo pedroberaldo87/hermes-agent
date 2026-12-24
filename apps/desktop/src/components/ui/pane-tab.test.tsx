@@ -7,6 +7,20 @@ import { PaneTab, PaneTabLabel, PaneTabStrip } from './pane-tab'
 
 afterEach(cleanup)
 
+describe('PaneTab cursor', () => {
+  it('keeps the arrow over the tab, its label button and the close button', () => {
+    render(
+      <PaneTab onClose={vi.fn()} role="tab">
+        <PaneTabLabel as="button">tab</PaneTabLabel>
+      </PaneTab>
+    )
+
+    for (const element of [screen.getByRole('tab'), ...screen.getAllByRole('button')]) {
+      expect(element.classList.contains('cursor-default')).toBe(true)
+    }
+  })
+})
+
 describe('PaneTab close gestures', () => {
   it('middle-click closes — pointer events only, no auxclick', () => {
     const onClose = vi.fn()
