@@ -19,6 +19,7 @@ import base64
 import hashlib
 import hmac
 import json
+import socket
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -126,6 +127,24 @@ def _svix_signature(body: bytes, secret: str, msg_id: str, timestamp: str) -> st
 # ===================================================================
 # Signature validation
 # ===================================================================
+
+
+class TestPortConflict:
+    @pytest.mark.asyncio
+    async def test_held_port_is_a_non_retryable_fatal_error(self):
+        """A retryable failure here would keep the reconnect watcher looping forever."""
+        holder = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        holder.bind(("127.0.0.1", 0))
+        holder.listen(1)
+        port = holder.getsockname()[1]
+        adapter = _make_adapter(host="127.0.0.1", port=port)
+        try:
+            assert await adapter.connect() is False
+            assert adapter.fatal_error_code == "webhook_port_in_use"
+            assert adapter.fatal_error_retryable is False
+        finally:
+            holder.close()
+            await adapter.disconnect()
 
 
 class TestValidateSignature:

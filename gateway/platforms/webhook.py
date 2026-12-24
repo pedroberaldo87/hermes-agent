@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import errno
 import hashlib
 import hmac
 import json
@@ -71,6 +72,7 @@ _UNPARSEABLE = object()
 DEFAULT_HOST = None
 DEFAULT_PORT = 8644
 _INSECURE_NO_AUTH = "INSECURE_NO_AUTH"
+_BIND_ATTEMPTS = 5  # EADDRINUSE retries while a restart's predecessor releases the port
 _DYNAMIC_ROUTES_FILENAME = "webhook_subscriptions.json"
 _RATE_WINDOW_SECONDS = 60.0
 # Hosts that only serve same-machine connections; anything else is a public bind.
@@ -353,13 +355,30 @@ class WebhookAdapter(BasePlatformAdapter):
         # Without an api_server listener this port is the shared listener: forward a secondary's
         # inbound-port platforms (Twilio, LINE, Teams, ...) registered in shared-listener mode.
         app.router.add_route("*", "/p/{profile}/{tail:.*}", self._handle_profile_ingress)
-        self._runner = web.AppRunner(app)
-        await self._runner.setup()
         try:
-            await start_tcp_site(self._runner, self._host, self._port, log_tag="webhook")
+            # A predecessor may still be releasing the port for a moment, so retry briefly.
+            for attempt in range(_BIND_ATTEMPTS):
+                # aiohttp registers a site before binding: each attempt needs a fresh runner.
+                self._runner = web.AppRunner(app)
+                await self._runner.setup()
+                try:
+                    await start_tcp_site(self._runner, self._host, self._port, log_tag="webhook")
+                    break
+                except OSError as exc:
+                    if exc.errno != errno.EADDRINUSE or attempt == _BIND_ATTEMPTS - 1:
+                        raise
+                    await self._runner.cleanup()
+                    await asyncio.sleep(0.2 * (attempt + 1))
         except OSError as exc:
             await self._runner.cleanup()
             self._runner = None
+            if exc.errno == errno.EADDRINUSE:
+                # A held port is a configuration error: retrying it only loops the reconnect watcher.
+                self._set_fatal_error(
+                    "webhook_port_in_use",
+                    f"Port {self._port} already in use. Set platforms.webhook.extra.port in config.yaml to a "
+                    f"different value, then `/platforms resume webhook`.",
+                    retryable=False)
             logger.error("[webhook] Could not bind %s:%d: %s. Set a different host or port in config.yaml under "
                          "platforms.webhook.extra.", self._host or "all IPv4+IPv6 interfaces", self._port, exc)
             return False
