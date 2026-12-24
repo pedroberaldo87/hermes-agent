@@ -927,6 +927,7 @@ def _wait_before_windows_stop(listeners: dict[int, Path]) -> bool:
     from hermes_cli import update_cancel_gate as gate
     from hermes_cli.update_cmd_drain_report import DRAIN_REPORT_INTERVAL_S
     from hermes_cli.update_cmd_fleet import _gateway_drain_budget
+    from hermes_cli.update_stage import publish_stage
 
     budget = _gateway_drain_budget()
     deadline = _time.monotonic() + budget
@@ -952,6 +953,7 @@ def _wait_before_windows_stop(listeners: dict[int, Path]) -> bool:
             duration = f"up to {budget:.0f}s" if math.isfinite(budget) else "without a time limit"
             print(f"  ⏳ Waiting {duration} for in-flight turns on gateway(s) {', '.join(busy)} "
                   "to finish before the update...", flush=True)
+            publish_stage("Waiting for running tasks to finish")
         elif now >= next_report:
             remaining = f"{max(0, deadline - now):.0f}s left" if math.isfinite(budget) else "no time limit"
             print(f"  ⏳ still waiting for idle — {remaining} (gateway PID(s): {', '.join(busy)})", flush=True)
@@ -963,6 +965,7 @@ def _wait_before_windows_stop(listeners: dict[int, Path]) -> bool:
     finally:
         if next_report is not None:
             gate.record_pause_targets([])
+            publish_stage("Downloading updates")  # the fetch follows this wait
 
 
 def _prepare_windows_pause(homes: dict[int, Path], force: bool) -> tuple[dict[int, Path], bool]:

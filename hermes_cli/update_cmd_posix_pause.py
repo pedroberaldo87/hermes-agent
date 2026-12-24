@@ -652,6 +652,8 @@ def _stop_gateways(token: dict, entries: list[dict]) -> None:
         ],
     )
     print(f"  ⏳ Waiting up to {budget:.0f}s for in-flight turns on {_names(waiting)} to finish before the update...")
+    from hermes_cli.update_stage import publish_stage
+    publish_stage("Waiting for running tasks to finish")
     ticks = [drain_progress_reporter(Path(e["home"]) if e.get("home") else None, budget_s=budget) for e in waiting]
     deadline = time.monotonic() + budget
     while waiting and time.monotonic() < deadline:
@@ -664,6 +666,7 @@ def _stop_gateways(token: dict, entries: list[dict]) -> None:
         for tick in ticks if waiting else ():
             tick()
         time.sleep(0.2)
+    publish_stage("Installing the update")
     killed = [e for e in waiting if e["pid"] not in drained]  # SIGTERMed (no drain verb): already stopping
     for entry in killed:
         with suppress(ProcessLookupError, PermissionError):

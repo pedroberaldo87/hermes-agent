@@ -414,6 +414,26 @@ def test_arm_commit_point_rolls_back_paused_gateways_when_cancel_won(
     assert armed_obligations == []
 
 
+def test_stop_gateways_publishes_the_drain_wait_to_the_update_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hermes_cli import update_cancel_gate, update_cmd_posix_pause, update_pause_record, update_stage
+
+    monkeypatch.delenv("HERMES_ACTION_ID", raising=False)
+    monkeypatch.setattr(update_cancel_gate, "get_hermes_home", lambda: tmp_path)
+    monkeypatch.setattr(update_cancel_gate, "get_default_hermes_root", lambda home=None: tmp_path)
+    monkeypatch.setattr(update_pause_record, "mark_stop_sent", lambda *_a, **_kw: None)
+    monkeypatch.setattr(update_cmd_posix_pause, "_ask_to_drain", lambda _e: True)
+    monkeypatch.setattr(update_cmd_posix_pause, "_drain_budget", lambda: 60.0)
+    monkeypatch.setattr(update_cmd_posix_pause, "_alive", lambda _pid, _ct=None: False)
+    stages: list[str] = []
+    monkeypatch.setattr(update_stage, "publish_stage", stages.append)
+
+    update_cmd_posix_pause._stop_gateways({}, [{"pid": 99999, "home": str(tmp_path)}])
+
+    assert stages == ["Waiting for running tasks to finish", "Installing the update"]
+
+
 def test_stop_gateways_cancels_pending_pause_and_raises_when_cancel_requested(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
