@@ -142,6 +142,30 @@ def test_conflicting_reasoning_400_classified_as_reasoning_rejection(message):
     assert verdict.retryable is True and verdict.should_fallback is False
 
 
+def test_wrapped_statusless_thinking_disable_400_is_a_mandatory_reasoning_rejection():
+    """#147145: the 400 exists only in the message text of a bare RuntimeError."""
+    from agent.error_classifier import FailoverReason, classify_api_error, is_reasoning_required_rejection
+
+    message = (
+        "Incomplete upstream response (first upstream attempt: status 400, capture incomplete, "
+        'native retries denied: 2, upstream said: "thinking.type.disabled" is not supported for this '
+        'model. Use "thinking.type.adaptive" and "output_config.effort" to control thinking behavior.)'
+    )
+    verdict = classify_api_error(RuntimeError(message), provider="custom", model="opus")
+
+    assert verdict.reason == FailoverReason.reasoning_mandatory
+    assert is_reasoning_required_rejection(message)  # step up to the floor effort, keep the field
+
+
+def test_wrapped_statusless_mandatory_reasoning_400_is_recognised_without_unsupported_wording():
+    """#147145: the wrapped 400 gets the same reasoning rules as one that kept its status code."""
+    from agent.error_classifier import FailoverReason, classify_api_error
+
+    message = "upstream said: status 400, Reasoning is mandatory for this endpoint and cannot be disabled."
+
+    assert classify_api_error(RuntimeError(message), provider="custom").reason == FailoverReason.reasoning_mandatory
+
+
 @pytest.mark.parametrize(
     "message",
     [

@@ -678,6 +678,7 @@ _REASONING_PARAM_REJECTION = re.compile(
 _REASONING_REQUIRED_MARKERS = (
     "mandatory", "cannot be disabled", "can't be disabled", "must be enabled", "is required",
     "always enabled", "cannot be turned off",
+    '"thinking.type.disabled" is not supported',  # Anthropic refusing the disable on adaptive-only models
 )
 
 # Same rejection, wording by *value*: an endpoint that publishes a closed level set refuses the
@@ -1138,6 +1139,11 @@ def _by_error_code(c: _Ctx) -> Optional[Verdict]:
 
 def _by_message(c: _Ctx) -> Optional[Verdict]:
     """Message patterns when no status settled it; usage limits use the same rules as 402."""
+    # A process-backed provider wraps the upstream 400 in a bare exception; only the text names it.
+    if c.status_code is None and "status 400" in c.msg and (
+            _REASONING_MANDATORY_PATTERN in c.msg or is_reasoning_field_rejection(c.msg)
+            or is_reasoning_level_rejection(c.msg)):
+        return _V_REASONING_MANDATORY
     size_text = _RESPONSE_SIZE.sub(" ", c.msg)
     head = _first_match(size_text, _MESSAGE_HEAD_RULES)
     if head is not None:
