@@ -325,3 +325,21 @@ Write-Output 'PASS'
     result = _powershell(script, HELPER, tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "PASS" in result.stdout
+
+
+def test_missing_clang_names_the_compiler_and_the_standalone_llvm_way_out(tmp_path):
+    """A half-installed VS Clang component must not leave the user guessing what is missing."""
+    script = tmp_path / "no-clang.ps1"
+    script.write_text(r'''
+param([string]$Helper, [string]$Root)
+$ErrorActionPreference = 'Stop'
+. $Helper
+function Get-HermesArm64VisualStudio { return (Join-Path $Root 'VS') }
+function Get-HermesClang { param([string]$VisualStudio); return $null }
+function Invoke-WebRequest { throw 'no download in tests' }
+try { Initialize-HermesArm64BuildTools -StateRoot $Root -OpenSSLRoot $Root } catch { Write-Output $_.Exception.Message }
+''', encoding="utf-8")
+    result = _powershell(script, HELPER, tmp_path, env={**os.environ, "CI": "1"})
+    output = result.stdout + result.stderr
+    assert "clang.exe" in output, output
+    assert "standalone LLVM" in output, output

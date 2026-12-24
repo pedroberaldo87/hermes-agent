@@ -126,11 +126,13 @@ function Initialize-HermesArm64BuildTools {
         # runs would block on it, so they keep the explicit instruction.
         $canPrompt = [Environment]::UserInteractive -and -not $env:CI -and -not $env:GITHUB_ACTIONS -and
             -not $env:SSH_CONNECTION -and -not $env:SSH_CLIENT
-        $needsAdmin = 'ARM64 C++ or Clang build tools are missing. Run setup-hermes.ps1 once in an Administrator PowerShell to install them.'
+        $clangHint = if (-not $clangPath) { 'The compiler needed is clang.exe (clang-format or clang-tidy alone does not count). A standalone LLVM for Windows ARM64 in %ProgramFiles%\LLVM also satisfies it.' }  # else LLVM advice would mislead
+        $needsAdmin = "ARM64 C++ or Clang build tools are missing. Run setup-hermes.ps1 once in an Administrator PowerShell to install them. $clangHint"
         if (-not $elevated -and -not $canPrompt) { throw $needsAdmin }
         $installer = Join-Path $buildRoot 'vs-buildtools.exe'
         Write-Host '-> Installing Visual Studio Build Tools (ARM64 C++ and Clang) to compile dependencies that have no ARM64 Windows wheel (such as cryptography).'
         Write-Host '-> This downloads several GB and can take 20+ minutes. The Visual Studio installer shows its progress in its own window.'
+        if ($clangHint) { Write-Host "-> $clangHint" }
         Invoke-WebRequest -UseBasicParsing 'https://aka.ms/vs/17/release/vs_BuildTools.exe' -OutFile $installer
         $signature = Get-AuthenticodeSignature -LiteralPath $installer
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation(?:,|$)') {
@@ -159,7 +161,7 @@ function Initialize-HermesArm64BuildTools {
         $vs = Get-HermesArm64VisualStudio
         if (-not $vs) { throw 'ARM64 C++ build tools remain unavailable. Restart Windows if the installer requested it.' }
         $clangPath = Get-HermesClang -VisualStudio $vs
-        if (-not $clangPath) { throw 'The Clang compiler is still missing after Visual Studio setup.' }
+        if (-not $clangPath) { throw "The Clang compiler is still missing after Visual Studio setup. $clangHint" }
     }
     Write-HermesBuildNote "ARM64 C++ build tools found: $vs"
     # CI, desktop builds and native staging can inherit the same developer
