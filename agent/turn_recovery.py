@@ -89,6 +89,10 @@ def _image_error_max_dimension(error: Exception) -> Optional[int]:
             except Exception:
                 pass
     text = " ".join(parts).lower()
+    # vLLM's Qwen-VL processor failure names no ceiling, and the 8000 px default would skip
+    # a 5120x1440 image (#76505). 2048 px is a conservative long side, applied only after a rejection.
+    if "failed to apply qwen" in text and "vlprocessor" in text:
+        return 2048
     # OpenAI Codex Responses reports a tile-patch budget (ceil(w/32)×ceil(h/32))
     # instead of a pixel ceiling. A square image is the worst case for the budget,
     # so a per-side cap of isqrt(limit)*32 px keeps isqrt(limit)² ≤ limit — for the

@@ -264,10 +264,12 @@ def _is_byte_size_limit_message(error_msg: str) -> bool:
 # length (N) exceeds the maximum allowed (M, from `StreamReadConstraints.getMaxStringLength()`)".
 # Only an inline image reaches that size, so shrinking is the recovery; the method-scoped Jackson
 # token is used because the bare class name also appears when Jackson caps a *token* length.
+# vLLM rejects an image its Qwen-VL processor cannot handle with "Failed to apply Qwen3VLProcessor" (#76505).
 _IMAGE_TOO_LARGE_PATTERNS = (
     "image exceeds", "image too large", "image_too_large", "image size exceeds", "image dimensions exceed",
     "dimensions exceed max allowed size", "max allowed size: 8000", "media exceeds", "media too large",
     "patches after processing", "streamreadconstraints.getmaxstringlength",
+    "failed to apply qwen2vlprocessor", "failed to apply qwen2_5_vlprocessor", "failed to apply qwen3vlprocessor",
 )
 
 # Undecodable image bytes → strip-and-retry, never shrink. xAI wordings

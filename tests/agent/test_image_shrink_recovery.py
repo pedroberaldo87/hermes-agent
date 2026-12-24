@@ -143,6 +143,17 @@ class TestImageTooLargeClassification:
                 assert classify_api_error(err, provider="custom", model="x").reason == expected, str(err)[:120]
 
 
+class TestQwenProcessorRejection:
+    def test_qwen_vl_processor_400_shrinks_below_the_reported_width(self):
+        """vLLM's processor failure must reach shrink recovery with a cap under 5120 px (#76505)."""
+        err = _FakeApiError(
+            status_code=400,
+            message="Failed to apply Qwen3VLProcessor on data={'text': '...'} with kwargs={'return_tensors': 'pt'}",
+        )
+        assert classify_api_error(err, provider="custom", model="Qwen3.6-27B").reason == FailoverReason.image_too_large
+        assert _image_error_max_dimension(err) == 2048
+
+
 class TestSpentShrinkFallsBack:
     """``image_too_large`` is retryable so the shrink can run once; after the one shrink attempt was
     spent without recovering, the loop must not re-send the byte-identical oversized body
