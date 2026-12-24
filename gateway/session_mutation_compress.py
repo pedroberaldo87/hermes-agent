@@ -112,12 +112,21 @@ async def prepare_compress(authority, live, payload, prepared):
             if not any(m.get('_compressed_summary') for m in compressed):
                 return None, compressor
             return rejoin_compressed_head_and_tail(compressed, tail), compressor
-    compressed, compressor = await asyncio.to_thread(summarize)
+    # The viewer's socket may be gone before the reply: the log is then the only trace of the outcome.
+    try:
+        compressed, compressor = await asyncio.to_thread(summarize)
+    except Exception:
+        logger.warning('Manual compaction failed: session=%s', snapshot['target'], exc_info=True)
+        raise
     owner.context_compressor = compressor
     owner.owned = resident is None and not isinstance(compressor, ContextCompressor)
     # The same report every native /compress prints ("Compressed: N → M messages").
     from agent.manual_compression_feedback import summarize_manual_compression
     if compressed is None:
+        aborted = bool(getattr(compressor, '_last_compress_aborted', False))
+        logger.log(logging.WARNING if aborted else logging.INFO,
+                   'Manual compaction changed nothing: session=%s messages=%d summary_failed=%s',
+                   snapshot['target'], len(messages), aborted)
         if owner.owned:
             await asyncio.to_thread(_end_engine, owner, snapshot['target'], messages)
         # Nothing removable (a short session keeps every message): main's read-only

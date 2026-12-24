@@ -407,12 +407,20 @@ async def write_mutation(authority, ref, params, editor_servers, *, principal_id
                 with protect_branch_secrets(authority, ref.session_id) if operation == 'branch' else nullcontext():
                     outcome = await asyncio.to_thread(commit)
                 result, applied = outcome.result, not outcome.replayed
+            except Exception:
+                if operation == 'compress':
+                    # A fence can refuse the commit after a long summary, with nobody left to tell.
+                    logger.warning('Manual compaction not committed: session=%s', ref.session_id, exc_info=True)
+                raise
             finally:
                 if operation == 'compress':
                     # Before the projection's boundary eviction ends the resident agent's engine
                     # session; a refused commit only releases a one-off engine.
                     from gateway.session_mutation_compress import finish_compress_engine
                     await finish_compress_engine(authority, prepared, result if applied else None)
+        if applied and operation == 'compress':
+            logger.info('Manual compaction committed: session=%s target=%s',
+                        ref.session_id, result.get('target_session_id'))
         if applied and operation in {'archive', 'sidebar'} and 'archived' in params['payload']:
             # First, with no await since the commit: no result may find the archived chat still viewed. An
             # exact retry parks nobody, since the user may have reopened the chat meanwhile.
