@@ -25,6 +25,19 @@ def _build():
 
 
 
+def test_cron_script_help_names_the_active_profile_scripts_dir(tmp_path, monkeypatch):
+    home = tmp_path / "profiles" / "coder"
+    home.mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setenv("COLUMNS", "1000")  # keep the path on one help line
+    cron = _build()._subparsers._group_actions[0].choices["cron"]
+    commands = cron._subparsers._group_actions[0].choices
+    for command in ("create", "edit"):
+        help_text = commands[command].format_help()
+        assert "profiles/coder/scripts/" in help_text
+        assert "~/.hermes/scripts/" not in help_text
+
+
 def test_cron_edit_no_agent_tristate():
     parser = _build()
     # --no-agent -> True, --agent -> False, neither -> None

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Callable
 
+from hermes_constants import display_hermes_home
+
 
 def build_webhook_parser(subparsers, *, cmd_webhook: Callable) -> None:
     """Attach the ``webhook`` subcommand to ``subparsers``."""
@@ -12,6 +14,8 @@ def build_webhook_parser(subparsers, *, cmd_webhook: Callable) -> None:
         description="Create, list, and remove webhook subscriptions for event-driven agent activation",
     )
     webhook_subparsers = webhook_parser.add_subparsers(dest="webhook_action")
+    # Scripts resolve against the active profile's home; "%" is argparse's help format char.
+    scripts_dir = f"{display_hermes_home()}/scripts/".replace("%", "%%")
 
     wh_sub = webhook_subparsers.add_parser(
         "subscribe", aliases=["add"], help="Create a webhook subscription")
@@ -51,7 +55,7 @@ def build_webhook_parser(subparsers, *, cmd_webhook: Callable) -> None:
         "in that chat has context. Only for sources whose content you trust in your conversation.")
     wh_sub.add_argument(
         "--script", default="",
-        help="Filter/transform script under ~/.hermes/scripts/. The route "
+        help=f"Filter/transform script under {scripts_dir}. The route "
         "payload is passed as JSON on stdin; empty stdout, [SILENT], or a "
         "nonzero exit code ignores the webhook.")
     wh_sub.add_argument(
