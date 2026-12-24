@@ -16,6 +16,7 @@ import type {
   SessionSearchResponse
 } from '@/types/hermes'
 
+import { deriveWindowProfilesTruncated } from '../../electron/session-slice-assembly'
 import {
   createSessionMutationClient,
   type SessionMutationIdentity,
@@ -236,24 +237,6 @@ export interface SidebarSessionSlice {
   uncovered_connections?: string[]
 }
 
-/** Which profiles filled their per-profile window in a returned page. The
- *  legacy per-slice endpoint doesn't report this, so derive it from the rows:
- *  a profile at (or over) the cap still has more on disk. Pinned rows count
- *  like any other: they occupy LIMIT slots, and a short list has nothing past
- *  the page for the pin back-fill to add, so pins cannot fake a full page
- *  (#81484). */
-function profilesTruncatedFrom(sessions: SessionInfo[], cap: number): Record<string, boolean> {
-  const counts = new Map<string, number>()
-
-  for (const session of sessions) {
-    const key = session.profile || 'default'
-
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-
-  return Object.fromEntries([...counts].map(([name, count]) => [name, count >= cap]))
-}
-
 export interface SidebarSessionsResponse {
   recents: SidebarSessionSlice
   cron: SidebarSessionSlice
@@ -317,7 +300,8 @@ async function listSidebarSessionsLegacy(req: SidebarSessionsRequest): Promise<S
 
   const response: SidebarSessionsResponse = {
     recents: {
-      profiles_truncated: profilesTruncatedFrom(recents.sessions, req.recentsLimit),
+      // This route sends no flags of its own. Pinned rows count: they occupy LIMIT slots (#81484).
+      profiles_truncated: deriveWindowProfilesTruncated(recents.sessions, req.recentsLimit, recents.profile_totals),
       sessions: recents.sessions,
       ...(recentsErrors.length ? { errors: recentsErrors } : {}),
       ...(recents.uncovered_connections ? { uncovered_connections: recents.uncovered_connections } : {})

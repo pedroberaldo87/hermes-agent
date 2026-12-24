@@ -11,6 +11,7 @@ import {
   mergeProfileSessionWindow,
   tagRegistrySessionResponse
 } from '../../electron/profile-session-routing'
+import { deriveWindowProfilesTruncated } from '../../electron/session-slice-assembly'
 
 /** Bound background secondary gateway list reads so an offline or slow relay
  *  never blocks the primary sidebar render. Matches Electron's 10s budget. */
@@ -488,7 +489,9 @@ async function deepenSidebarRecents(
     return payload
   }
 
-  const truncated = recents.profiles_truncated ?? deriveProfilesTruncated(rowsOf(recents), AGGREGATE_SESSION_PAGE_LIMIT)
+  const truncated =
+    recents.profiles_truncated ??
+    deriveWindowProfilesTruncated(rowsOf(recents), AGGREGATE_SESSION_PAGE_LIMIT, recents.profile_totals)
   const deeper = Object.keys(truncated).filter(profile => truncated[profile])
 
   if (deeper.length === 0) {
@@ -528,17 +531,6 @@ async function deepenSidebarRecents(
       sessions: sortSessionRows([...kept, ...[...read.values()].flat()], 'recent')
     }
   }
-}
-
-function deriveProfilesTruncated(rows: SessionRecord[], cap: number): Record<string, boolean> {
-  const counts = new Map<string, number>()
-
-  for (const row of rows) {
-    const key = (typeof row.profile === 'string' && row.profile.trim()) || 'default'
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-
-  return Object.fromEntries([...counts].map(([name, count]) => [name, count >= cap]))
 }
 
 function combineStorageMaps(
@@ -585,7 +577,10 @@ async function fetchGatewaySessions(
       const recentsWithTruncated =
         recents.profiles_truncated || !Array.isArray(recents.sessions)
           ? recents
-          : { ...recents, profiles_truncated: deriveProfilesTruncated(rowsOf(recents), recentsLimit) }
+          : {
+              ...recents,
+              profiles_truncated: deriveWindowProfilesTruncated(rowsOf(recents), recentsLimit, recents.profile_totals)
+            }
       const storage = combineStorageMaps([recents, cron, messaging])
 
       return {

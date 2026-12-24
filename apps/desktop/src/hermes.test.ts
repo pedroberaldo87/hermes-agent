@@ -259,6 +259,41 @@ describe('Hermes REST helpers', () => {
     expect(result.recents.profiles_truncated).toEqual({ default: true })
   })
 
+  it('keeps every profile loadable when a full legacy window is split between profiles', async () => {
+    // #72492: the legacy route caps the merged rows, so 3 + 2 against a cap of 5 cuts both
+    // short, and a declared total says which profile is in fact complete.
+    const row = (id: string, profile: string) => ({ id, title: id, profile })
+    const recents = [row('a1', 'default'), row('a2', 'default'), row('a3', 'default'), row('b1', 'coder'), row('b2', 'coder')]
+
+    api.mockImplementation(({ path }: { path: string }) => {
+      if (path.startsWith('/api/profiles/sessions/sidebar')) {
+        return Promise.reject(new Error('404: {"detail":"No such API endpoint: /api/profiles/sessions/sidebar"}'))
+      }
+
+      if (path.includes('source=cron') || path.includes('exclude_sources=cron%2Cdesktop')) {
+        return Promise.resolve(emptySessionsResponse)
+      }
+
+      return Promise.resolve({
+        ...emptySessionsResponse,
+        sessions: recents,
+        total: 14,
+        profile_totals: { default: 9, coder: 2, crowded: 3 }
+      })
+    })
+
+    const result = await listSidebarSessions({
+      recentsProfile: 'all',
+      recentsLimit: 5,
+      recentsExclude: ['cron'],
+      cronLimit: 50,
+      messagingLimit: 100,
+      messagingExclude: ['cron', 'desktop']
+    })
+
+    expect(result.recents.profiles_truncated).toEqual({ default: true, coder: false, crowded: true })
+  })
+
   it('falls back to the per-slice endpoint when the batched route 404s on an older backend', async () => {
     const row = (id: string) => ({ id, title: id, profile: 'default' })
 

@@ -30,6 +30,42 @@ function errorsOf(data: unknown): Array<{ profile: string; error: string }> | un
   return Array.isArray(errors) && errors.length ? (errors as Array<{ profile: string; error: string }>) : undefined
 }
 
+/** The same flags for a window an older route answered without them. That route applies `cap`
+ *  to the merged rows of all its profiles, so a full window can cut any of them short however
+ *  few rows each got (#72492). A declared total settles it; without one, assume there is more. */
+export function deriveWindowProfilesTruncated(
+  rows: readonly unknown[],
+  cap: number,
+  totals?: Record<string, unknown> | null
+): Record<string, boolean> {
+  const full = rows.length >= cap
+  const counts = new Map<string, number>()
+
+  for (const row of rows) {
+    const profile = fieldOf(row, 'profile')
+    const key = (typeof profile === 'string' ? profile.trim() : '') || 'default'
+
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+
+  const flags: Record<string, boolean> = Object.fromEntries([...counts.keys()].map(profile => [profile, full]))
+
+  if (!full) {
+    return flags
+  }
+
+  // A profile crowded out of the window entirely appears only in the totals.
+  for (const [profile, value] of Object.entries(totals ?? {})) {
+    const total = nonNegativeNumber(value)
+
+    if (total !== null) {
+      flags[profile] = (counts.get(profile) ?? 0) < total
+    }
+  }
+
+  return flags
+}
+
 /** Per-profile "another page exists?" flags for a session window. `totals` must describe the
  *  same connection scope the window is counted in: rows tagged with another registry
  *  connection (`connection_id`) belong to that gateway, whose own agent pages through its
