@@ -299,6 +299,17 @@ class TestRunTurn:
 
 
 
+    def test_usage_limit_notification_ends_the_turn_without_waiting(self):
+        client = FakeClient()
+        client.queue_notification(
+            "error", threadId="t", turnId="turn-fake-001", willRetry=True,
+            error={"codexErrorInfo": "usageLimitExceeded", "message": "You have reached your usage limit."},
+        )
+        r = make_session(client).run_turn("hi", turn_timeout=5.0)
+        assert r.error == "usage limit reached: You have reached your usage limit."
+        assert any(method == "turn/interrupt" for method, _ in client.requests)
+        assert r.should_retire is False
+
     def test_result_records_the_exact_submitted_input(self):
         client = FakeClient()
         client.queue_notification(

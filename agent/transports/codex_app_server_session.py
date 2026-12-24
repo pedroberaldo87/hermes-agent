@@ -107,6 +107,17 @@ _TEXT_PART_TYPES = frozenset({"text", "input_text"})
 _IMAGE_URL_SCHEMES = ("data:", "http://", "https://")
 
 
+def _usage_limit_error(note: dict) -> Optional[str]:
+    """Error text for a mid-turn ``usageLimitExceeded`` notification, else None. Codex marks it
+    ``willRetry`` and then waits for the quota window, so no ``turn/completed`` follows in time."""
+    if note.get("method") != "error":
+        return None
+    error = (note.get("params") or {}).get("error")
+    if not isinstance(error, dict) or error.get("codexErrorInfo") != "usageLimitExceeded":
+        return None
+    return f"usage limit reached: {error.get('message') or 'usageLimitExceeded'}"
+
+
 def _image_part_to_turn_input(item: dict) -> Optional[dict]:
     """Map one Hermes image part onto the app-server ``UserInput`` shape.
 
@@ -552,6 +563,11 @@ class CodexAppServerSession:
                 last_tool_completion_at = time.monotonic()
             elif projection.messages or projection.final_text is not None:
                 last_tool_completion_at = None
+            usage_limit = _usage_limit_error(note)
+            if usage_limit:
+                self._issue_interrupt(result.turn_id)
+                result.error = usage_limit
+                return True
             if method != "turn/completed":
                 return aborted
             turn_obj = (note.get("params") or {}).get("turn") or {}
@@ -666,6 +682,11 @@ class CodexAppServerSession:
 
         def on_note(note: dict, method: str) -> bool:
             _, aborted = self._absorb_notification(result, projector, note)
+            usage_limit = _usage_limit_error(note)
+            if usage_limit:
+                self._issue_interrupt(result.turn_id)
+                result.error = usage_limit
+                return True
             if method not in {"turn/started", "turn/completed"}:
                 return aborted
             turn_obj = (note.get("params") or {}).get("turn") or {}
