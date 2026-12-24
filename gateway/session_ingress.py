@@ -62,6 +62,13 @@ async def admit_message(authority, event):
     except AuthorityRefusal as exc:
         if exc.reason == 'stale_generation' and exc.field == 'route':
             return None  # a later /stop or /new of the chat fenced it, as main cancels a queued row
+        if exc.reason == 'invalid_params' and exc.field == 'media_size':
+            # Answered in chat, so nothing escapes to the handler's traceback: the operator's record is this.
+            logger.warning('Native message %s refused: attachments over the inbound media limit (%s)',
+                           getattr(event, 'message_id', None), exc.detail)
+            return (f'⚠️ The attachments are over the inbound media size limit ({exc.detail}), so this message '
+                    'was not saved or answered. Send a smaller file, or ask the operator to raise '
+                    'gateway.max_inbound_media_bytes.')
         if exc.reason == 'invalid_params' and exc.field:
             # Refused before commit (_validate_native): a refusal notice instead of a generic turn error.
             # The reply reaches the whole chat, so only content clauses are named; trust and provenance

@@ -498,6 +498,12 @@ def capture_native_media(paths):
     return references
 
 
+def _media_too_large(limit):
+    """The size cap's refusal: its own clause, so a messaging reply can say what was wrong."""
+    return AuthorityRefusal('invalid_params', field='media_size',
+                            detail=f'limit {limit} bytes, {limit / (1024 * 1024):g} MiB per message')
+
+
 def _capture_file(path, limit, total, references, staged):
     from gateway.platforms.base import validate_inbound_media_size
     try:
@@ -519,7 +525,7 @@ def _capture_file(path, limit, total, references, staged):
                 try:
                     validate_inbound_media_size(total + size, max_bytes=limit)
                 except ValueError as exc:
-                    raise AuthorityRefusal('invalid_params') from exc
+                    raise _media_too_large(limit) from exc
                 digest.update(chunk)
                 output.write(chunk)
             output.flush()
@@ -536,10 +542,11 @@ def _capture_file(path, limit, total, references, staged):
 def validate_media_batch_size(sizes):
     """Preflight validated manifest sizes before materializing any batch member."""
     from gateway.platforms.base import get_inbound_media_max_bytes, validate_inbound_media_size
+    limit = max(0, get_inbound_media_max_bytes())
     try:
-        validate_inbound_media_size(sum(sizes), max_bytes=max(0, get_inbound_media_max_bytes()))
+        validate_inbound_media_size(sum(sizes), max_bytes=limit)
     except ValueError as exc:
-        raise AuthorityRefusal('invalid_params') from exc
+        raise _media_too_large(limit) from exc
 
 
 # A hosted room's non-image document is retained under ``native-inputs/<sha256>/<name>`` like any

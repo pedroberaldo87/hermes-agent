@@ -93,3 +93,20 @@ async def test_trust_clause_refusal_is_not_named_to_the_chat(tmp_path, monkeypat
                        for live in authority.sessions)
     finally:
         close_stores_under(authority.persistence.scope.profile_dir)
+
+
+@pytest.mark.asyncio
+async def test_oversized_attachment_reply_names_the_size_limit(tmp_path, monkeypatch):
+    authority, source = await _authority(tmp_path, monkeypatch)
+    try:
+        monkeypatch.setattr('gateway.platforms.base.get_inbound_media_max_bytes', lambda: 8)
+        upload = tmp_path / 'big.zip'
+        upload.write_bytes(b'x' * 64)
+        reply = await admit_message(authority, MessageEvent(text='hi', source=source, message_id='m1',
+                                                            media_urls=[str(upload)],
+                                                            media_types=['application/zip']))
+        assert 'size limit' in reply and '8 bytes' in reply, reply
+        assert not any(authority.persistence.admissions.list(session_id=live, pending_only=False)
+                       for live in authority.sessions)
+    finally:
+        close_stores_under(authority.persistence.scope.profile_dir)
