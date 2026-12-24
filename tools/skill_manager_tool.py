@@ -761,10 +761,10 @@ _skill_gate_bypass: _ctxvars.ContextVar[bool] = _ctxvars.ContextVar(
     "skill_gate_bypass", default=False)
 
 
-def _run_write_gate(build_staging):
+def _run_write_gate(build_staging, rejection=lambda: None):
     """Shared write gate: None to proceed, else a JSON tool result (blocked/staged).
-    ``build_staging(wa) -> (payload, gist)`` runs only when staging. Fails open if
-    write_approval cannot be imported."""
+    ``build_staging(wa) -> (payload, gist)`` and ``rejection() -> error text or None`` run only when
+    staging. Fails open if write_approval cannot be imported."""
     try:
         from approval import write_approval as wa
     except Exception:
@@ -774,10 +774,20 @@ def _run_write_gate(build_staging):
         return None
     if decision.blocked:
         return tool_error(decision.message, success=False)
+    if (error := rejection()) is not None:
+        return tool_error(error, success=False)
     payload, gist = build_staging(wa)
     record = wa.stage_write(wa.SKILLS, payload, summary=gist, origin=wa.current_origin())
     return json.dumps({"success": True, "staged": True, "pending_id": record["id"],
                        "gist": gist, "message": decision.message}, ensure_ascii=False)
+
+
+def _create_rejection(name, category, content) -> Optional[str]:
+    """Why a create can never succeed from its arguments alone, or None. Checked before staging, so the
+    author hears it while it can still fix it instead of the user hearing it at approval."""
+    content = content or ""
+    return (_validate_name(name) or _validate_category(category) or _validate_frontmatter(content)
+            or _validate_content_size(content) or _description_budget_error(content))
 
 
 def _apply_skill_write_gate(action, name, **payload_kwargs):
@@ -789,7 +799,11 @@ def _apply_skill_write_gate(action, name, **payload_kwargs):
                    **{k: v for k, v in payload_kwargs.items() if v is not None}}
         gist_kw = {k: payload[k] for k in ("content", "file_path", "old_string", "new_string") if k in payload}
         return payload, wa.skill_gist(action, name, **gist_kw)
-    return _run_write_gate(_staging)
+    def _rejection():
+        if action != "create":
+            return None
+        return _create_rejection(name, payload_kwargs.get("category"), payload_kwargs.get("content"))
+    return _run_write_gate(_staging, _rejection)
 
 
 _FLAT_OP_KEYS = ("content", "category", "file_path", "file_content", "old_string", "new_string",

@@ -531,3 +531,20 @@ def test_pending_record_must_match_filename(hermes_home, kind, verb):
 def test_pending_path_requires_eight_lowercase_hex_digits(hermes_home, key):
     with pytest.raises(ValueError):
         wa._pending_path(wa.MEMORY, key)
+
+
+@pytest.mark.parametrize("shape", ["flat", "batch"])
+def test_a_create_that_can_never_be_approved_is_refused_instead_of_staged(hermes_home, shape):
+    """The description budget used to fail only at approval, after the author was gone (#146020)."""
+    from tools.skill_manager_tool import skill_manage
+
+    _set_approval("skills", True)
+    content = f"---\nname: too-long\ndescription: {'x' * 80}.\n---\n\n# Body\n"
+    if shape == "flat":
+        r = json.loads(skill_manage(action="create", name="too-long", content=content))
+    else:
+        r = json.loads(skill_manage(action="", name="", operations=[
+            {"action": "create", "name": "too-long", "content": content}]))
+
+    assert r["success"] is False and "skill index" in r["error"], r
+    assert wa.pending_count("skills") == 0

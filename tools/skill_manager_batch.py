@@ -356,7 +356,11 @@ def _skill_manage_batch(operations, default_name: str | None = None, task_id: st
             acts = ", ".join(op["action"] for op in operations)
             gist = f"batch({len(operations)} ops: {acts}) on {', '.join(sorted(set(names)))}"
             return {"action": "batch", "operations": operations}, gist
-        staged = _smt._run_write_gate(_staging)
+        def _rejection():
+            return next((f"operations[{i}] (create): {why}" for i, op in enumerate(operations)
+                         if op["action"] == "create"
+                         and (why := _smt._create_rejection(names[i], op.get("category"), op.get("content")))), None)
+        staged = _smt._run_write_gate(_staging, _rejection)
         if staged is not None:
             return staged
     # Every target's lock is held from the snapshot through commit or rollback; the per-op
