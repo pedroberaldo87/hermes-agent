@@ -96,6 +96,22 @@ test('propagates installer failure and rejects success without a complete runtim
   expect(() => prepareElectronRuntime({ source, install: false })).toThrow(/disabled/)
 })
 
+test('tells the installer to use a configured proxy, unless the caller already decided', () => {
+  const { source } = fixture()
+  const installerEnv = env => {
+    let seen
+    const run = (_file, _args, options) => { seen = options.env }
+    expect(() => prepareElectronRuntime({ source, env, run })).toThrow(/did not produce/)
+    return seen
+  }
+  expect(installerEnv({ HTTPS_PROXY: 'http://proxy:8080' }).ELECTRON_GET_USE_PROXY).toBe('1')
+  expect(installerEnv({ http_proxy: 'http://proxy:8080' }).ELECTRON_GET_USE_PROXY).toBe('1')
+  expect(installerEnv({ PATH: '/bin' }).ELECTRON_GET_USE_PROXY).toBeUndefined()
+  expect(installerEnv({ HTTPS_PROXY: '127.0.0.1:7890' }).ELECTRON_GET_USE_PROXY).toBeUndefined()
+  expect(installerEnv({ HTTPS_PROXY: 'socks5://proxy:1080' }).ELECTRON_GET_USE_PROXY).toBeUndefined()
+  expect(installerEnv({ https_proxy: 'http://proxy:8080', ELECTRON_GET_USE_PROXY: '' }).ELECTRON_GET_USE_PROXY).toBe('')
+})
+
 test('refuses a foreign installed or locked version before running its installer', () => {
   const { source, packageRoot } = fixture()
   writeFileSync(join(source, 'pnpm-lock.yaml'), lock('41.10.6'))

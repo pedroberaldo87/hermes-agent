@@ -13,6 +13,14 @@ import { lockImporters } from './pnpm-lock.mjs'
 // `run` runs the installer; node-deps passes one that kills it once its run loses the checkout lock.
 const runInstaller = (file, args, options) => execFileSync(file, args, { ...options, stdio: 'inherit' })
 
+// @electron/get ignores HTTP(S)_PROXY unless this is set, so a proxied update downloads direct and can stall.
+export function electronProxyEnv(env) {
+  const proxies = Object.entries(env).filter(([key, value]) => /^(npm_config_)?https?_proxy$/i.test(key) && value)
+  // Its proxy agent wants a URL: host:port and SOCKS values keep downloading direct instead of reaching it.
+  const usable = proxies.length > 0 && proxies.every(([, value]) => /^https?:\/\//i.test(value))
+  return usable && env.ELECTRON_GET_USE_PROXY === undefined ? { ELECTRON_GET_USE_PROXY: '1' } : {}
+}
+
 /** @param {{ source: string, install?: boolean, env?: NodeJS.ProcessEnv, run?: typeof runInstaller }} options @returns {string} */
 export function prepareElectronRuntime({ source, install = true, env = process.env, run = runInstaller }) {
   source = resolve(source)
@@ -49,6 +57,7 @@ export function prepareElectronRuntime({ source, install = true, env = process.e
   const installerEnv = Object.fromEntries(Object.entries(env).filter(([key]) => !excluded.has(key.toLowerCase())))
   Object.assign(installerEnv, { ELECTRON_INSTALL_PLATFORM: process.platform, ELECTRON_INSTALL_ARCH: process.arch,
     npm_config_platform: process.platform, npm_config_arch: process.arch })
+  Object.assign(installerEnv, electronProxyEnv(installerEnv))
   // install.js unpacks with @electron-internal/extract-zip, whose Windows binding imports
   // VCRUNTIME140.dll. A fresh Windows has none, so the load fails (ERR_DLOPEN_FAILED).
   // Node loads bindings with LOAD_WITH_ALTERED_SEARCH_PATH, so a copy beside the binding
