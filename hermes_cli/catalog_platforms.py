@@ -82,7 +82,7 @@ def pending_entries(home: Path, *, _catalog: list | None = None) -> list:
     tell a working Feishu user on every start that a plugin they do not need is missing. A platform that
     left core claims its credentials too, while its plugin is not there yet or *home* disables it
     (:func:`_left_core_env`)."""
-    from hermes_cli.default_plugins import _installed_dir, _recorded, fetch_allowed
+    from hermes_cli.default_plugins import _installed_dir, _recorded, _runs_here, fetch_allowed
     from hermes_cli.left_core_migration import LEFT_CORE
     from hermes_cli.left_core_migration.homes import _plugins_listed
     from hermes_cli.plugin_identity import plugin_identity
@@ -91,7 +91,7 @@ def pending_entries(home: Path, *, _catalog: list | None = None) -> list:
     catalog = _catalog if _catalog is not None else _catalog_entries(allow_network=fetch_allowed(home))
     candidates = [entry for entry in catalog
                   if entry.category == "platform" and entry.name not in owned and entry.name not in done
-                  and _configured(entry, home) and _installed_dir(home, entry) is None
+                  and _configured(entry, home) and _runs_here(entry) and _installed_dir(home, entry) is None
                   and not _plugins_listed(home, plugin_identity(entry.name))[1]]
     served = _served_env(home) | _left_core_env() if candidates else set()
     return [entry for entry in candidates if not set(entry.capabilities.requires_env) <= served]

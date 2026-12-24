@@ -292,3 +292,18 @@ def test_channels_page_poll_signature_moves_when_a_platform_plugin_lands_elsewhe
     assert poll() == loaded  # nothing moved: the page does not reload
     _install_late_platform("lateplug", "lateplug")  # the background default install lands
     assert poll() != loaded
+
+
+@pytest.mark.parametrize("limit", [{"platforms": ["no-such-os"]}, {"requires_hermes": "<0.0.1"}])
+def test_incompatible_catalog_platform_is_never_pending(monkeypatch, limit):
+    from hermes_cli.catalog_platforms import pending_entries
+    from hermes_cli import plugins_manifest
+    from hermes_cli.plugin_catalog import CatalogCapabilities, PluginCatalogEntry
+
+    monkeypatch.setattr(plugins_manifest, "running_hermes_version", lambda: "1.0.0")  # the test env has none
+    monkeypatch.setenv("DEMO_PLATFORM_TOKEN", "x")
+    entry = PluginCatalogEntry(name="demo-platform", repo="https://github.com/example/demo", sha="1" * 40,
+                               description="Demo.", maintainer="demo", category="platform",
+                               capabilities=CatalogCapabilities(requires_env=["DEMO_PLATFORM_TOKEN"]), **limit)
+
+    assert pending_entries(get_hermes_home(), _catalog=[entry]) == []
