@@ -536,7 +536,10 @@ DANGEROUS_PATTERNS = [
     # cannot cross a command separator (so `rm foo | grep -r` is not attributed to rm), a quote,
     # or a bare ` -- ` end-of-options (after which `-rf` is a literal filename). The flag token
     # must follow whitespace so the `r` in long options like `--registry` does not count.
-    (r'\brm\s+(?!--(?:\s|$))(?:(?!\s--(?:\s|$))[^\n"\';|&])*\s' r'(?:-[a-z]*r[a-z]*\b|--recursive\b)',
+    # A quoted operand is crossed whole. Its opening quote must follow whitespace, so the quote that
+    # CLOSES prose (`echo "rm"; ls "x" -r`) does not open a run across the separator.
+    (r'\brm\s+(?!--(?:\s|$))(?:(?!\s--(?:\s|$))(?:(?<=\s)(?:"(?:\\.|[^"\\\n])*"|\'[^\'\n]*\')|[^\n"\';|&]))*\s'
+     r'(?:-[a-z]*r[a-z]*\b|--recursive\b)',
      # GNU rm permutes options, so a recursive flag group may legally FOLLOW the operands: `rm build/ -rf`,
      # `rm build/ -r -f`, and `rm build/ --recursive --force` are all equivalent to the flags-first
      # spellings the two patterns above catch — without this rule they run with no approval prompt at all.

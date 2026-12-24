@@ -97,6 +97,17 @@ class TestDetectDangerousRm:
             assert is_dangerous is True, f"{cmd!r} should require approval"
             assert "delete" in desc.lower()
 
+    def test_rm_flags_after_quoted_operands_detected(self):
+        # A quote wraps an operand, it does not end the command.
+        for cmd in (
+            'rm "notes" -rf',
+            'rm "$HOME/notes" -rf',
+            "rm 'My Notes' -r -f",
+            'rm "build" "dist" --recursive',
+        ):
+            assert detect_dangerous_command(cmd)[0] is True, f"{cmd!r} should require approval"
+        for cmd in ('rm "a" -- -rf', 'rm "a -rf b"', 'echo "rm me"; ls "x" -r'):
+            assert detect_dangerous_command(cmd)[0] is False, f"{cmd!r} is not a recursive delete"
 
     @pytest.mark.platforms("linux")
     def test_nonrecursive_verification_artifact_cleanup_is_not_dangerous(self):
