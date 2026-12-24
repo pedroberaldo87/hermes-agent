@@ -1480,3 +1480,24 @@ def test_launch_external_worker_restart_safety_depends_on_where_work_runs(
     assert observed["details"][0]["worker_pid"] == 4321
     assert observed["marked"] == ([] if expect_restart_safe else [job["id"]])
     assert expect_work_log in caplog.text
+
+def test_external_worker_runs_with_the_dispatched_run_context(tmp_path, monkeypatch):
+    """The webhook route's per-fire prompt must reach the worker that builds the job prompt."""
+    from cron import scheduler
+
+    payload = tmp_path / "payload.json"
+    payload.write_text(
+        json.dumps({
+            "job": {"id": "job-1", "execution_id": "exec-1"},
+            "profile_home": str(tmp_path / "profile"),
+            "extra_prompt": "Event: check «probe»\nstatus down",
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("cron.executions.adopt_claimed_execution", lambda execution_id: {"id": execution_id})
+    run = Mock(return_value=True)
+    monkeypatch.setattr(scheduler, "run_one_job", run)
+
+    assert scheduler._run_external_worker_payload(payload, tmp_path / "ready.json") is True
+
+    assert run.call_args.kwargs["extra_prompt"] == "Event: check «probe»\nstatus down"
