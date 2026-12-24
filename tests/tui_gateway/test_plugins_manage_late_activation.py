@@ -41,11 +41,10 @@ def _commit_plugin_selection(enabled, disabled, **_kwargs):
 
 
 def test_plugin_rows_report_no_install_dir_for_an_entry_point():
-    from tui_gateway.methods_tools import _plugin_rows
-
     entry = ("office-desk", "1.0.0", "d", "entrypoint", "hermes_office.plugin:register", "office-desk")
     with patch("hermes_cli.plugins_cmd._discover_all_plugins", return_value=[entry]):
-        rows = _plugin_rows()
+        # The server's rebound copy: the module's own function cannot see its sibling-module helpers.
+        rows = server._plugin_rows()
     assert [(row["name"], row["install_dir"]) for row in rows] == [("office-desk", "")]
 
 
