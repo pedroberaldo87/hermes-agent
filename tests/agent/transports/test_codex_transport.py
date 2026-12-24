@@ -918,6 +918,16 @@ class TestCodexBuildKwargs:
         assert "web_search" not in names
         assert "hermes_web_search" not in names
 
+    def test_configured_backend_wins_before_its_plugin_registers(self, monkeypatch):
+        from types import SimpleNamespace
+
+        import agent.transports.codex as codex_mod
+        import agent.web_search_registry as registry
+
+        monkeypatch.setattr(registry, "_configured_backend", lambda capability: "firecrawl")
+        monkeypatch.setattr(registry, "get_active_search_provider", lambda: SimpleNamespace(name="xai"))
+        assert codex_mod._xai_prefers_native_web_search() is False
+
     def test_xai_renames_client_web_search_when_firecrawl_configured(self, transport, monkeypatch):
         """Configured Firecrawl (or any non-xai backend) must keep Hermes
         dispatch — rename the wire tool so Grok cannot hijack ``web_search``.

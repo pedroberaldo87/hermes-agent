@@ -177,15 +177,17 @@ def _alias_reserved_tools(
 def _xai_prefers_native_web_search() -> bool:
     """True when xAI Responses should use Grok's native ``web_search`` built-in.
 
-    Web-search registry first, then the legacy ``_get_search_backend`` probe; fails closed to native (True).
-
-    Delegates to the web-search registry's provider resolution (which reads ``web.search_backend`` /
-    ``web.backend`` from config) and checks whether the resolved provider is xAI. On any resolution failure,
-    returns True (fail-closed to native — preserves the #48108 incomplete-hang fix rather than risk
-    reintroducing it).
+    An explicit ``web.search_backend`` / ``web.backend`` decides by name, so plugin registration order
+    cannot reroute it. Otherwise: web-search registry first, then the legacy ``_get_search_backend`` probe.
+    On any resolution failure returns True (fail-closed to native — preserves the #48108 incomplete-hang
+    fix rather than risk reintroducing it).
     """
     try:
-        from agent.web_search_registry import get_active_search_provider
+        from agent.web_search_registry import _configured_backend, get_active_search_provider
+
+        configured = _configured_backend("search")
+        if configured:
+            return configured.strip().lower() == "xai"
 
         provider = get_active_search_provider()
         if provider is not None:
