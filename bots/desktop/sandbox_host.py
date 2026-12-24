@@ -147,16 +147,33 @@ _CHROMIUM_PROBE = (
 )
 
 
+# ``browser.executable_path`` as ``$1``: a path or command name that the sandbox itself can run, headed only.
+_EXPLICIT_CHROMIUM_PROBE = (
+    'case "${1##*/}" in *headless*) exit 1;; esac;'
+    ' c=$(command -v -- "$1") && [ -f "$c" ] && [ -x "$c" ] && printf %s "$c"'
+)
+
+
 def chromium_executable(env: Any) -> Optional[str]:
-    """Path of the Playwright Chromium the agent's browser uses inside ``env`` (the dock's Browser icon must run
-    the same binary), or None when the image has none. Cached on the env."""
-    cached = getattr(env, "_bd_chromium", "unset")
-    if cached != "unset":
-        return cached
-    proc = streams.run_in(env, ["bash", "-c", _CHROMIUM_PROBE], user=_user_for(env), timeout=20)
-    exe = proc.stdout.decode("utf-8", "replace").strip() if proc.returncode == 0 else ""
-    env._bd_chromium = exe or None
-    return env._bd_chromium
+    """Path of the Chromium the agent's browser uses inside ``env`` (the dock's Browser icon must run the same
+    binary): ``browser.executable_path`` when the sandbox can run it, else Playwright's, else None. Cached on
+    the env per configured path."""
+    from browser.session_cloud import executable_path
+
+    explicit = executable_path()
+    cached = getattr(env, "_bd_chromium", None)
+    if cached and cached[0] == explicit:
+        return cached[1]
+    probes = [["bash", "-c", _CHROMIUM_PROBE]]
+    if explicit:
+        probes.insert(0, ["bash", "-c", _EXPLICIT_CHROMIUM_PROBE, "bash", explicit])
+    exe = ""
+    for argv in probes:
+        proc = streams.run_in(env, argv, user=_user_for(env), timeout=20)
+        if proc.returncode == 0 and (exe := proc.stdout.decode("utf-8", "replace").strip()):
+            break
+    env._bd_chromium = (explicit, exe or None)
+    return env._bd_chromium[1]
 
 
 _GRAB_SCRIPT = """

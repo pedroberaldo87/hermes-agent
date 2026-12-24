@@ -62,3 +62,19 @@ def test_no_browser_or_a_non_executable_one_is_still_none(run_probe):
 @pytest.mark.skipif(_host_has_opt_playwright_chromium(), reason="the probe also searches the host's /opt/playwright")
 def test_the_headless_shell_build_is_not_taken_for_the_headed_browser(run_probe):
     assert run_probe("chromium_headless_shell-1248/chrome-linux-arm64/headless_shell") is None
+
+
+def test_a_configured_executable_the_sandbox_can_run_wins(run_probe, tmp_path, monkeypatch):
+    chrome = tmp_path / "google-chrome"
+    chrome.write_text("#!/bin/sh\n", encoding="utf-8")
+    chrome.chmod(0o755)
+    monkeypatch.setattr("browser.session_cloud.executable_path", lambda: str(chrome))
+
+    assert run_probe("chromium-1248/chrome-linux64/chrome") == str(chrome)
+
+
+def test_a_configured_executable_missing_from_the_sandbox_falls_back(run_probe, monkeypatch):
+    monkeypatch.setattr("browser.session_cloud.executable_path", lambda: "/nonexistent/host/chrome")
+    layout = "chromium-1248/chrome-linux64/chrome"
+
+    assert run_probe(layout) == str(run_probe.browsers / layout)
