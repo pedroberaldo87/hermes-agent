@@ -875,9 +875,10 @@ export async function moveSessionToProject(
   }).catch((err: unknown) => {
     const { field, reason } = (err as { data?: { field?: string; reason?: string } })?.data ?? {}
 
-    // No frozen-policy receipt to rewrite, e.g. a chat served by the API server. The same code with a
-    // `field` names something else (another writer holds the chat) that a later move gets past.
-    if (reason === 'runtime_coordination_required' && !field) {
+    // No frozen-policy receipt to rewrite, e.g. a chat served by the API server; older stored ones are
+    // mounted read-only. A coordination refusal naming a `field` (another writer holds the chat) is not
+    // permanent: a later move gets past it.
+    if (reason === 'session_read_only' || (reason === 'runtime_coordination_required' && !field)) {
       throw new Error(translateNow('sidebar.projects.moveNotCoordinated'))
     }
 

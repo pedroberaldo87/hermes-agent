@@ -122,6 +122,13 @@ describe('Classic moveSessionToProject ordering and membership sync', () => {
 
     await expect(moveSessionToProject('s-1', 'p_app')).rejects.toThrow("can't be moved")
 
+    // Stored history with no binding (an older API chat) is refused as read-only instead.
+    gwRequest.mockRejectedValueOnce(
+      Object.assign(new Error('session_read_only'), { data: { field: 'session_id', reason: 'session_read_only' } })
+    )
+
+    await expect(moveSessionToProject('s-1', 'p_app')).rejects.toThrow("can't be moved")
+
     // The same code naming a writer that holds the chat is not permanent: it keeps the gateway's error.
     gwRequest.mockRejectedValueOnce(
       Object.assign(new Error('writer held'), {
