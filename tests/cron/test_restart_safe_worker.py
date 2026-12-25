@@ -1501,3 +1501,23 @@ def test_external_worker_runs_with_the_dispatched_run_context(tmp_path, monkeypa
     assert scheduler._run_external_worker_payload(payload, tmp_path / "ready.json") is True
 
     assert run.call_args.kwargs["extra_prompt"] == "Event: check «probe»\nstatus down"
+
+
+def test_dispatching_run_writes_the_run_context_into_the_handoff_payload(tmp_path, monkeypatch):
+    """The other half: what ``run_one_job`` was given must be in the file the worker reads."""
+    from cron import scheduler
+    from gateway.systemd_scope import GatewayChildDispatch
+
+    monkeypatch.delenv("_HERMES_CRON_EXTERNAL_WORKER", raising=False)
+    monkeypatch.setattr(scheduler, "_get_hermes_home", lambda: tmp_path)
+    monkeypatch.setattr(
+        "gateway.systemd_scope.restart_safe_gateway_child_argv",
+        lambda command, **_: GatewayChildDispatch("scoped", ["scope", "--", *command]),
+    )
+    monkeypatch.setattr("cron.scheduler_worker_failure.record_unknown_worker_outcome", Mock(return_value=False))
+    _spawned, payloads, _handoff, _get = _stub_external_worker_launch(scheduler, monkeypatch)
+    job = {"id": "job-1", "execution_id": "exec-1", "prompt": "work"}
+
+    assert scheduler.run_one_job(job, extra_prompt="Event: status down") is True
+
+    assert payloads[0]["extra_prompt"] == "Event: status down"
