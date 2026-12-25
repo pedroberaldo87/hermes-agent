@@ -20,6 +20,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlun
 
 import anyio
 
+from hermes_constants import get_hermes_home
 from tools.mcp.auth import flows as _auth_flows
 from tools.mcp.auth import storage as _auth_storage
 from tools.mcp.auth.flows import OAuthNonInteractiveError, _is_interactive, force_interactive_oauth
@@ -415,8 +416,6 @@ def enforce_refresh_token_issuer(context: Any) -> None:
 
 
 def prepare_oauth_config(server_name: str, server_url: str, oauth_config: dict | None) -> tuple[dict, HermesTokenStorage]:
-    from hermes_constants import get_hermes_home
-
     cfg = dict(oauth_config or {})
     _auth_flows.apply_oauth_provider_defaults(cfg, server_name=server_name, server_url=server_url)
     # Bind the caller's profile home now: the SDK flow reads and writes this storage later, from
