@@ -957,7 +957,7 @@ def _print_nonretryable_auth_guidance(
     )
     if base_url_host_matches(str(base_url), "api.xiaomimimo.com"):
         # Token Plan keys get the same "Invalid API Key" body as a bad key on the pay-as-you-go host.
-        _vlines(agent, "      • Token Plan key (tp-…)? Set XIAOMI_BASE_URL to the Token Plan URL shown in the Xiaomi console.")
+        _vlines(agent, "      • Token Plan key (tp-…)? Set XIAOMI_BASE_URL or model.base_url to the Token Plan URL from the Xiaomi console.")
     if base_url_host_matches(str(base_url), "openrouter.ai"):
         _vlines(agent, "      • Check credits: https://openrouter.ai/settings/credits")
 
