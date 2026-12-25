@@ -1582,6 +1582,7 @@ def _check_plugin_stt_provider(provider: str) -> bool:
         return False
     try:
         from agent.transcription_registry import get_provider
+        # health: allow PLC0415 -- plugin machinery loads on first provider lookup, not with this module
         from hermes_cli.plugins import _ensure_plugins_discovered, rediscover_for_missing_provider
         _ensure_plugins_discovered()
         plugin_provider = get_provider(key)

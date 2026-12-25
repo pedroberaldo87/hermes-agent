@@ -536,6 +536,7 @@ def _build_no_backend_setup_message() -> str:
 def _get_plugin_provider(name: str, *, force: bool = False):
     """Discover plugins (local import: importing this module must not trigger discovery) and return the named provider."""
     from agent.image_gen_registry import get_provider  # ty: ignore[missing-module-member]  # dynamically exported by ProviderRegistry.export(globals())
+    # health: allow PLC0415 -- plugin machinery loads on first provider lookup, not with this module
     from hermes_cli.plugins import _ensure_plugins_discovered, rediscover_for_missing_provider
     if force:
         rediscover_for_missing_provider()

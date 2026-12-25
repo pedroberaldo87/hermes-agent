@@ -30,9 +30,10 @@ from hermes_constants import (
     PROFILE_ID_RE, get_hermes_home, get_process_hermes_home, hermes_home_key, named_profile_is_deleted,
 )
 from registration_lifecycle import replacement_coordinator
-from utils import env_var_enabled, file_signature
+from utils import env_var_enabled
 from hermes_cli.commands import registered_command_key
 from hermes_cli.config import get_config_path, load_config_readonly
+from hermes_cli.config_backend import config_version_or_none
 from hermes_cli.config_env_routing import note_loaded_plugin_env
 from hermes_cli.middleware import VALID_MIDDLEWARE
 from hermes_cli.plugin_capabilities import plugin_capability_granted
@@ -1589,11 +1590,7 @@ def rediscover_for_missing_provider() -> None:
     config.yaml stay as they are: a sweep unloads every plugin, and repeating it cannot find the name."""
     manager = get_plugin_manager()
     with _plugin_home_scope(manager.owner_home):
-        try:
-            config = file_signature(get_config_path().stat())
-        except OSError:
-            config = None
-        stamp = (plugin_tree_signature(), config)
+        stamp = (plugin_tree_signature(), config_version_or_none(get_config_path()))
     if stamp == manager.miss_sweep_stamp:
         return
     _ensure_plugins_discovered(force=True)
