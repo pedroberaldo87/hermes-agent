@@ -83,6 +83,28 @@ def test_session_reasoning_pick_replaces_a_marker_left_with_no_pin(monkeypatch, 
     assert session["composer_override_profile"] == {"model": "profile/model", "provider": "nous"}
 
 
+def test_session_reasoning_pick_does_not_mark_an_unmarked_pin_left_behind(monkeypatch, pick):
+    monkeypatch.setattr(server, "_config_model_target", lambda: ("new/model", "nous"))
+    session = _session("old/model", model_override={"model": "old/model", "provider": "nous"},
+                       config_model_seen=("new/model", "nous"))
+
+    pick(session)
+
+    assert session.get("composer_override_profile") is None
+
+
+def test_a_pick_made_before_the_build_beats_the_stored_level(monkeypatch, pick):
+    monkeypatch.setattr(server, "_config_model_target", lambda: ("profile/model", "nous"))
+    monkeypatch.setattr(server, "_overrides_have_routable_provider", lambda _overrides: True)
+    session = _session("profile/model", agent=None, resume_runtime_overrides={
+        "reasoning_config_override": {"enabled": True, "effort": "high"}})
+
+    pick(session)
+
+    kwargs = server._deferred_build_agent_kwargs(session, session_db=None)
+    assert kwargs["reasoning_config_override"]["effort"] == "medium"
+
+
 def test_session_reasoning_pick_after_a_failed_profile_model_switch_pins_nothing(monkeypatch, pick):
     def _refuse(*_args, **_kwargs):
         raise ValueError("no key for the new model")

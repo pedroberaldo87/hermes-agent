@@ -425,7 +425,9 @@ def _set_reasoning(rid, params, key, value, session):
             target = _config_model_target()  # ty: ignore[unresolved-reference]  # bound by method_ctx
             agent = session.get("agent")
             # The sync records a target before it tries the switch, so a failed one is told apart here.
-            adopted = session.get("config_model_seen") == target and session.get("config_model_unadopted") != target
+            # A pin with no marker (`/model --global`) outlives config changes, so that record says nothing of it.
+            adopted = (not session.get("model_override") and session.get("config_model_seen") == target
+                       and session.get("config_model_unadopted") != target)
             if agent is None or adopted or (
                     getattr(agent, "model", "") == target[0] and target[1] in ("", getattr(agent, "provider", ""))):
                 session["composer_override_profile"] = {"model": target[0], "provider": target[1]}

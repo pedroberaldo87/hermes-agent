@@ -108,6 +108,8 @@ def _deferred_build_agent_kwargs(current: dict, session_db) -> dict:
     resume_overrides = current.get("resume_runtime_overrides")
     if isinstance(resume_overrides, dict) and resume_overrides and _overrides_have_routable_provider(resume_overrides):
         kw.update(resume_overrides)
+        if (pick := current.get("create_reasoning_override")) is not None:
+            kw["reasoning_config_override"] = pick  # picked after the resume: newer than the stored level
     else:
         if override := current.get("model_override"):
             kw["model_override"] = override
