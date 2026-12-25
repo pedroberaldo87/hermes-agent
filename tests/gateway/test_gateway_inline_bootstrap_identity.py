@@ -83,6 +83,16 @@ def test_windows_venv_reentry_by_script_path_is_a_gateway(join: str) -> None:
     assert _hermes_holder_subcommand(command_line) == "gateway"
 
 
+def test_windows_backend_unwrap_keeps_a_unc_script_path() -> None:
+    """``backend_argv`` unescapes the parser's result itself: unescaping twice eats the UNC pair."""
+    from hermes_cli.gateway_migrate_backends_windows import backend_argv
+
+    script = r"\\server\share\hermes-agent\hermes_cli\main.py"
+    source = (f"import sys, runpy; sys.path.insert(0, 'x'); sys.argv = ['x']; "
+              f"runpy.run_path({script!r}, run_name='__main__')")
+    assert backend_argv([PY, "-I", "-c", source]) == [PY, script]
+
+
 @pytest.mark.parametrize("join", _JOINS)
 def test_bootstrap_argv_is_identity_only_for_the_process_running_it(join: str) -> None:
     store = [str(t) for t in _launchers.runtime_command(ROOT, ["gateway", "run"], python=Path(PY))]

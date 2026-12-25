@@ -116,9 +116,10 @@ def _bootstrap_entry(source: str, argv: list[str]) -> list[str] | None:
         return None
     target = match["target"]
     if kind == "path":
-        # The path is read out of a ``repr()`` literal, so a Windows separator is still escaped
-        # (``\\``, or ``//`` once a reader normalized it). A leading UNC pair survives.
-        target = re.sub(r"(?<!^)([\\/])\1+", r"\1", target)
+        # The path is read out of a ``repr()`` literal: a Windows separator a reader normalized to
+        # ``/`` is still doubled. A leading UNC pair survives. Raw backslashes are left to the reader
+        # (``gateway_migrate_backends_windows.backend_argv`` unescapes them itself).
+        target = re.sub(r"(?<!^)/{2,}", "/", target)
     if kind == "base64":
         import base64
         import binascii
