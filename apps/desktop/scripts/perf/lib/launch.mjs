@@ -124,7 +124,7 @@ export function assertGatewayConnected(connection, flags = {}) {
   }
 
   throw new Error(
-    'the spawned instance never connected to a gateway, so no scenario was measured. ' +
+    'the spawned instance never connected to a gateway, so no steady-state scenario was measured. ' +
       'A gateway already running on this host can block the isolated one: stop it, or pass --no-gate.'
   )
 }
