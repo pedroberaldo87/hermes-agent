@@ -293,10 +293,13 @@ export function paintCatalogPick(
       ? [{ models: [model], name: provider, slug: provider }]
       : []
 
+  // A later pick or rollback finds the rows painted here; they are still unread.
+  const read = own?.length && client.getQueryState(queryKey)?.dataUpdatedAt
+
   client.setQueryData<ModelOptionsResult>(
     queryKey,
     prev => ({ ...prev, provider, model, providers }),
-    own?.length ? undefined : { updatedAt: 0 }
+    read ? undefined : { updatedAt: 0 }
   )
 }
 

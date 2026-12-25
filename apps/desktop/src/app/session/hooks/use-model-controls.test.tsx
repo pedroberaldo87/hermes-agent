@@ -265,6 +265,10 @@ describe('useModelControls', () => {
     expect(queryClient.getQueryData(key)).toEqual({ model: 'gpt-5.5', provider: 'openai', providers })
     // Still stale: the next mount of the picker reads the draft's own catalog.
     expect(queryClient.getQueryState(key)?.dataUpdatedAt).toBe(0)
+
+    await act(() => result.current.selectModel({ model: 'gpt-5.5-mini', provider: 'openai' }))
+
+    expect(queryClient.getQueryState(key)?.dataUpdatedAt).toBe(0)
   })
 
   it('preserves a populated model catalog when painting a saved profile default', () => {
