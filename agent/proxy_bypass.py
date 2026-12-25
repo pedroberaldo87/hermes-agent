@@ -26,14 +26,21 @@ def first_proxy_env_value() -> str:
 
 
 def chromium_proxy_env(env: dict) -> dict:
-    """Copy of ``env`` whose ``socks5h://`` proxies read ``socks5://``. Chromium has no ``socks5h``
-    scheme (``ERR_NO_SUPPORTED_PROXIES``) and already resolves names at the SOCKS5 proxy. For the
-    Chromium process only: to curl and Python clients ``socks5://`` means local DNS."""
-    result = dict(env)
-    for key in PROXY_ENV_KEYS:
-        value = str(result.get(key) or "").strip()
-        if value.lower().startswith("socks5h://"):
-            result[key] = "socks5://" + value[len("socks5h://"):]
+    """``env`` for a Chromium process, a ``socks5h://`` proxy moved to ``SOCKS_SERVER``. Chromium on
+    Linux drops the scheme of ``all_proxy`` / ``http_proxy`` / ``https_proxy`` and dials an HTTP proxy;
+    ``SOCKS_SERVER`` (read only when those are unset) is its SOCKS5 variable and resolves names at the
+    proxy. Unchanged unless the proxy Chromium would pick is one ``socks5h://`` URL."""
+    def read(name: str) -> str:  # Chromium's lookup: this casing, else the other
+        return str(env.get(name, env.get(name.upper())) or "").strip()
+
+    values = [read("all_proxy")] if read("all_proxy") else [read("http_proxy"), read("https_proxy")]
+    chosen = {value for value in values if value}
+    proxy = chosen.pop() if len(chosen) == 1 else ""
+    if not proxy.lower().startswith("socks5h://"):
+        return env
+    shadowing = {"all_proxy", "http_proxy", "https_proxy", "ftp_proxy"}
+    result = {key: value for key, value in env.items() if key.lower() not in shadowing}
+    result.update(SOCKS_SERVER=proxy[len("socks5h://"):], SOCKS_VERSION="5")
     return result
 
 
