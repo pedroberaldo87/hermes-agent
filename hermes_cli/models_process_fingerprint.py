@@ -55,7 +55,7 @@ def _auth_store_catalog_part(provider: str, path: Path) -> str | None:
     from agent.credential_pool import STRATEGY_ROUND_ROBIN, get_pool_strategy
 
     try:
-        store = json.loads(path.read_text(encoding="utf-8"))
+        store = json.loads(path.read_text(encoding="utf-8-sig"))
         state = (store.get("providers") or {}).get(provider) or {}
         pool = (store.get("credential_pool") or {}).get(provider) or []
         # ``secret_fingerprint`` is all a borrowed (secret-manager, CLI) entry keeps of its secret.
