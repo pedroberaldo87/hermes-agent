@@ -13,6 +13,7 @@
 - ``expired_rules``: save an expired prompt's proposal as a rule for next time.
 - ``yolo``: the session ``/yolo`` toggle, restore and carry contract.
 - ``preapproved``: per-chat preapproved-only mode: refuse every prompt at once and list what was skipped.
+- ``plugin_rule``: the rule key a plugin approval is saved under.
 - ``clarify_gateway``: the gateway-side clarify queue; ``clarify_batch`` is a batch clarify's terminal result.
 - ``slash_confirm``: the gateway-side slash-command confirmation prompt.
 - ``human_input_hooks``: plugin observers for every wait on a person.

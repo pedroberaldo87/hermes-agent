@@ -12,7 +12,6 @@ call time; sibling-defined names are imported from their defining module.
 """
 
 from dataclasses import dataclass
-import hashlib
 import importlib
 import logging
 import os
@@ -51,6 +50,7 @@ from approval.floors import (
     _matching_permanent_allowlist_entry, _match_user_deny_rule, _sudo_stdin_block_result, _user_deny_block_result,
 )
 from approval.gateway_wait import _await_gateway_decision
+from approval.plugin_rule import plugin_rule_key
 from approval import preapproved
 from approval.provenance import allowlisted_result, nearest_saved_rule, preapproved_result, prompt_reason
 from approval.prompt import _present_with_selected_transport, _transport_choice, prompt_dangerous_approval
@@ -1768,10 +1768,7 @@ def request_tool_approval(tool_name: str, reason: str, *, rule_key: str = "", ap
     account known is one call at a time (``Effect.reusable``), and one whose account changed grants nothing.
     """
     description = reason or f"Plugin requires approval for {tool_name}"
-    # One grain for both entry points: the ``pre_tool_call`` directive already strips the key.
-    rule_key = (rule_key or "").strip()
-    if not rule_key:
-        rule_key = f"{tool_name}:{hashlib.sha256(description.encode('utf-8')).hexdigest()[:12]}"
+    rule_key = plugin_rule_key(tool_name, description, rule_key)
     grant_key = f"{rule_key}#{effect.fingerprint()}" if effect is not None else rule_key
     subject = f"Tool '{tool_name}' requires approval ({description})"
     # A plugin escalates when a person has to decide, so the unattended block offers neither another
