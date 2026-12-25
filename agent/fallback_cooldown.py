@@ -1,10 +1,12 @@
-"""Primary rate-limit cooldown arming and per-session model rejection markers, shared by the
-fallback walk (chat_completion_helpers) and restore_primary_runtime (agent_runtime_helpers)."""
+"""Primary rate-limit cooldown arming and lifting, and per-session model rejection markers, shared by
+the fallback walk (chat_completion_helpers) and restore_primary_runtime (agent_runtime_helpers)."""
 import logging
 import math
 import time
 import hermes_time
 
+from agent.credential_pool_model_cooldowns import model_cooldown_until
+from agent.credential_pool_selection import active_exhaustion
 from agent.error_classifier import FailoverReason
 
 logger = logging.getLogger(__name__)
@@ -149,6 +151,47 @@ def _mark_entitlement_rejected_model(agent, api_error) -> bool:
         "until restart. Switch to an entitled model via /model or `hermes model`."
     )
     return True
+
+
+_PRIMARY_SIBLING_CHECK_INTERVAL_S = 60.0
+
+
+def primary_sibling_credential_ready(agent, rt, matches_primary, load_primary_pool) -> bool:
+    """True when a running cooldown can be lifted: the primary pool benches one credential but another can
+    serve the primary model now.
+
+    ``_rate_limited_until`` is armed from one credential's reset and covers the whole session. Both halves are
+    required: with nothing benched, the pool recorded no limit and the session cooldown is the only guard.
+    Reads the store at most once per interval; fails closed.
+    """
+    # The restore rebinds only a pool that is attached. After a fallback that left none, it would retry the
+    # snapshot key, which may be the benched one, on every check.
+    if (getattr(agent, "_rate_limited_until", 0) <= hermes_time.deadline_clock()
+            or getattr(agent, "_credential_pool", None) is None):
+        return False
+    now = time.monotonic()
+    if now - getattr(agent, "_primary_sibling_checked_at", float("-inf")) < _PRIMARY_SIBLING_CHECK_INTERVAL_S:
+        return False
+    agent._primary_sibling_checked_at = now
+    try:
+        pool = load_primary_pool()  # fresh: accounts added or reset since the fallback count
+        if pool is None:
+            return False
+        model = str((rt or {}).get("model") or "").strip() or None
+        ready = pool.peek(model=model, endpoint_url=str((rt or {}).get("base_url") or "") or None)
+        if ready is None or not any(
+            entry.id != ready.id
+            # A cooldown still running: ``peek`` leaves an elapsed one marked exhausted.
+            and (active_exhaustion(entry, now=time.time(), sole=False) or model_cooldown_until(entry, model) is not None)
+            for entry in pool.entries()
+        ):
+            return False
+        if matches_primary(getattr(agent, "_credential_pool", None)):
+            agent._credential_pool = pool  # the attached copy predates the change
+        return True
+    except Exception:
+        logger.debug("Sibling credential check failed; keeping the cooldown", exc_info=True)
+        return False
 
 
 def primary_still_benched(agent) -> bool:
