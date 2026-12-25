@@ -25,7 +25,9 @@ def _bash(script: str, tmp_path: Path) -> subprocess.CompletedProcess[str]:
 
 
 def test_gh_route_exports_a_token_for_the_curl_recipes(tmp_path):
-    _stub(tmp_path, "gh", 'case "$1 $2" in "api user") echo octocat;; "auth token") echo example-token;; esac')
+    # Without --hostname, gh answers for its default host, which may be an Enterprise one.
+    _stub(tmp_path, "gh", 'case "$1 $2" in "api user") echo octocat;; "auth token") '
+          '[ "$3 $4" = "--hostname github.com" ] && echo example-token || echo enterprise-token;; esac')
 
     result = _bash(f'. "{SKILL}/scripts/gh-env.sh" >/dev/null; echo "$GH_AUTH_METHOD $GITHUB_TOKEN"', tmp_path)
 
