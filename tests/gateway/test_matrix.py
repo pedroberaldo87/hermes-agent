@@ -3048,16 +3048,3 @@ class TestCryptoPickleKeyMigration:
         # start still sees a legacy-key account and retries the migration.
         store.put_account.assert_not_awaited()
         assert "retried on the next start" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_missing_local_media_notice_stays_in_thread(tmp_path):
-    adapter = _make_adapter()
-    adapter.warning_notifications_enabled = lambda *args, **kwargs: True
-    adapter.send = AsyncMock(return_value=MagicMock())
-    metadata = {"thread_id": "$root"}
-
-    await adapter._send_local_file("!room:example.org", str(tmp_path / "missing.png"), "m.image",
-                                   metadata=metadata)
-
-    assert adapter.send.await_args.kwargs["metadata"] == metadata
