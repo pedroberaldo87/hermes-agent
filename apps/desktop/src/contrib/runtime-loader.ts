@@ -1055,7 +1055,8 @@ async function scanOnce(desktop: NonNullable<Window['hermesDesktop']>, reloadKno
     // No plugin roots (or no gateway yet) — nothing to reconcile; the next tick retries.
     if (String(error) !== reportedScanError) {
       reportedScanError = String(error)
-      console.warn('[plugins] disk plugin scan failed', error)
+      // error, not warn: the renderer console capture drops this warning from desktop.log.
+      console.error('[plugins] disk plugin scan failed', error)
     }
   }
 }

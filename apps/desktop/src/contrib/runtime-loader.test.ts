@@ -220,7 +220,8 @@ describe('watchRuntimePlugins when the root lookup rejects', () => {
     desktopPluginsRoot.mockRejectedValue(new Error('no handler'))
     readDir.mockResolvedValue({ entries: [] })
     watchDirectory.mockResolvedValue({ id: 'watch-1' })
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    // console.error is the level the renderer console capture writes to desktop.log.
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
     vi.resetModules()
@@ -235,10 +236,10 @@ describe('watchRuntimePlugins when the root lookup rejects', () => {
       await vi.advanceTimersByTimeAsync(30_000)
 
       expect(watchDirectory).toHaveBeenCalledWith('/local/.hermes/desktop-plugins')
-      expect(warn).toHaveBeenCalledWith('[plugins] disk plugin scan failed', expect.any(Error))
+      expect(error).toHaveBeenCalledWith('[plugins] disk plugin scan failed', expect.any(Error))
     } finally {
       vi.useRealTimers()
-      warn.mockRestore()
+      error.mockRestore()
     }
   })
 })
