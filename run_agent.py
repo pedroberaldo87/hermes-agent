@@ -1142,13 +1142,13 @@ class AIAgent(
         from tools.todo_tool import MAX_TODO_RESULT_CHARS
 
         store = agent_interface(self)
-        if store is None or not self.session_id:
+        if store is None or not self.session_id:  # ty: ignore[missing-attribute]  # set by init_agent
             return None
         try:
-            content = store.messages.latest_todo_result(self.session_id, max_chars=MAX_TODO_RESULT_CHARS)
+            content = store.messages.latest_todo_result(self.session_id, max_chars=MAX_TODO_RESULT_CHARS)  # ty: ignore[missing-attribute]
             data = json.loads(content) if content else None
         except Exception:
-            logger.debug("Persisted todo result unavailable for session=%s", self.session_id, exc_info=True)
+            logger.debug("Persisted todo result unavailable for session=%s", self.session_id, exc_info=True)  # ty: ignore[missing-attribute]
             return None
         if isinstance(data, dict) and isinstance(data.get("todos"), list):
             return data["todos"], data.get("revision", 1)
