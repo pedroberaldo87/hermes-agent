@@ -1771,7 +1771,7 @@ def _verify_relaunched_gateways_alive(token: dict, profiles: dict, unmapped: lis
     Vouched PIDs are persisted so a death AFTER updater exit is reported by the next CLI invocation.
     *vouched* holds the PIDs an earlier pass credited: no unmapped entry may claim one again, and
     this pass's are added to it."""
-    vouched = set() if vouched is None else vouched
+    credited: set = set() if vouched is None else vouched
     with _abort_on_error("Could not load Windows gateway liveness helpers"):
         from gateway.status import _pid_exists
         from hermes_cli import gateway_windows
@@ -1782,7 +1782,7 @@ def _verify_relaunched_gateways_alive(token: dict, profiles: dict, unmapped: lis
     targets: list[tuple[tuple[str, Any], Callable[..., Any], bool]] = [(("profile", name), lambda _scan, h=Path(get_profile_dir(name)), o=int(old_pid): gateway_windows._live_gateway_pids(
         home=h, pid_filter=lambda ps: [p for p in ps if int(p) != o]), True) for name, old_pid in sorted(profiles.items())]
     targets += [(("unmapped", i), lambda scan, f=_unmapped_ready_filter(entry, taken): f(
-        [p for p in scan() if p not in vouched]), False) for i, entry in enumerate(unmapped)]
+        [p for p in scan() if p not in credited]), False) for i, entry in enumerate(unmapped)]
     ready = _poll_until_ready(targets, deadline, taken, respawn_window=_RELAUNCH_VERIFY_TIMEOUT_S)
     ready_profiles = [name for name in sorted(profiles) if ("profile", name) in ready]
     ready_unmapped = [entry for i, entry in enumerate(unmapped) if ("unmapped", i) in ready]
@@ -1792,10 +1792,10 @@ def _verify_relaunched_gateways_alive(token: dict, profiles: dict, unmapped: lis
     token["relaunched_profiles"] = ready_profiles
     token["profiles"] = {n: pid for n, pid in (token.get("profiles") or {}).items() if n not in ready_profiles}
     token["unmapped"] = [u for u in (token.get("unmapped") or []) if u not in ready_unmapped]
-    vouched.update(ready_pids)
+    credited.update(ready_pids)
     if ready_pids:
         with suppress(Exception):
-            gateway_windows._write_start_attestation(sorted(vouched), "post-update relaunch")
+            gateway_windows._write_start_attestation(sorted(credited), "post-update relaunch")
     if ready_profiles:
         print(f"\n  ✓ Restarting Windows gateway profile(s): {', '.join(ready_profiles)}")
     if ready_unmapped:
