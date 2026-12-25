@@ -554,15 +554,6 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
         from gateway.status import _pid_exists
         return _pid_exists(pid)
 
-    @staticmethod
-    def _safe_host_start_time(pid: Optional[int]) -> Optional[int]:
-        """Kernel start ticks for a host PID, or None when unavailable."""
-        try:
-            from gateway.status import get_process_start_time
-            return get_process_start_time(pid) if pid else None
-        except Exception:
-            return None
-
     @classmethod
     def _host_pid_is_ours(cls, pid: Optional[int], expected_start: Optional[int]) -> bool:
         """True only if ``pid`` is alive AND still the process we spawned.

@@ -29,6 +29,15 @@ class ProcessTerminationMixin:
         except Exception:
             return False
 
+    @staticmethod
+    def _safe_host_start_time(pid: Optional[int]) -> Optional[int]:
+        """Kernel start ticks for a host PID, or None when unavailable."""
+        try:
+            from gateway.status import get_process_start_time
+            return get_process_start_time(pid) if pid else None
+        except Exception:
+            return None
+
     @classmethod
     def _terminate_host_pid(cls, pid: int, expected_start: Optional[int] = None) -> None:
         """Terminate a host-visible PID and its descendants.
