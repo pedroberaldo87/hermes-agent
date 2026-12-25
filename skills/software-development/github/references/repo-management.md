@@ -116,7 +116,7 @@ curl -s -X POST \
   -d '{"name": "my-new-project", "private": false}'
 
 cd /path/to/existing/project
-git init
+git -c init.defaultBranch=main init  # the push below names "main"
 git add .
 git commit -m "Initial commit"
 git remote add origin https://github.com/$GH_USER/my-new-project.git
