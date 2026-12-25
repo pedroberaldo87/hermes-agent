@@ -432,13 +432,14 @@ def test_undated_index_failure_names_the_index_not_a_conflict():
     assert isinstance(classify_uv_failure("lock", 1, conflict), ResolutionConflict)
 
 
-def test_schannel_revocation_failure_names_the_git_setting():
+@pytest.mark.parametrize("error", ["CRYPT_E_NO_REVOCATION_CHECK (0x80092012)", "Unknown error (0x80092012)"])
+def test_schannel_revocation_failure_names_the_git_setting(error):
     """Regression for #173755."""
     from pm.workspace import ResolutionConflict, classify_uv_failure
 
     output = ("  x Failed to download and build `psutil @ git+https://github.com/giampaolo/psutil.git`\n"
               "  fatal: unable to access 'https://github.com/giampaolo/psutil.git/': schannel: next\n"
-              "  InitializeSecurityContext failed: CRYPT_E_NO_REVOCATION_CHECK (0x80092012)\n"
+              f"  InitializeSecurityContext failed: {error}\n"
               "  - The revocation function was not able to check revocation for the certificate.")
     err = classify_uv_failure("lock", 1, output)
     assert not isinstance(err, ResolutionConflict)

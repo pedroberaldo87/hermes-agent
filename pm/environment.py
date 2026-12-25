@@ -76,7 +76,8 @@ GIT_FETCH_ATTEMPTS = 3
 
 # schannel (Git for Windows) hard-fails when it cannot reach the certificate's revocation endpoints,
 # typically behind TLS interception or a firewall. Turning that check off is the user's decision.
-_SCHANNEL_REVOCATION_MARKERS = ("crypt_e_no_revocation_check", "crypt_e_revocation_offline")
+# Older Git for Windows builds print only the number, as "Unknown error (0x80092012)".
+_SCHANNEL_REVOCATION_MARKERS = ("crypt_e_no_revocation_check", "crypt_e_revocation_offline", "0x80092012", "0x80092013")
 SCHANNEL_REVOCATION_HINT = ("Git for Windows could not check the server certificate's revocation status (a proxy or "
                             "firewall may be blocking it). If you trust this network, run `git config --global "
                             "http.schannelCheckRevoke false` and retry; certificates are still verified, only the "
