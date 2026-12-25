@@ -597,9 +597,10 @@ def _pool_error_context(agent, classified: Any, error_context: Any) -> Any:
     """What the credential pool sees: a plan limit (usage-window 402) benches only the refused model on the
     credential, until its reset; a model sold on usage credits is marked as such; every other failure passes the error
     context through unchanged."""
-    if (getattr(classified, "error_context", None) or {}).get("usage_credits"):
+    verdict_context = getattr(classified, "error_context", None) or {}
+    if verdict_context.get("usage_credits"):
         return {**(error_context if isinstance(error_context, dict) else {}), "usage_credits": True}
-    if not (getattr(classified, "error_context", None) or {}).get("usage_window"):
+    if not verdict_context.get("usage_window"):
         return error_context
     return {**(error_context if isinstance(error_context, dict) else {}), "usage_window": True,
             **_usage_window_reset_context(agent)}
