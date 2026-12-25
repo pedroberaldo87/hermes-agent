@@ -22,10 +22,11 @@ import secrets
 import subprocess
 import threading
 import time
+import urllib.error
 from collections import OrderedDict
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from hermes_constants import get_hermes_home
 from utils import atomic_json_write, base_url_host_matches, base_url_hostname
@@ -1007,6 +1008,23 @@ def refresh_anthropic_token_for_failed_key(failed_api_key: str) -> Optional[str]
     if isinstance(creds, dict) and creds.get("accessToken") == token and creds.get("refreshToken"):
         return _refresh_oauth_token(creds)
     return None
+
+
+def get_anthropic_oauth_page(get_json: Callable[..., Any], url: str, *, timeout: float, headers: dict[str, str]) -> Any:
+    """``get_json``, refreshing the OAuth login once when the official catalog answers 401: the pool
+    token is resolved read-only, so discovery can be handed an expired one. *headers* keeps the new bearer."""
+    try:
+        return get_json(url, timeout=timeout, headers=headers)
+    except urllib.error.HTTPError as http_err:
+        bearer = headers.get("Authorization", "").removeprefix("Bearer ")
+        official = url.startswith("https://") and base_url_host_matches(url, "api.anthropic.com")
+        if not (http_err.code == 401 and bearer and official):
+            raise
+        refreshed = refresh_anthropic_token_for_failed_key(bearer)
+        if not refreshed:
+            raise
+        headers["Authorization"] = f"Bearer {refreshed}"
+        return get_json(url, timeout=timeout, headers=headers)
 
 
 def _available_anthropic_token(token: Optional[str], model: Optional[str]) -> Optional[str]:
