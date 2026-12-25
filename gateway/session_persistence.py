@@ -604,7 +604,7 @@ class SessionPersistenceMixin(SessionStoreHost):
     def _fallback_chat_labels(self) -> dict:
         """Labels observed with no database handle, kept beside the JSONL routing fallback."""
         try:
-            data = json.loads((Path(self.sessions_dir) / _CHAT_LABELS_FALLBACK).read_text(encoding="utf-8"))
+            data = json.loads((Path(self.sessions_dir) / _CHAT_LABELS_FALLBACK).read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             return {}
         return data if isinstance(data, dict) else {}
