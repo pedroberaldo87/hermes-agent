@@ -106,6 +106,35 @@ def test_an_opening_no_reply_line_is_dropped_on_both_delivery_paths():
 
 
 @pytest.mark.asyncio
+async def test_cursorless_preview_never_sends_the_opening_marker_alone():
+    """The redaction hold can settle a frame right after the marker line; with no cursor to
+    follow it, that frame must not go out as a bare ``NO_REPLY``."""
+    adapter = _make_adapter()
+    consumer = GatewayStreamConsumer(
+        adapter, "chat_1", StreamConsumerConfig(edit_interval=0.01, buffer_threshold=1, cursor=""))
+    seen = []
+    decide = consumer._should_edit
+
+    def recording(tick):
+        seen.append(consumer._accumulated)
+        return decide(tick)
+
+    consumer._should_edit = recording
+    task = asyncio.create_task(consumer.run())
+    # "Authorization" may be a header label, so the redactor holds it back.
+    for delta in ("NO_REPLY\n\n", "Authorization"):
+        consumer.on_delta(delta)
+        await async_wait_until(lambda d=delta: sum(b.endswith(d) for b in seen) >= 2, timeout=5)
+    consumer.on_delta(" is checked first.")
+    consumer.finish()
+    await asyncio.wait_for(task, 5)
+
+    frames = _sent_and_edited(adapter)
+    assert not [f for f in frames if "NO_REPLY" in f], frames
+    assert frames[-1] == "Authorization is checked first."
+
+
+@pytest.mark.asyncio
 async def test_final_send_drops_an_opening_no_reply_line(monkeypatch, tmp_path):
     from unittest.mock import AsyncMock
 

@@ -869,10 +869,10 @@ class GatewayStreamConsumer(StreamTransportMixin, StreamFallbackMixin, StreamThi
         # only strips complete deliverable tags, so a half-streamed one would be shown, and
         # a media-only reply cleans to "" at finish, which never edits the bubble away.
         cleaned = self._display_text(self._accumulated)
-        # The frame is the settled prefix: it can end inside a directive the buffer has completed.
+        # The frame is the settled prefix: it can end inside a directive, or on a bare opening marker line.
         settled = self._redact_settled_text(done=False)
         frame = self._display_text(self._accumulated[:settled])
-        return (should_edit and not _is_partial_silence_marker(cleaned)
+        return (should_edit and not _is_partial_silence_marker(cleaned) and not _is_partial_silence_marker(frame)
                 # Raw buffer: the cleaner already drops a COMPLETE trailing marker, but an interim
                 # frame carries the cursor after it, which hides the marker from the cleaner.
                 and not _ends_with_partial_silence_marker(self._accumulated)
