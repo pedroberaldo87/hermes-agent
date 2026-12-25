@@ -114,9 +114,13 @@ def pip_conf_index_url(env: Mapping[str, str]) -> str | None:
     return _pip_conf_global(env, "index-url")
 
 
-def pip_conf_extra_index_urls(env: Mapping[str, str]) -> str | None:
-    """pip.conf's ``extra-index-url`` entries (one per line or space-separated), as uv lists them."""
-    return " ".join((_pip_conf_global(env, "extra-index-url") or "").split()) or None
+_PYPI_INDEX = "https://pypi.org/simple"
+
+
+def pip_conf_lists_pypi_as_extra(env: Mapping[str, str]) -> bool:
+    """Whether pip.conf's ``extra-index-url`` (one per line or space-separated) names public PyPI."""
+    entries = (_pip_conf_global(env, "extra-index-url") or "").split()
+    return any(url.rstrip("/") == _PYPI_INDEX for url in entries)
 
 
 NPM_PUBLIC_REGISTRY = "https://registry.npmjs.org/"
@@ -257,9 +261,10 @@ def bridged_index_settings(ambient: Mapping[str, str]) -> dict[str, str]:
     """The uv index/transport settings *ambient* asks for, pip knobs translated.
 
     ``PIP_INDEX_URL`` beats pip.conf, as in pip; any explicit uv index knob beats both.
-    pip.conf's extra indexes travel with a bridged primary index, unless a pip or uv variable
-    names its own. Alone (Raspberry Pi OS ships piwheels that way) they stay out: uv would
-    consult them before PyPI.
+    Of pip.conf's extra indexes only public PyPI is bridged, next to a bridged primary index
+    and unless a pip or uv variable names its own. uv consults an extra index first and stops
+    there once it has the package name, so a partial one (PyTorch, piwheels) would hide the
+    versions a complete primary index carries; pip merges them all instead.
     """
     settings = {key: value for key, value in ambient.items() if is_forwarded(key)}
     conf_applies = not any(settings.get(key) for key in _UV_INDEX_KNOBS)
@@ -272,7 +277,6 @@ def bridged_index_settings(ambient: Mapping[str, str]) -> dict[str, str]:
         if value and not settings.get(uv_key):
             settings[uv_key] = value
     if conf_applies and settings.get("UV_INDEX_URL") and not settings.get("UV_EXTRA_INDEX_URL"):
-        extra = pip_conf_extra_index_urls(ambient)
-        if extra:
-            settings["UV_EXTRA_INDEX_URL"] = extra
+        if pip_conf_lists_pypi_as_extra(ambient):
+            settings["UV_EXTRA_INDEX_URL"] = _PYPI_INDEX
     return settings

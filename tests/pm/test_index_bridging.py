@@ -104,18 +104,17 @@ def test_pip_conf_is_bridged_only_when_uv_has_no_index(clean_index_env, monkeypa
     assert "UV_INDEX_URL" not in env
 
 
-def test_pip_conf_extra_indexes_reach_uv(clean_index_env, monkeypatch):
+def test_pip_conf_bridges_only_public_pypi_from_extra_indexes(clean_index_env, monkeypatch):
     pip_conf = clean_index_env / "pip.conf"
+    # A partial mirror as primary, with PyPI listed to fill the gaps (#144691).
     pip_conf.write_text(
         "[global]\nindex-url = https://wheels.example/simple\n"
-        "extra-index-url =\n    https://mirror.example/simple\n    https://pypi.example/simple\n",
+        "extra-index-url =\n    https://more-wheels.example/simple\n    https://pypi.org/simple/\n",
         encoding="utf-8",
     )
     monkeypatch.setenv("PIP_CONFIG_FILE", str(pip_conf))
 
-    assert _base_environment()["UV_EXTRA_INDEX_URL"] == (
-        "https://mirror.example/simple https://pypi.example/simple"
-    )
+    assert _base_environment()["UV_EXTRA_INDEX_URL"] == "https://pypi.org/simple"
 
     monkeypatch.setenv("PIP_EXTRA_INDEX_URL", "https://env.example/simple")
     assert _base_environment()["UV_EXTRA_INDEX_URL"] == "https://env.example/simple"
@@ -124,10 +123,16 @@ def test_pip_conf_extra_indexes_reach_uv(clean_index_env, monkeypatch):
     monkeypatch.setenv("UV_DEFAULT_INDEX", "https://explicit.example/simple")
     assert "UV_EXTRA_INDEX_URL" not in _base_environment()
 
-    # Without a replaced primary index, uv would put the extra one ahead of PyPI.
+    # A complete primary with a partial extra: uv would consult the partial one first.
     monkeypatch.delenv("UV_DEFAULT_INDEX")
-    pip_conf.write_text("[global]\nextra-index-url = https://wheels.example/simple\n", encoding="utf-8")
-    assert "UV_EXTRA_INDEX_URL" not in _base_environment()
+    pip_conf.write_text(
+        "[global]\nindex-url = https://mirror.example/simple\n"
+        "extra-index-url = https://wheels.example/simple\n",
+        encoding="utf-8",
+    )
+    env = _base_environment()
+    assert env["UV_INDEX_URL"] == "https://mirror.example/simple"
+    assert "UV_EXTRA_INDEX_URL" not in env
 
 
 def test_streamed_runs_do_not_request_uv_debug_output(tmp_path, monkeypatch):
