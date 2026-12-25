@@ -433,6 +433,17 @@ class TestAgentCannotSetModelPin:
         assert CRONJOB_SCHEMA["parameters"]["additionalProperties"] is False
 
 
+    def test_tool_call_keeps_compat_names_and_refuses_invented_ones(self):
+        """``tool_call`` validates with jsonschema, so the closed schema is enforced there."""
+        import tools.schemas  # registers the built-in tools
+        from tools.deferral import validate_deferred_call_args
+
+        compat = {"action": "pause", "job_id": "x", "reason": "away"}
+        assert validate_deferred_call_args("cronjob_manage", compat) is None
+        refusal = validate_deferred_call_args("cronjob_manage", {"action": "list", "interval": "1h"})
+        assert json.loads(refusal)["constraint"] == "additionalProperties"
+
+
     def test_handler_update_leaves_user_pin_untouched(self):
         """An update through the agent handler must not clear or change a
         user-set pin (grandfathered agent-era pins included)."""

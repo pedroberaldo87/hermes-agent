@@ -188,9 +188,14 @@ def validate_deferred_call_args(name: str, args: dict[str, Any]) -> Optional[str
             return None
         validator_cls = validator_for(validation_schema)
         validator_cls.check_schema(validation_schema)
-        errors = validator_cls(validation_schema).iter_errors(candidate_args)
         entry = _registry.get_entry(name)
-        if entry is not None and _registry.is_builtin(entry):
+        builtin = entry is not None and _registry.is_builtin(entry)
+        if builtin and params.get("additionalProperties") is False:
+            # A built-in handler also takes its compat names, which a closed schema does not offer.
+            candidate_args = {key: value for key, value in candidate_args.items()
+                              if key in params.get("properties", {}) or key not in entry.compat_args}
+        errors = validator_cls(validation_schema).iter_errors(candidate_args)
+        if builtin:
             own_parameters = entry.schema.get("parameters")
             errors = (error for error in errors if not _handler_applies_the_limit(error, own_parameters))
         validation_error = best_match(errors)
