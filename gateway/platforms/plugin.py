@@ -27,6 +27,7 @@ from gateway.platforms.access_policy_mixin import OwnAccessPolicyMixin
 from gateway.platforms.base import (
     AudioFormat, BasePlatformAdapter, ExecApprovalPrompt, SendResult, StreamingTTSHandle,
 )
+from gateway.platforms.base_post_delivery import withhold_current_delivery
 from gateway.platforms.event import MessageEvent, MessageType, ProcessingOutcome
 from gateway.platforms.helpers import authorization_ready
 from gateway.platforms.plugin_send import send_opus, sender_facts
@@ -267,6 +268,8 @@ class PluginAdapter(BasePlatformAdapter):
                                    metadata: Any) -> SendResult:
         # A transport that splits long text gets all of it; any other gets what fits beside the notice.
         body = content if self.splits_long_messages else content[:3500]
+        if len(body) < len(content):
+            withhold_current_delivery()
         text = self.warning_text(t("gateway.notify.plain_fallback_prefix", content=body), body,
                                  chat_id=chat_id, metadata=metadata)
         return await self._deliver(chat_id, text, reply_to, metadata, plain_text=True)

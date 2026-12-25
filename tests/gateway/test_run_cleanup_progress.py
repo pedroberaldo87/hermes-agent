@@ -446,6 +446,27 @@ async def test_a_partial_or_replaced_delivery_is_incomplete_although_it_reports_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("length, cut", [(3500, False), (3501, True)])
+async def test_a_plain_text_fallback_that_cuts_the_reply_is_incomplete(monkeypatch, length, cut):
+    """The fallback after a refused formatted send keeps only the first 3500 characters."""
+    from gateway.platforms.base import SendResult
+    from gateway.platforms.base_post_delivery import delivery_verdict
+
+    adapter = CleanupCaptureAdapter()
+    send = adapter.send
+    refusals = [SendResult(success=False, error="bad request: can't parse entities")]
+
+    async def refuse_first(chat_id, content, reply_to=None, metadata=None):
+        return refusals.pop() if refusals else await send(chat_id, content, reply_to, metadata)
+
+    monkeypatch.setattr(adapter, "send", refuse_first)
+    with delivery_verdict() as verdict:
+        result = await adapter._send_with_retry("-1001", "x" * length)
+    assert result.success
+    assert verdict.incomplete is cut
+
+
+@pytest.mark.asyncio
 async def test_an_attachment_dropped_in_staging_marks_the_delivery_incomplete():
     """A file dropped before upload has no send result, yet the reply did not fully arrive."""
     from gateway.platforms.base import MessageEvent, _ExtractedResponse
