@@ -49,6 +49,10 @@ import { usePageHeader } from "@/contexts/usePageHeader";
 import { cn, themedBody } from "@/lib/utils";
 import { errorMessage } from "@/lib/api-error";
 import { ProfileCreationReceipt, type CreationReceipt } from "./ProfileCreationReceipt";
+import {
+  useCreateModelChoices,
+  useEditModelChoices,
+} from "./ProfilesPage/model-choices";
 import { ActiveProfileBanner, UnfinishedDeletesNotice } from "./ProfilesNotices";
 
 
@@ -341,14 +345,8 @@ export default function ProfilesPage() {
   const [creating, setCreating] = useState(false);
   // Model picker (lazy-loaded the first time a picker is opened). modelChoice
   // is a "slug\u0000model" key, or "" to inherit from clone/default.
-  const [modelChoices, setModelChoices] = useState<
-    { provider: string; model: string; label: string }[] | null
-  >(null);
-  const modelChoicesLoading = useRef(false);
-  // The model editor lists the edited profile's own catalog, not the one above.
-  const [editModelChoices, setEditModelChoices] =
-    useState<typeof modelChoices>(null);
-  const activeModelRequest = useRef<string | null>(null);
+  const { modelChoices, loadModelChoices } = useCreateModelChoices();
+  const { editModelChoices, loadEdit, dropEdit } = useEditModelChoices();
   const [modelChoice, setModelChoice] = useState("");
   const closeCreateModal = useCallback(() => setCreateModalOpen(false), []);
   const createModalRef = useModalBehavior({
@@ -391,32 +389,6 @@ export default function ProfilesPage() {
 
   const modelKey = (provider: string | null, model: string | null) =>
     provider && model ? `${provider}\u0000${model}` : "";
-
-  const fetchModelChoices = useCallback(async (profile?: string) => {
-    const res = await api.getModelOptions(profile);
-    const flat: { provider: string; model: string; label: string }[] = [];
-    for (const prov of res.providers ?? []) {
-      for (const m of prov.models ?? []) {
-        flat.push({
-          provider: prov.slug,
-          model: m,
-          label: `${prov.name} · ${m}`,
-        });
-      }
-    }
-    return flat;
-  }, []);
-
-  const loadModelChoices = useCallback(() => {
-    if (modelChoices !== null || modelChoicesLoading.current) return;
-    modelChoicesLoading.current = true;
-    fetchModelChoices()
-      .then(setModelChoices)
-      .catch(() => setModelChoices([]))
-      .finally(() => {
-        modelChoicesLoading.current = false;
-      });
-  }, [fetchModelChoices, modelChoices]);
 
   const load = useCallback(() => {
     Promise.all([api.getProfiles(), api.getActiveProfile().catch(() => null)])
@@ -541,11 +513,11 @@ export default function ProfilesPage() {
   const closeEditor = useCallback(() => {
     activeSoulRequest.current = null;
     activeDescRequest.current = null;
-    activeModelRequest.current = null;
+    dropEdit();
     setEditingModelFor(null);
     setEditingDescFor(null);
     setEditingSoulFor(null);
-  }, []);
+  }, [dropEdit]);
 
   const openSoulEditor = useCallback(
     async (name: string) => {
@@ -680,18 +652,9 @@ export default function ProfilesPage() {
       setEditingDescFor(null);
       setEditingModelFor(p.name);
       setModelEditChoice(modelKey(p.provider, p.model));
-      setEditModelChoices(null);
-      activeModelRequest.current = p.name;
-      fetchModelChoices(p.name)
-        .catch(() => [])
-        .then((choices) => {
-          // A slow reply for a previously opened profile must not land here.
-          if (activeModelRequest.current === p.name) {
-            setEditModelChoices(choices);
-          }
-        });
+      loadEdit(p.name);
     },
-    [closeEditor, editingModelFor, fetchModelChoices],
+    [closeEditor, editingModelFor, loadEdit],
   );
 
   const handleSaveModel = async (name: string) => {
