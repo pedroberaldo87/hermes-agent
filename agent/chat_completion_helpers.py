@@ -129,9 +129,7 @@ class ProviderStreamError(Exception):
 
 
 def _status_code_from_value(value: Any) -> Optional[int]:
-    """HTTP *error* status (400-599) carried by a stream error event. A relay's ``code: 200`` is not
-    one, and reading it as a status hides a disconnect from the classifier."""
-    if isinstance(value, int) and 400 <= value < 600:
+    if isinstance(value, int) and 400 <= value < 600:  # errors only: a 200 would hide a disconnect
         return value
     if not isinstance(value, str):
         return None
