@@ -21,6 +21,12 @@ export interface BackendConnectionState<TProcess, TConnection> {
   isCurrentAttempt(attempt: BackendConnectionAttempt<TConnection>): boolean
   assertCurrentAttempt(attempt: BackendConnectionAttempt<TConnection>): void
   successorOf(attempt: BackendConnectionAttempt<TConnection>): Promise<TConnection> | null
+  joinSuccessor(
+    attempt: BackendConnectionAttempt<TConnection>,
+    error: unknown,
+    requestedProfile?: string,
+    inheritsPrimary?: boolean
+  ): Promise<TConnection>
   attachProcess(attempt: BackendConnectionAttempt<TConnection>, process: TProcess): BackendProcessOwner<TProcess> | null
   claimProcess(
     attempt: BackendConnectionAttempt<TConnection>,
@@ -104,6 +110,30 @@ export function createBackendConnectionState<TProcess, TConnection>(): BackendCo
     /** The newer attempt that took over from a superseded one, or null when there is none to join. */
     successorOf(attempt: BackendConnectionAttempt<TConnection>): Promise<TConnection> | null {
       return attempt.generation !== generation ? promise : null
+    },
+
+    /** A superseded attempt is a hand-off, not a boot failure: its callers get the replacement's outcome. */
+    async joinSuccessor(
+      attempt: BackendConnectionAttempt<TConnection>,
+      error: unknown,
+      requestedProfile?: string,
+      inheritsPrimary?: boolean
+    ): Promise<TConnection> {
+      const successor = this.successorOf(attempt)
+
+      if (!successor) {
+        throw error
+      }
+
+      const connection = await successor
+      const answered = (connection as { profile?: string } | null | undefined)?.profile
+
+      // An explicitly named profile must not be answered with another one.
+      if (requestedProfile && !inheritsPrimary && answered !== requestedProfile) {
+        throw error
+      }
+
+      return connection
     },
 
     attachProcess(

@@ -10962,22 +10962,7 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false, m
     return { ...connection, profile: primaryProfile, logs: hermesLog.slice(-80), ...getWindowState() }
   })().catch(async error => {
     if (!backendConnectionState.clearPromiseForAttempt(connectionAttempt)) {
-      // A superseded attempt is a hand-off, not a boot failure: its callers
-      // get the outcome of the attempt that replaced it.
-      const successor = backendConnectionState.successorOf(connectionAttempt)
-
-      if (!successor) {
-        throw error
-      }
-
-      const connection = await successor
-
-      // An explicitly named profile must not be answered with another one.
-      if (requestedProfile && !inheritsPrimary && connection?.profile !== requestedProfile) {
-        throw error
-      }
-
-      return connection
+      return backendConnectionState.joinSuccessor(connectionAttempt, error, requestedProfile, inheritsPrimary)
     }
 
     // The startup attempt this pin belongs to is being torn down: release its
