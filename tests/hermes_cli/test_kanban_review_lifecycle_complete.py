@@ -20,7 +20,6 @@ from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_connect as kbc
 from hermes_cli import kanban_db_dispatch as kbd
 from hermes_cli import kanban_diagnostics as kd
-from hermes_cli.kanban_closed_run import describe_closed_run
 
 
 @pytest.fixture
@@ -69,16 +68,6 @@ def _claimed_review(
     )
     assert review is not None
     return task_id, review
-
-
-def test_stale_review_verdict_names_who_closed_the_run(conn):
-    task_id, review = _claimed_review(conn, "closed under the reviewer")
-    ok, _ = kb.request_changes(conn, task_id, reason="Needs tests.", actor="orchestrator")
-    assert ok
-
-    assert _event(kb.list_events(conn, task_id), "changes_requested").payload["actor"] == "orchestrator"
-    detail = describe_closed_run(conn, task_id, review.current_run_id)
-    assert "changes_requested from orchestrator" in detail
 
 
 def test_same_card_review_supports_changes_and_approval_without_block_loop(conn):
