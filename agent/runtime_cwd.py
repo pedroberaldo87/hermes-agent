@@ -81,7 +81,7 @@ def _backend_is_local() -> bool:
         from terminal_backends.terminal_scope import terminal_env
 
         return (terminal_env("TERMINAL_ENV") or "local").strip().lower() == "local"
-    except Exception:
+    except Exception:  # health: allow BLE001 -- only picks a log level; an unreadable scope must still warn, not raise
         return True
 
 
