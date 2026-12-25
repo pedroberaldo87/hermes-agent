@@ -487,18 +487,21 @@ def _sync_agent_model_with_config(sid: str, session: dict) -> None:
     seen = session.get("config_model_seen")
     if target == seen:
         return
-    superseded_pin = None
+    composer_profile = session.get("composer_override_profile")
+    pinned_profile = (
+        str(composer_profile.get("model") or "").strip(),
+        str(composer_profile.get("provider") or "").strip(),
+    ) if isinstance(composer_profile, dict) else None
+    stale_marker = pinned_profile not in (None, target)
     if session.get("model_override"):
-        composer_profile = session.get("composer_override_profile")
-        pinned_profile = (
-            str(composer_profile.get("model") or "").strip(),
-            str(composer_profile.get("provider") or "").strip(),
-        ) if isinstance(composer_profile, dict) else None
-        if pinned_profile is None or pinned_profile == target:
+        if not stale_marker:
             return
+        session.pop("model_override")
+    if stale_marker:
         # A later profile edit supersedes the canonical chat's explicit pick. Clearing both fields lets
         # the normal config-sync path switch now and prevents the old composer pick resurfacing on rebuild.
-        superseded_pin = session.pop("model_override"), composer_profile
+        # A reasoning pick's marker has no pin beside it and goes too, or it would pin the model adopted
+        # here if the profile ever went back.
         session["composer_override_profile"] = None
     # Record first so a broken config gets one attempt per edit, not per turn.
     session["config_model_seen"] = target
@@ -507,7 +510,7 @@ def _sync_agent_model_with_config(sid: str, session: dict) -> None:
     # Already on the configured model (resumed before first sync, or a config revert after
     # a failed switch): adopt without switching.
     if model == getattr(agent, "model", "") and (not provider or provider == getattr(agent, "provider", "")):
-        if superseded_pin is not None:
+        if stale_marker:
             _persist_live_session_runtime(session)
         return
     raw = f"{model} --provider {provider}" if provider else model

@@ -59,6 +59,30 @@ def test_session_reasoning_pick_does_not_pin_a_model_the_profile_moved_off(monke
     assert session["composer_override_profile"] == marker
 
 
+def test_a_profile_model_change_drops_the_marker_of_a_reasoning_pick(monkeypatch, pick):
+    monkeypatch.setattr(server, "_config_model_target", lambda: ("profile/model", "nous"))
+    session = _session("profile/model", config_model_seen=("profile/model", "nous"))
+    pick(session)
+    monkeypatch.setattr(server, "_config_model_target", lambda: ("new/model", "nous"))
+    monkeypatch.setattr(server, "_apply_model_switch",
+                        lambda *_args, **_kwargs: setattr(session["agent"], "model", "new/model"))
+
+    server._sync_agent_model_with_config("sid", session)
+    assert session["composer_override_profile"] is None
+
+    pick(session)
+    assert session["composer_override_profile"] == {"model": "new/model", "provider": "nous"}
+
+
+def test_session_reasoning_pick_replaces_a_marker_left_with_no_pin(monkeypatch, pick):
+    monkeypatch.setattr(server, "_config_model_target", lambda: ("profile/model", "nous"))
+    session = _session("profile/model", composer_override_profile={"model": "old/model", "provider": "nous"})
+
+    pick(session)
+
+    assert session["composer_override_profile"] == {"model": "profile/model", "provider": "nous"}
+
+
 def test_session_reasoning_pick_after_a_failed_profile_model_switch_pins_nothing(monkeypatch, pick):
     def _refuse(*_args, **_kwargs):
         raise ValueError("no key for the new model")

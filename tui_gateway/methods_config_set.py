@@ -417,10 +417,11 @@ def _set_reasoning(rid, params, key, value, session):
             session.pop("create_reasoning_override", None)
     else:  # session-scoped like the gateway's `/reasoning <level>`; a menu pick must not rewrite the global
         session["create_reasoning_override"] = parsed
-        if session.get("follow_profile_config") and not session.get("composer_override_profile"):
-            # Same provenance a /model pick records: without it resume drops the stored level. An existing
-            # marker stays as it is, and an agent still on a model the profile has moved off gets none:
-            # either would pin that superseded model for good.
+        if session.get("follow_profile_config") and not (
+                session.get("model_override") and session.get("composer_override_profile")):
+            # Same provenance a /model pick records: without it resume drops the stored level. A model
+            # pick's own marker stays as it is (one left with no pin beside it is replaced), and an agent
+            # still on a model the profile has moved off gets none, which would pin that model.
             target = _config_model_target()  # ty: ignore[unresolved-reference]  # bound by method_ctx
             agent = session.get("agent")
             # The sync records a target before it tries the switch, so a failed one is told apart here.
