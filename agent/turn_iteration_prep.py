@@ -17,7 +17,9 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Tuple
 
 from agent.display import KawaiiSpinner
-from agent.interrupt_control import hand_back_unapplied_redirect, interrupt_issuer, interrupted_during_api_call_reason
+from agent.interrupt_control import (
+    USER_CORRECTION_LABEL, hand_back_unapplied_redirect, interrupt_issuer, interrupted_during_api_call_reason,
+)
 from agent.route_verdicts import route_visit
 from agent.turn_context_compaction import _reanchor
 from agent.turn_truncation import boosted_output_cap
@@ -419,9 +421,7 @@ def begin_iteration(
         _deliver_pending_steer_at_tool_tail(agent, messages)
         _apply_active_turn_redirect(agent, messages, _redirect_text)
         if isinstance(original_user_message, str):
-            original_user_message = (
-                f"{original_user_message}\n\n" f"User correction during the turn: {_redirect_text}"
-            )
+            original_user_message = f"{original_user_message}\n\n{USER_CORRECTION_LABEL}{_redirect_text}"
         from agent.interrupt_control import (
             detach_undispatched_steer_rows,
             reattach_undispatched_steer_rows,

@@ -1300,3 +1300,19 @@ def test_heartbeat_wake_is_neither_recalled_nor_retained():
     mgr.flush_pending(timeout=5)
 
     assert provider.prefetch_queries == provider.queued_prefetches == provider.synced_turns == []
+
+
+def test_heartbeat_turn_the_person_redirected_is_still_retained():
+    from agent.completion_notices.rendering import format_process_notification
+    from agent.interrupt_control import USER_CORRECTION_LABEL
+
+    mgr = MemoryManager()
+    provider = FakeMemoryProvider("external")
+    mgr.add_provider(provider)
+    wake = format_process_notification({"type": "heartbeat", "session_id": "proc_1", "command": "make", "seq": 1})
+
+    mgr.sync_all(f"{wake}\n\n{USER_CORRECTION_LABEL}use the release build", "switching")
+    mgr.flush_pending(timeout=5)
+
+    [(user_text, reply)] = provider.synced_turns
+    assert "use the release build" in user_text and reply == "switching"

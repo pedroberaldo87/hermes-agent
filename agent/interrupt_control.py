@@ -25,6 +25,9 @@ USER_INTERRUPT_REASONS = frozenset({_REASON_HARD_STOP, _REASON_NEW_MESSAGE, _REA
 # ``tool_reason`` the gateway's restart/shutdown stop passes (gateway.run._INTERRUPT_TOOL_REASON_GATEWAY_SHUTDOWN).
 _REASON_GATEWAY_SHUTDOWN = "gateway shutdown"
 
+# Joins an applied redirect's words to the turn's user text: from then on the turn carries the person's words.
+USER_CORRECTION_LABEL = "User correction during the turn: "
+
 
 def _interrupt_reason(agent) -> Optional[str]:
     return getattr(agent, "_tool_interrupt_reason", None)

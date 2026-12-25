@@ -103,10 +103,14 @@ _TOKEN_RE = re.compile(r"[A-Za-z0-9_\-./+]{16,}")
 
 
 def _is_heartbeat_turn(user_text: Any) -> bool:
-    """A background-process heartbeat opens a turn but is not the user's: no recall, no retain."""
-    from agent.completion_notices.rendering import is_heartbeat_notice
+    """A background-process heartbeat opens a turn but is not the user's: no recall, no retain.
 
-    return isinstance(user_text, str) and is_heartbeat_notice(user_text)
+    A heartbeat turn the person redirected carries their words too, so it is not skipped."""
+    from agent.completion_notices.rendering import is_heartbeat_notice
+    from agent.interrupt_control import USER_CORRECTION_LABEL
+
+    return (isinstance(user_text, str) and is_heartbeat_notice(user_text)
+            and USER_CORRECTION_LABEL not in user_text)
 
 
 def _redact_for_provider(*values: Any, urls: bool = True) -> Any:
