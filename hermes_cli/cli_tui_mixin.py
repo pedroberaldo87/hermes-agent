@@ -783,7 +783,7 @@ class CLITuiMixin:
             from speech.voice.mode import stop_playback
             stop_playback()
             done.set()
-        except Exception:
+        except Exception:  # health: allow BLE001 -- key handler boundary: audio backend errors must not break the key; traceback logged
             logger.debug("TTS cut failed", exc_info=True)
 
     def _tui_handle_voice_record(self, event):
