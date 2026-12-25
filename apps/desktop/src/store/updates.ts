@@ -56,6 +56,7 @@ import { $connection } from '@/store/session'
 import { createUpdateCheckLane, mapBackendCheck } from '@/store/updates-backend-check'
 import type { SourceUpdateChannel } from '@/store/updates-channel'
 import { runEverythingFanOut } from '@/store/updates-everything-fanout'
+import { lostBackendRunIsNowCurrent, unconfirmedBackendUpdateScopes } from '@/store/updates-lost-backend-runs'
 import type { BackendUpdateCheckResponse, UpdateReceiptSummary } from '@/types/hermes'
 
 /** Keyed per retired-channel revision: a new retirement (or a revision bump on
@@ -1191,9 +1192,6 @@ let backendUpdateInFlight: Promise<DesktopUpdateApplyResult> | null = null
 let backendUpdateOwner: ResolvedOwner | null = null
 let backendUpdateMeta: { connectionId: string | null; ownerMode: BackendUpdateOwnerMode } | null = null
 let backendUpdateCancelWake: (() => void) | null = null
-/** Backends whose last run the app lost track of. Outlives the dismissed error view.
- *  A failure the backend itself reported is not recorded: a re-run finishes it. */
-const unconfirmedBackendUpdateScopes = new Set<string>()
 
 const CANCELLED_RESULT: DesktopUpdateApplyResult = { ok: false, error: 'cancelled', message: 'Backend update cancelled.' }
 
@@ -1729,20 +1727,6 @@ export function applyEverythingUpdate(options?: ApplyEverythingOptions): Promise
   return updateEverythingInFlight
 }
 
-/** A run the app lost track of may still have finished, and another one takes the
- *  backend offline again: ask it (uncached) before repeating. */
-async function failedBackendIsNowCurrent(): Promise<boolean> {
-  const requestKey = backendStatusScopeKey()
-
-  if (!unconfirmedBackendUpdateScopes.has(requestKey)) {
-    return false
-  }
-
-  await checkBackendUpdates({ force: true })
-
-  return !backendUpdateInFlight && backendStatusScopeKey() === requestKey && backendKnownCurrent()
-}
-
 /** The everything-flow's backend leg: a remote backend, unless Hermes Cloud updates it itself. */
 function backendLegApplies(): boolean {
   return isRemoteMode() && !cloudOwnsUpdates('backend')
@@ -1762,7 +1746,15 @@ async function runEverythingBackendLeg(options?: ApplyEverythingOptions): Promis
     $updateOverlayTarget.set('backend')
     result = await backendUpdateInFlight.catch(() => null)
   } else if (backendLegApplies()) {
-    if (await failedBackendIsNowCurrent()) {
+    const scopeKey = backendStatusScopeKey()
+
+    if (
+      await lostBackendRunIsNowCurrent(
+        scopeKey,
+        () => checkBackendUpdates({ force: true }),
+        () => !backendUpdateInFlight && backendStatusScopeKey() === scopeKey && backendKnownCurrent()
+      )
+    ) {
       // Drop the stale "update failed" view along with the run it described.
       resetUpdateApplyState('backend')
 
