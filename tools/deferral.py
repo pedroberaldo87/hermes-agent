@@ -905,9 +905,10 @@ def resolve_underlying_call(args: dict[str, Any], session_tool_names: Optional[I
     if err:
         return None, {}, err
     for position, entry in enumerate(entries):
-        if stray := entry.get("stray_keys"):
-            return None, {}, (f"tool_call calls[{position}] has {stray} outside 'arguments'; put the tool's parameters "
-                              f'inside it: {{"name": "{entry["name"]}", "arguments": {{...}}}}')
+        if stray := entry.get("stray"):
+            return None, {}, (f"tool_call calls[{position}] has {sorted(stray)} outside 'arguments'; "
+                              "put the tool's parameters inside it: "
+                              f'{{"name": "{entry["name"]}", "arguments": {{...}}}}')
 
     if len(entries) > 1 and any(not is_connector_name(e["name"]) for e in entries):
         return None, {}, local_batch_error(entries)

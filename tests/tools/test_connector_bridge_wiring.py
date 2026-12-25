@@ -9,7 +9,9 @@ import logging
 
 import pytest
 
+from agent.tool_call_batches import expand_local_tool_batches
 from agent.tool_dispatch_helpers import _peel_bridge_call
+from agent.transports.types import ToolCall
 from tools.connectors.gateway.bridge import ConnectorLeg, connector_describe
 from tools.connectors.gateway.errors import GatewayAuthError
 from tools.deferral import (
@@ -869,3 +871,13 @@ def test_dispatch_refuses_parameters_written_beside_name(payload):
     entries, parse_err = normalize_tool_call_entries(payload)
     assert parse_err is None
     assert [entry["name"] for entry in entries] == ["session_search"]
+
+
+def test_split_local_batch_keeps_parameters_written_beside_name():
+    calls = [{"name": "session_search", "query": "x"}, {"name": "session_search", "query": "y"}]
+    batch = ToolCall(id="batch", name="tool_call", arguments=json.dumps({"calls": calls}))
+    children = expand_local_tool_batches([batch])
+    assert [json.loads(child.arguments)["calls"] for child in children] == [
+        [{**call, "arguments": {}}] for call in calls]
+    for child in children:
+        assert "['query'] outside 'arguments'" in resolve_underlying_call(json.loads(child.arguments))[2]

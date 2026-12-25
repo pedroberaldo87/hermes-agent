@@ -38,7 +38,9 @@ def expand_local_tool_batches(tool_calls: list, *, provider_data: dict | None = 
         output_index = getattr(call, "_codex_output_index", None)
         children = []
         for index, entry in enumerate(entries):
-            arguments = json.dumps({"calls": [entry]}, ensure_ascii=False)
+            # The parser's marker is not wire data: put stray parameters back where the model wrote them.
+            wire = {key: value for key, value in entry.items() if key != "stray"} | entry.get("stray", {})
+            arguments = json.dumps({"calls": [wire]}, ensure_ascii=False)
             if index == 0:
                 child = deepcopy(call)
                 child.function.arguments = arguments

@@ -69,10 +69,11 @@ def normalize_tool_call_entries(args: dict) -> tuple[list[dict], str | None]:
         if not isinstance(raw_args, dict):
             return [], f"tool_call calls[{position}].arguments must be an object"
         entry = {"name": name, "arguments": raw_args}
-        stray = sorted(str(key) for key in raw if key not in ("name", "arguments"))
+        stray = {key: value for key, value in raw.items() if key not in ("name", "arguments")}
         if stray and not raw_args:
             # Parameters written beside 'name'. Marked, not refused: history readers must still name calls
-            # saved before; the dispatch seam refuses to run them with no arguments.
-            entry["stray_keys"] = stray
+            # saved before; the dispatch seam refuses to run them with no arguments. Values are kept so
+            # that splitting a batch rewrites each call as the model wrote it.
+            entry["stray"] = stray
         entries.append(entry)
     return entries, None
