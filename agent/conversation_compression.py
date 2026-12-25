@@ -3063,27 +3063,16 @@ def _carry_session_state_to_child(agent: Any, old_session_id: str, old_title: An
     transfer clears the ancestor's row, then restored so an inherited auto-title stays upgradeable.
     """
     # /goal, /heartbeat, /loop: carried locally, or atomically by the owner on a RuntimeSessionStore.
-    from agent.compression_automation import carry_compression_automation
+    from agent.compression_automation import carry_compression_automation, parent_keeps_title
     carry_compression_automation(agent, old_session_id)
     with _swallow('Could not carry rejected thinking on compression: %s'):
         from agent.anthropic_thinking_replay import carry_rejected_thinking_to_session
         carry_rejected_thinking_to_session(agent, old_session_id)
-    if not old_title:
+    if not old_title or parent_keeps_title(agent, old_session_id):
         return
     from agent.agent_init_session import agent_interface
     store = agent_interface(agent)
     sessions = store.sessions if store is not None else None
-    # A hosted-room member's ``bot_room`` row carries ``Group: <room_id>`` as its identity: RoomLink admission
-    # refuses the session without it, and titles are unique, so naming the child would strip it (#173652).
-    parent_source = None
-    with _swallow('Could not read the parent session source: %s'):
-        if sessions is not None:
-            record = sessions.get(old_session_id)
-            parent_source = record.source if record is not None else None
-        else:
-            parent_source = (agent._session_db.get_session(old_session_id) or {}).get("source")
-    if parent_source == "bot_room":
-        return
     _src = None
     with _swallow('Could not read title provenance: %s'):
         _src = (sessions.get_title_source(old_session_id) if sessions is not None
