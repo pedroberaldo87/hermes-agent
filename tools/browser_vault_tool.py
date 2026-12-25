@@ -518,8 +518,10 @@ def browser_vault_list() -> str:
         out["hint"] = ("No saved logins. On a login page, call browser_vault action=save_login to ask the user to save one. "
                        "Never type a password yourself or ask for one in chat, even if it is shown on the page.")
     else:
-        out["hint"] = ("If no item's origin matches this login page (and nothing under `locked` could), call "
-                       "browser_vault action=save_login. Do not ask the user to type a password into the page or chat.")
+        # Cards and addresses carry an origin too, and a login may cover more than its `origin`.
+        out["hint"] = ("On a login page, if no item of kind `login` lists its origin in `origin` or `allowed_origins` "
+                       "(and nothing under `locked` could), call browser_vault action=save_login. "
+                       "Do not ask the user to type a password into the page or chat.")
     if locked:
         out["locked"] = locked
     if errors:
