@@ -12,8 +12,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from agent.chat_completion_helpers import try_activate_fallback
 from agent.credential_pool import CredentialPool
-from agent.fallback_cooldown import _candidate_pool_exhausted
 from run_agent import AIAgent
 
 CODEX_URL = "https://chatgpt.com/backend-api/codex"
@@ -134,15 +134,24 @@ def test_a_wrong_restored_verdict_does_not_flip_back_every_turn(tmp_path, monkey
     assert agent._fallback_activated is True
 
 
-@pytest.mark.parametrize("quota_restored, skipped", [(True, False), (False, True)])
-def test_a_codex_fallback_candidate_is_skipped_only_while_its_quota_is_spent(
-    tmp_path, monkeypatch, quota_restored, skipped
-):
+def _codex_candidate_tries():
+    """Walk a chain holding only Codex; count how often the walk gets as far as resolving its client."""
+    agent = SimpleNamespace(
+        provider="anthropic", model="claude", base_url="https://api.anthropic.com",
+        _fallback_chain=[{"provider": "openai-codex", "model": "gpt-5.5"}], _fallback_index=0,
+    )
+    with patch("agent.auxiliary_client.resolve_provider_client", return_value=(None, None)) as resolve:
+        assert try_activate_fallback(agent) is False
+    return resolve.call_count
+
+
+@pytest.mark.parametrize("quota_restored, tries", [(True, 1), (False, 0)])
+def test_the_fallback_walk_tries_codex_only_once_its_quota_reopened(tmp_path, monkeypatch, quota_restored, tries):
     """The fallback gate runs the same probe before passing over a candidate benched for days."""
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     _write_exhausted_codex_pool(tmp_path, reset_in_seconds=3 * 86400)
     with patch("hermes_cli.auth._probe_codex_quota_restored", return_value=quota_restored):
-        assert _candidate_pool_exhausted(SimpleNamespace(), "openai-codex", "gpt-5.5") is skipped
+        assert _codex_candidate_tries() == tries
 
 
 def test_a_failed_reopen_check_keeps_the_candidate_skipped(tmp_path, monkeypatch):
@@ -150,4 +159,4 @@ def test_a_failed_reopen_check_keeps_the_candidate_skipped(tmp_path, monkeypatch
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     _write_exhausted_codex_pool(tmp_path, reset_in_seconds=3 * 86400)
     with patch.object(CredentialPool, "lift_reopened_cooldowns", side_effect=TimeoutError("auth store busy")):
-        assert _candidate_pool_exhausted(SimpleNamespace(), "openai-codex", "gpt-5.5") is True
+        assert _codex_candidate_tries() == 0
