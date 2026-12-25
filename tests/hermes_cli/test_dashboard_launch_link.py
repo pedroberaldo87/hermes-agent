@@ -225,11 +225,14 @@ const { runInNewContext } = require('node:vm');
 const [html, answer] = [process.argv[1], process.argv[2]];
 const script = html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1];
 const saved = {}; let navigated = ''; let status = '';
+// A third argument makes the answer a refusal carrying those (lower-cased) response headers.
+const headers = JSON.parse(process.argv[3] || '{}');
 runInNewContext(script, {
   URL, URLSearchParams, history: { replaceState() {} },
   location: { origin: 'http://127.0.0.1:9119', pathname: '/webapp/launch', hash: '#ticket=' + 'x'.repeat(43),
               replace(href) { navigated = href; } },
-  fetch: async () => ({ ok: true, json: async () => JSON.parse(answer) }),
+  fetch: async () => ({ ok: !process.argv[3], json: async () => JSON.parse(answer),
+                        headers: { get: name => headers[name.toLowerCase()] ?? null } }),
   sessionStorage: { setItem(key, value) { saved[key] = value; } },
   document: { getElementById() { return { set textContent(value) { status = value; } }; } },
 });
@@ -268,6 +271,29 @@ def test_a_provisioned_token_of_any_form_survives_the_launch_handoff(dashboard, 
     browser = json.loads(ran.stdout)
     assert browser["saved"] == [token], browser
     assert browser["navigated"] == "http://127.0.0.1:9119/" and not browser["status"], browser
+
+
+def test_the_launch_page_tells_a_refused_link_from_a_stale_one(dashboard, monkeypatch):
+    import json
+    import shutil
+    import subprocess
+
+    monkeypatch.setattr(webapp, "_peer_is_server_user", lambda request: False)
+    client = TestClient(web_server.app, base_url=ORIGIN)
+    refused = _spend(client, webapp.mint_launch_ticket(dashboard))
+    assert refused.status_code == 403 and refused.headers["X-Hermes-Launch-Refused"] == "peer"
+    stale = _spend(client, "x" * 43)
+    assert stale.status_code == 403 and "X-Hermes-Launch-Refused" not in stale.headers
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = client.get("/webapp/launch").text
+    for response, words in ((refused, "Sign-in was refused"), (stale, "already used or has expired")):
+        ran = subprocess.run([node, "-e", _RUN_LAUNCH_SCRIPT, page, "null", json.dumps(dict(response.headers))],
+                             capture_output=True, text=True, timeout=30, check=True)
+        browser = json.loads(ran.stdout)
+        assert words in browser["status"] and not browser["saved"], browser
 
 
 def test_a_second_hermes_dashboard_without_a_terminal_prints_no_live_link(dashboard, monkeypatch):
