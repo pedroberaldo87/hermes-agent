@@ -21,6 +21,7 @@ from gateway.inbound_reply_context import record_cron_delivery, recording_cron_d
 from gateway.outbound.targets import unknown_platform_error
 from gateway.session_context import mask_session_context
 from cron import inbox as _inbox
+from cron.scheduler_delivery_relay import _relay_delivery_enabled, _relay_fronted_delivery_platforms
 
 
 # Log-record parity with the origin module.
@@ -437,15 +438,6 @@ def _is_known_delivery_platform(platform_name: str) -> bool:
             or getattr(_registry_entry(platform_name), "source", None) == "plugin")
 
 
-def _relay_delivery_enabled() -> bool:
-    try:
-        from gateway.relay import relay_explicitly_disabled
-        return not relay_explicitly_disabled()
-    except Exception:
-        logger.debug("relay enablement lookup failed", exc_info=True)
-        return False
-
-
 def resolve_cron_destination(
     job: dict, deliver_value: str, *, from_broadcast: bool = False, skipped: Optional[list] = None
 ) -> tuple[Optional[dict], Optional[str]]:
@@ -580,20 +572,6 @@ def _iter_home_target_platforms():
         yield from _home_target_order([e.name for e in platform_registry.plugin_entries() if e.cron_deliver_env_var])
     if _relay_delivery_enabled() and _get_home_target_chat_id("relay"):
         yield "relay"
-
-
-def _relay_fronted_delivery_platforms(connected: set) -> set:
-    """Logical platforms deliverable through a connected relay. ``get_connected_platforms()`` only
-    sees native platforms; fronted ones come from the same ``GATEWAY_RELAY_PLATFORMS`` stamp
-    fire-time routing uses (validation symmetric with routing). No relay -> empty set."""
-    if "relay" not in connected:
-        return set()
-    try:
-        from gateway.relay import relay_fronted_platforms
-        return relay_fronted_platforms()
-    except Exception:
-        logger.debug("relay fronted-platform lookup failed", exc_info=True)
-        return set()
 
 
 def cron_delivery_targets() -> list[dict]:
