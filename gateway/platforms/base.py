@@ -3120,9 +3120,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
             re.IGNORECASE)
         code_spans = _code_spans(content)
         unique: dict = {}  # expanded paths, deduped in discovery order
-        # Only the accepted matches leave the text: a global replace would also empty the copies
-        # inside code and URLs that the checks above skipped.
-        delivered_spans: list = []
+        delivered_spans: list = []  # the only text removed: copies in code and URLs stay
         for match in path_re.finditer(content):
             if any(s <= match.start() < e for s, e in code_spans):
                 continue
