@@ -47,7 +47,7 @@ async def active_list(connection, ref, params):
     # the connection viewing it: any other client would paint it busy and then unread, with no row to open.
     entries = [entry for entry in await live_entries(authority, connection.actor)
                if not entry.closed and (entry.row.get('source') not in INTERNAL_LISTING_SOURCES
-                                        or connection.actor in entry.live.subscribers.values())]
+                                        or connection.actor in entry.live.subscribers.values())]  # ty: ignore[missing-attribute]  # a LiveSession
     if not entries:
         return {'sessions': []}
     statuses = await asyncio.to_thread(_statuses, entries)
