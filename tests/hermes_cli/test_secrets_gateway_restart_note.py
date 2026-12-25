@@ -32,6 +32,14 @@ def test_restart_note_pins_the_named_profile(mapping, tmp_path, monkeypatch, cap
     assert "hermes -p work gateway restart" in capsys.readouterr().out
 
 
+def test_restart_note_names_the_default_multiplexer_without_a_host_record(mapping, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / ".hermes" / "profiles" / "work"))
+    monkeypatch.setattr(gateway, "_served_by_another_host_gateway", lambda: None)
+    monkeypatch.setattr(gateway, "named_profile_served_by_running_multiplexer", lambda: True)
+    assert op_cli.cmd_remove(mapping) == 0
+    assert "hermes -p default gateway restart" in capsys.readouterr().out
+
+
 def test_restart_note_names_the_gateway_that_serves_the_profile(mapping, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / ".hermes" / "profiles" / "work"))
     monkeypatch.setattr(gateway, "_served_by_another_host_gateway", lambda: SimpleNamespace(profile_label="default"))

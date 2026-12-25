@@ -30,10 +30,13 @@ _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 def gateway_restart_note() -> str:
     """Secret sources are loaded once per process, and this command is not the running gateway."""
-    from hermes_cli.gateway import _served_by_another_host_gateway
+    from hermes_cli.gateway import _served_by_another_host_gateway, named_profile_served_by_running_multiplexer
     # A profile served by another profile's gateway is refused its own restart: name the owner's.
     owner = _served_by_another_host_gateway()
-    name = owner.profile_label if owner is not None else None
+    if owner is not None:
+        name = owner.profile_label
+    else:  # no host record, but the default multiplexer may still serve this named profile
+        name = "default" if named_profile_served_by_running_multiplexer() else None
     selector = f"-p {name} " if name else profile_cli_selector()
     return (
         "  A running gateway keeps the secrets it already loaded: run "
