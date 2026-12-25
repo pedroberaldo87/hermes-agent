@@ -1175,7 +1175,7 @@ def migrate_config(interactive: bool = True, quiet: bool = False) -> dict[str, A
     cfg_path = get_config_path()
     # Step 45 asks which toolsets plugins provide. Plugins load on their own deadline-bounded threads, and
     # one that needs _CONFIG_LOCK there stalls until its deadline: run a first discovery before taking it.
-    if (read_config_version_stamp()[0] or 0) < 45 and read_raw_config().get("platform_toolsets"):
+    if (read_config_version_stamp()[0] or 0) < 45 and isinstance(read_raw_config().get("platform_toolsets"), dict):
         from tools.toolsets import _get_plugin_toolset_keys
         _get_plugin_toolset_keys()
     with _CONFIG_LOCK:
