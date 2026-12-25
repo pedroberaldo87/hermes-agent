@@ -252,6 +252,21 @@ describe('useModelControls', () => {
     })
   })
 
+  it('keeps the borrowed catalog rows when a pick lands before the draft has read its own', async () => {
+    const queryClient = new QueryClient()
+    const providers = [{ models: ['gpt-5.5', 'gpt-5.5-mini'], name: 'OpenAI', slug: 'openai' }]
+    queryClient.setQueryData(modelOptionsQueryKey('default', 'other'), { providers })
+
+    const { result } = renderHook(() => useModelControls({ queryClient, requestGateway: vi.fn() }))
+
+    await act(() => result.current.selectModel({ model: 'gpt-5.5', provider: 'openai' }))
+
+    const key = modelOptionsQueryKey('default')
+    expect(queryClient.getQueryData(key)).toEqual({ model: 'gpt-5.5', provider: 'openai', providers })
+    // Still stale: the next mount of the picker reads the draft's own catalog.
+    expect(queryClient.getQueryState(key)?.dataUpdatedAt).toBe(0)
+  })
+
   it('preserves a populated model catalog when painting a saved profile default', () => {
     const queryClient = new QueryClient()
     const providers = [{ models: ['tencent/hy3:free'], name: 'Nous', slug: 'nous' }]

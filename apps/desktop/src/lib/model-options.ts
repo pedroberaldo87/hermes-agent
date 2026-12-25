@@ -274,6 +274,32 @@ export function profileCatalogPlaceholder(
   return providers ? { providers: withoutRouteUsage(providers) } : undefined
 }
 
+/** Paints a pick into a catalog query. One with no rows of its own keeps the placeholder's and stays
+ *  stale, so the next mount still reads it. */
+export function paintCatalogPick(
+  client: QueryClient,
+  queryKey: ReturnType<typeof modelOptionsQueryKey>,
+  provider: string,
+  model: string
+) {
+  const own = client.getQueryData<ModelOptionsResult>(queryKey)?.providers
+  const rows = own?.length ? own : profileCatalogPlaceholder(client, queryKey)?.providers
+
+  // Selection state can update before the catalog query has resolved. Keep that optimistic cache
+  // structurally complete; the composer reads a response without `providers` as an empty catalog.
+  const providers = rows
+    ? withoutRouteUsage(rows)
+    : provider && model
+      ? [{ models: [model], name: provider, slug: provider }]
+      : []
+
+  client.setQueryData<ModelOptionsResult>(
+    queryKey,
+    prev => ({ ...prev, provider, model, providers }),
+    own?.length ? undefined : { updatedAt: 0 }
+  )
+}
+
 function hasPickerRows(options: ModelOptionsResult | null | undefined): boolean {
   return options?.providers?.some(provider => provider.reauth_required === true || (provider.models?.length ?? 0) > 0) ?? false
 }

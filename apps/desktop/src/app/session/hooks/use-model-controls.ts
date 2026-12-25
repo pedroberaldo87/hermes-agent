@@ -13,9 +13,9 @@ import {
   moaPickRemoved,
   modelOptionsQueryKey,
   modelSetupOwner,
+  paintCatalogPick,
   queueCatalogPick,
-  requestModelOptions,
-  withoutRouteUsage
+  requestModelOptions
 } from '@/lib/model-options'
 import { notifyModelSwitchError } from '@/lib/model-switch-error'
 import { isTimeoutError } from '@/lib/with-timeout'
@@ -281,29 +281,9 @@ export function useModelControls({
       sessionId: null | string,
       provider: string,
       model: string,
-      includeGlobal: boolean,
       profile = cacheProfile || $activeGatewayProfile.get(),
       ownerConnectionId = cacheOwnerConnectionId
-    ) => {
-      const patch = (prev: ModelOptionsResult | undefined) => {
-        // Selection state can update before the catalog query has resolved.
-        // Keep that optimistic cache structurally complete; the composer
-        // interprets a response without `providers` as an empty catalog.
-        const providers = prev?.providers?.length
-          ? withoutRouteUsage(prev.providers)
-          : provider && model
-            ? [{ models: [model], name: provider, slug: provider }]
-            : []
-
-        return { ...prev, provider, model, providers }
-      }
-
-      queryClient.setQueryData<ModelOptionsResult>(modelOptionsQueryKey(profile, sessionId, ownerConnectionId), patch)
-
-      if (includeGlobal) {
-        queryClient.setQueryData<ModelOptionsResult>(modelOptionsQueryKey(profile, null, ownerConnectionId), patch)
-      }
-    },
+    ) => paintCatalogPick(queryClient, modelOptionsQueryKey(profile, sessionId, ownerConnectionId), provider, model),
     [cacheOwnerConnectionId, cacheProfile, queryClient]
   )
 
@@ -325,7 +305,7 @@ export function useModelControls({
 
       // A null session id is the profile-global model-options key. Never patch
       // the live session key here: only config.set --session may change it.
-      updateModelOptionsCache(null, provider, model, false)
+      updateModelOptionsCache(null, provider, model)
     },
     [updateModelOptionsCache]
   )
@@ -509,7 +489,7 @@ export function useModelControls({
         // Cancel before painting: React Query reverts a cancelled fetch to its pre-read state.
         // Cancelling the query also detaches an RPC transport which cannot itself abort.
         void queryClient.cancelQueries(catalog)
-        updateModelOptionsCache(liveSessionId, provider, model, touchesPrimary && !liveSessionId, liveGatewayProfile)
+        updateModelOptionsCache(liveSessionId, provider, model, liveGatewayProfile)
       }
 
       const pending = (value: boolean) => markCatalogPending(queryClient.getQueryCache().find(catalog), value)
