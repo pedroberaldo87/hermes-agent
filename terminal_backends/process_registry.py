@@ -38,7 +38,7 @@ from terminal_backends.process_registry_checkpoint import ProcessCheckpointMixin
 from terminal_backends.process_registry_env_scope import ProcessEnvScopeMixin
 from terminal_backends.process_registry_output_log import ProcessOutputLogMixin, open_output_log, record_exit_command, worker_output_log
 from terminal_backends.process_registry_ownership import ProcessOwnershipMixin
-from terminal_backends.process_registry_termination import ProcessTerminationMixin
+from terminal_backends.process_registry_termination import KillSnapshot, ProcessTerminationMixin
 from terminal_backends.process_registry_results import (
     completion_handoff, continued_result, load_completed_results, output_tail, save_completed_result)
 from terminal_backends.process_registry_env_log import (
@@ -125,7 +125,7 @@ def _completion_output(session: "ProcessSession") -> dict:
 
 
 @dataclass
-class ProcessSession:
+class ProcessSession(KillSnapshot):
     """A tracked background process with output buffering."""
     id: str                                     # "proc_xxxxxxxxxxxx"
     command: str
@@ -191,7 +191,6 @@ class ProcessSession:
     # The last stop of ``systemd_unit`` failed, so its descendants may still be alive; bulk
     # cleanup retries the stop even after the session finished.
     _scope_stop_pending: bool = field(default=False, repr=False)
-    _kill_descendants: list = field(default_factory=list, repr=False)  # psutil handles, see _remember_descendants
     _lock: threading.Lock = field(default_factory=threading.Lock)
     # Readers cut ``output_buffer``; a cut through a registered secret leaves a fragment no exact scrub
     # matches, so values are masked on the way in. Built in the spawning tool's profile, not the reader's.
@@ -1666,8 +1665,7 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
                 self._completion_consumed.add(session.id)
             return result
         try:
-            self._remember_descendants(session)
-            early = self._signal_kill(session, consume_output)
+            early = self._remember_then_signal(session, consume_output)
             if early is not None:
                 return early
             # Additive to the PID kill: stopping the scope reaps double-forked

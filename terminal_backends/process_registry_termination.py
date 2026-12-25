@@ -6,6 +6,7 @@ import signal
 import subprocess
 import time
 from contextlib import suppress
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, List, Optional
 
 from hermes_cli._subprocess_compat import windows_hide_flags
@@ -14,6 +15,13 @@ if TYPE_CHECKING:
     from terminal_backends.process_registry import ProcessSession
 
 logger = logging.getLogger("terminal_backends.process_registry")
+
+
+@dataclass
+class KillSnapshot:
+    """The ``ProcessSession`` state a kill leaves for its post-kill check."""
+    # psutil handles, see _remember_descendants
+    _kill_descendants: list = field(default_factory=list, init=False, repr=False)
 
 
 class ProcessTerminationMixin:
@@ -71,7 +79,7 @@ class ProcessTerminationMixin:
             return
         # The PID may have been recycled between the check above and this lookup. ``parent`` now
         # pins one process (psutil refuses to signal a reused number), so prove that one is ours.
-        if expected_start is not None and not cls._host_pid_is_ours(pid, expected_start):
+        if expected_start is not None and not cls._host_pid_is_ours(pid, expected_start):  # ty: ignore[missing-attribute]  # on ProcessRegistry
             logger.warning("Refusing to terminate host pid %d: it changed while being looked up.", pid)
             return
         # Snapshot before signalling: once the parent exits, psutil can no longer
@@ -145,6 +153,11 @@ class ProcessTerminationMixin:
             return []
         return [c.pid for c in children if ProcessTerminationMixin._proc_alive(c)]
 
+    def _remember_then_signal(self, session: "ProcessSession", consume_output: bool) -> Optional[dict]:
+        """``_signal_kill``, with the tree recorded first."""
+        self._remember_descendants(session)
+        return self._signal_kill(session, consume_output)  # ty: ignore[missing-attribute]  # on ProcessRegistry
+
     def _remember_descendants(self, session: "ProcessSession") -> None:
         """Keep handles to the tree as it stands before a kill: once the root exits, a surviving
         child is reparented and no walk from the root finds it. The handles stay on the session, so
@@ -154,9 +167,9 @@ class ProcessTerminationMixin:
         if session.pid_scope != "host" or not session.pid or session._pty is not None:
             return
         try:
-            import psutil
+            import psutil  # health: allow PLC0415 -- psutil stays a lazy import, as elsewhere in this module
             root = psutil.Process(session.pid)
-            if self._detached_host_fate(session.pid, session.host_start_time) != "running":
+            if self._detached_host_fate(session.pid, session.host_start_time) != "running":  # ty: ignore[missing-attribute]
                 return
             session._kill_descendants.extend(root.children(recursive=True))
         except Exception:
