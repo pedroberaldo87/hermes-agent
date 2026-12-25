@@ -1014,6 +1014,16 @@ def _has_work(token: dict) -> bool:
                 or token.get("services") or token.get("posix_units") or token.get("cold_start_if_installed") or token.get("cold_start_profiles"))
 
 
+def _drop_already_serving(token: dict) -> None:
+    """A profile that already has another gateway running (autostart after a reboot, a manual start)
+    owes nothing: its relaunch runs ``gateway run --replace`` and would end that gateway's turns."""
+    from gateway.status import get_running_pid
+    from hermes_cli.profiles import get_profile_dir
+    token["profiles"] = {
+        name: old for name, old in (token.get("profiles") or {}).items()
+        if get_running_pid(get_profile_dir(name) / "gateway.pid", cleanup_stale=False) in (None, old)}
+
+
 def _resume_claimed(claim_path: Path, body: dict) -> None:
     """Resume under the checkout lock, so no update mutates the tree between the gate and the
     verified start; an update that took the checkout after our claim gets the set back untouched."""
@@ -1036,6 +1046,7 @@ def _resume_fenced(claim_path: Path, body: dict) -> None:
         token = drop_never_stopped(dict(body["token"]))
         live_pids = _live_pids(token)
         draining = split_draining(token)
+    _drop_already_serving(token)
     iso_draining = [
         entry for entry in [*(draining.get("posix_units") or []), *(draining.get("unmapped") or [])]
         if isinstance(entry, dict) and entry.get("_isolated_owner") and str(entry.get("pid")) in live_pids
@@ -1151,11 +1162,6 @@ def recover(argv: list[str] | None = None) -> None:
     if command[:1] == ["update"] or command[:2] == ["gateway", "run"]:
         return  # the update adopts it itself; a booting gateway must not block on its siblings
     try:
-        if command[:2] == ["gateway", "status"]:  # a query reports the debt and never starts anything
-            if orphans():
-                print("  ⚠ An interrupted `hermes update` left gateway(s) paused. "
-                      "`hermes gateway start` brings them back.", file=sys.stderr)
-            return
         retire_redundant()
         for src, _body in orphans():
             won = claim(src)

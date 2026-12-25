@@ -9,7 +9,10 @@ claim, the hand-back and the backoff are the real ones, on real files.
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -55,14 +58,41 @@ def test_an_unready_relaunch_stalls_one_launch_per_backoff_window_and_stays_owed
     assert pause_record.read(claim)["token"]["relaunch_retry"]["profile:alpha"]["attempts"] == 2
 
 
-def test_gateway_status_reports_a_paused_set_without_restarting_it(tmp_path, monkeypatch, capsys):
-    """Regression for #175686."""
+_LIVE_GATEWAY = """
+import time
+from gateway.status import acquire_gateway_runtime_lock, write_pid_file
+assert acquire_gateway_runtime_lock()
+write_pid_file()
+print("ready", flush=True)
+time.sleep(120)
+"""
+
+
+def test_recovery_leaves_an_already_running_profile_gateway_alone(tmp_path, monkeypatch):
+    """Regression for #175686: a relaunch runs ``gateway run --replace``, ending the running one."""
     import hermes_cli.update_cmd_windows as w
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    pause_record.write(pause_record.stamp_tree({"resume_needed": True, "profiles": {"alpha": 4194000}}),
-                       owner=pause_record.UNOWNED)
-    monkeypatch.setattr(w, "_resume_windows_gateways_after_update",
-                        lambda _token: pytest.fail("a status query restarted a gateway"))
-    pause_record.recover(["gateway", "status"])
-    assert "paused" in capsys.readouterr().err
-    assert pause_record.orphans(), "the restart debt was dropped"
+    home = tmp_path / "profiles" / "alpha"
+    home.mkdir(parents=True)
+    script = tmp_path / "gateway" / "run.py"  # a command line the liveness probe reads as a gateway
+    script.parent.mkdir()
+    script.write_text(_LIVE_GATEWAY, encoding="utf-8")
+    pause_record.write(pause_record.stamp_tree(
+        {"resume_needed": True, "profiles": {"alpha": 4194000, "beta": 4194001}}), owner=pause_record.UNOWNED)
+    handed = []
+
+    def resume(token):
+        handed.append(sorted(token["profiles"]))
+        token.update(profiles={}, resume_needed=False)
+
+    monkeypatch.setattr(w, "_resume_windows_gateways_after_update", resume)
+    env = {**os.environ, "HERMES_HOME": str(home), "PYTHONPATH": str(Path(__file__).resolve().parents[2])}
+    with subprocess.Popen([sys.executable, str(script), "--profile", "alpha"],
+                          stdout=subprocess.PIPE, text=True, env=env) as live:
+        try:
+            assert live.stdout.readline().strip() == "ready"
+            pause_record.recover(["gateway", "status"])
+        finally:
+            live.kill()
+    assert handed == [["beta"]], "recovery relaunched over a running gateway"
+    assert not pause_record.orphans() and not _claims(), "the served profile is still owed a restart"
