@@ -5219,9 +5219,7 @@ def resolve_provider_client(
     # A configured provider whose name collides with a local-server alias is still a named
     # provider. Resolve it before the alias's generic ``custom`` branch, which otherwise loses
     # the configured base_url and can fall through to an unrelated credentialed provider.
-    # ``local`` and other names that only alias to ``custom`` may be a configured entry too.
-    aliases_custom = provider == "custom" and alias_identity != "custom"
-    if branch is None or alias_identity in _LOCAL_SERVER_ALIASES or aliases_custom:
+    if branch is None or alias_identity in _LOCAL_SERVER_ALIASES or (provider == "custom" and alias_identity != "custom"):
         try:
             result = _resolve_named_custom_branch(req)
         except ImportError:
