@@ -8,7 +8,7 @@ Sibling ``tts_tool_*`` modules hold backends/delivery/lifecycle; they read the s
 here (config, provider resolution, lazy SDK importers) through ``_origin()`` at call time.
 """
 
-from pm import install_hint
+from pm import extras, install_hint
 import asyncio
 import contextlib
 import datetime
@@ -241,8 +241,7 @@ def _select_builtin_engine(provider: str) -> tuple:
         if available is None or available():
             return provider, None
         if provider == "neutts":
-            from pm.extras import extra_supported
-            if not extra_supported("neutts"):
+            if not extras.extra_supported("neutts"):
                 # Pointing at setup would send the user to an install that cannot succeed.
                 missing_error = (
                     f"NeuTTS does not support this Python ({platform.python_version()}) or platform, "
