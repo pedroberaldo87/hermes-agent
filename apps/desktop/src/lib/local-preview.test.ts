@@ -419,6 +419,10 @@ describe('remote HTML previews', () => {
     }
   )
 
+  it('leaves a home-relative path for the reader to expand', () => {
+    expect(localPreviewTarget('~/out/report.html', '/repo')?.path).toBe('~/out/report.html')
+  })
+
   it('still joins relative paths onto cwd', () => {
     expect(localPreviewTarget('out/report.html', '/repo')?.path).toBe('/repo/out/report.html')
   })
