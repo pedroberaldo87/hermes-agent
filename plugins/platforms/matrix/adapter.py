@@ -2462,7 +2462,7 @@ class MatrixAdapter(BasePlatformAdapter):
             if reply:
                 await self.send(room_id, reply, reply_to=reacts_to)
         except Exception as exc:
-            logger.error("Failed to resolve slash confirmation from Matrix reaction: %s", exc)
+            logger.error("Failed to resolve slash confirmation from Matrix reaction: %s", exc, exc_info=True)
         return True
 
     async def _handle_model_picker_reaction(self, room_id: str, reacts_to: str, key: str, sender: str) -> bool:
