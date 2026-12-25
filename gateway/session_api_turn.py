@@ -650,18 +650,28 @@ def api_runtime_locked():
     return current if current and current['settings'].get('confirmed_runtime_lock') else None
 
 
-def runtime_for_caller_route(exc):
-    """``(model, runtime_kwargs)`` for ``prepare_api_runtime`` to fill when the primary is only
-    rate-limited and the executing API admission names its own provider; re-raises *exc* otherwise.
-    The model is the profile's default, as on an unrestricted turn (a route without ``model`` keeps it)."""
-    from gateway.run import _resolve_gateway_model
-    from hermes_cli.auth import is_rate_limited_auth_error
-    current = api_execution.get()
-    options = current['settings'] if current else {}
-    named = options.get('requested_provider') or (options.get('route') or {}).get('provider')
-    if not named or not any(is_rate_limited_auth_error(error) for error in (exc, exc.__cause__) if error):
-        raise exc
-    return _resolve_gateway_model(), {}
+def resolve_or_defer_to_caller(resolve, **kwargs):
+    """``(model, runtime_kwargs, primary_error)`` from *resolve*. When the primary is only
+    rate-limited and the executing API admission names its own provider, its error is held and an
+    empty runtime returned for ``prepare_api_runtime`` to fill; the model is the profile's default,
+    as on an unrestricted turn (a route without ``model`` keeps it). Anything else raises."""
+    try:
+        return (*resolve(**kwargs), None)
+    except RuntimeError as exc:  # AuthError, or the gateway resolver's RuntimeError raised from one
+        from gateway.run import _resolve_gateway_model
+        from hermes_cli.auth import is_rate_limited_auth_error
+        current = api_execution.get()
+        options = current['settings'] if current else {}
+        named = options.get('requested_provider') or (options.get('route') or {}).get('provider')
+        if not named or not any(is_rate_limited_auth_error(error) for error in (exc, exc.__cause__) if error):
+            raise
+        return _resolve_gateway_model(), {}, exc
+
+
+def require_caller_route(primary_error, model, runtime_kwargs):
+    """Raise the held primary error when the caller's route gave nothing to run on."""
+    if primary_error is not None and not (model and runtime_kwargs.get('base_url')):
+        raise primary_error
 
 
 def prepare_api_runtime(model, runtime_kwargs):
