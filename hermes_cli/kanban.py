@@ -152,8 +152,8 @@ def kanban_command(args: argparse.Namespace) -> int:
     # import DB mutators directly.
     if _is_delegated_child_cli_mutation(args):
         return _err("kanban: delegate_task child contexts cannot mutate Kanban tasks via the CLI, and neither can "
-                    "any shell a Kanban worker spawns. This refusal is about this shell, not the worker process: "
-                    "a worker still completes, blocks and comments with its own kanban_* tools.")
+                    "any shell a Kanban worker spawns. The dispatched worker itself is not a delegate_task child and "
+                    "uses its own kanban_* tools; a delegate_task child reports back to its parent.")
 
     # `boards …` manages board metadata and the current-board pointer itself, so it must ignore
     # the `--board` routing override (else `--board beta boards show` reports beta).
