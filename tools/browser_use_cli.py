@@ -36,7 +36,8 @@ from tools.browser_harness_dirs import (
     namespace_harness_dirs, sidecar_daemon_name)
 from browser.lightpanda import merge_sane_path
 from browser import session_lifecycle
-from browser.session import REAL_PROFILE_SUFFIX, keeps_sign_ins, register_real_profile_session
+from browser.session import (
+    REAL_PROFILE_SUFFIX, keeps_sign_ins, register_real_profile_session, take_replaced_cloud_session)
 from browser.session_lifecycle import record_session_created_targets
 from browser.session_real_profile import superseded_copy_endpoints
 from terminal_backends.local import served_profile_child_env
@@ -1031,6 +1032,15 @@ def _take_real_profile_note(route_key: str) -> dict:
     return {"real_profile_unavailable": _real_profile_fallback[route_key]}
 
 
+def _take_replaced_session_note(cache_key: str) -> dict:
+    """The note for the first result after an expired cloud browser was replaced, then nothing."""
+    if not take_replaced_cloud_session(cache_key):
+        return {}
+    return {"browser_session_replaced": (
+        "The previous cloud browser session expired and was replaced by a new, blank browser. "
+        "Tabs, page state and filled forms are gone: navigate again and redo the steps you still need.")}
+
+
 def _no_code_error(code: str) -> Optional[str]:
     if not code or not code.strip():
         return ("No code provided. Pass Python that uses the pre-imported helpers, e.g. "
@@ -1211,11 +1221,7 @@ def browser_exec(code: str, session: str = "", timeout_s: int = _DEFAULT_TIMEOUT
     if session:
         result["session"] = session
     result.update(_take_real_profile_note(route_key))
-    from browser.session import take_replaced_cloud_session
-    if take_replaced_cloud_session(session_cache_key):
-        result["browser_session_replaced"] = (
-            "The previous cloud browser session expired and was replaced by a new, blank browser. "
-            "Tabs, page state and filled forms are gone: navigate again and redo the steps you still need.")
+    result.update(_take_replaced_session_note(session_cache_key))
     stderr = redact_sensitive_text((proc.stderr or "").strip(), force=True)
     if len(stderr) > _STDERR_CAP_CHARS:
         stderr = stderr[:_STDERR_CAP_CHARS] + "\n… (stderr truncated)"

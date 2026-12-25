@@ -1,10 +1,13 @@
 """Regression coverage for provider-authoritative cloud browser expiry."""
 
+import json
+import subprocess
 from unittest.mock import Mock
 
 from plugins.browser.browser_use import provider as browser_use_provider
 from browser import session as bs
 from browser import session_cloud as bs_cloud
+from tools import browser_use_cli
 
 
 def _isolate_browser_state(monkeypatch):
@@ -105,6 +108,19 @@ def test_replacing_an_expired_cloud_session_is_reported_once(monkeypatch):
     monkeypatch.setattr("browser.session_lifecycle.cleanup_single_session",
                         lambda key: bs._active_sessions.pop(key, None))
 
-    assert bs._reuse_or_evict("task-9") is None
-    assert bs.take_replaced_cloud_session("task-9") is True
-    assert bs.take_replaced_cloud_session("task-9") is False
+    def route(env, *_args):
+        bs._reuse_or_evict("task-9")  # the expiry check every routed call makes
+        return {**env, "BU_CDP_URL": "http://127.0.0.1:9222"}, None, False, 0
+
+    monkeypatch.setattr(browser_use_cli, "_find_cli", lambda: ["browser-use"])
+    monkeypatch.setattr(browser_use_cli, "_base_subprocess_env", dict)
+    monkeypatch.setattr(browser_use_cli, "_route_exec_current", route)
+    monkeypatch.setattr(browser_use_cli, "_run_cli_killing_process_group",
+                        lambda *_args: subprocess.CompletedProcess([], 0, "ok", ""))
+    monkeypatch.setattr(browser_use_cli, "_own_harness_daemon", lambda env: None)
+    monkeypatch.setattr(browser_use_cli, "_attach_vault_supervisor", lambda env, task_id: None)
+
+    first, second = (json.loads(browser_use_cli.browser_exec("print(1)", task_id="task-9")) for _ in range(2))
+
+    assert first["success"] and "browser_session_replaced" in first
+    assert second["success"] and "browser_session_replaced" not in second
