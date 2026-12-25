@@ -103,7 +103,8 @@ import {
   groupDisbandMetadataPlan,
   groupMemberKey,
   groupWorkspaceOwnerKey,
-  liveGroupChatNames
+  liveGroupChatNames,
+  withBotTitle
 } from './group-membership'
 import { groupMentionComponents, groupMentionText } from './group-mention-text'
 import {
@@ -801,7 +802,7 @@ function GroupExecutionGate(props: GroupChatWorkspaceProps) {
       }
 
       setBusy(true)
-      void createCanonicalGroup(route, props.group, props.members, intent.current)
+      void createCanonicalGroup(route, props.group, props.members.map(withBotTitle), intent.current)
         .then(({ room }) => {
           refreshGatewayGroupRooms()
 

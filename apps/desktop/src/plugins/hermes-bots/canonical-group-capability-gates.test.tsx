@@ -640,6 +640,20 @@ it.each([
   expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
 })
 
+it("seats a classic room's Bots under their titles on Start new group", async () => {
+  const titled: RosterRow[] = [roster[0], { ...roster[1], ui_meta: { 'hermes-bots': { title: 'Project Lead' } } }]
+  classicRoom('Classic', titled)
+  await act(async () => {
+    render(<GroupChatWorkspace group="Classic" members={titled} />)
+  })
+  await act(async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Start new group' }))
+  })
+
+  const create = request.mock.calls.find(call => call[1] === 'groups.create')
+  expect(create?.[2].members[1]).toMatchObject({ member_id: 'beta', display_name: 'Project Lead' })
+})
+
 it("shows a classic room's earlier messages on the gate read only and inert, and a failed lookup with Retry", async () => {
   const log = [
     { at: 1, from: { kind: 'user', name: 'You' }, id: 'u1', text: 'Show [the docs](https://example.com/docs)' },

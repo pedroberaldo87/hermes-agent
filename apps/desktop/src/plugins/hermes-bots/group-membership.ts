@@ -403,6 +403,12 @@ function resolveLegacyMemberDescriptor(descriptor: RosterRow, roster: RosterRow[
   return match || descriptor
 }
 
+/** A live roster row keeps its Bot title in metadata, while seat builders read `title`. */
+export const withBotTitle = (bot: RosterRow): RosterRow => ({
+  ...bot,
+  title: botRosterMeta(bot, $botMeta.get())?.title || bot.ui_meta?.['hermes-bots']?.title || bot.title
+})
+
 /** Persist source-qualified identities for every selected member. The active
  *  source's row may become remote after a connection switch, so retaining it
  *  here is what keeps the same room intact across machines. */
