@@ -786,8 +786,9 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
         entry["link"] = _session_link(entry["session_id"], link_profile)
     return _discover_payload(persistence, query, detail, results, sessions_searched=len(seen_sessions),
         **({"relaxed_from": relaxed_from, "message": (
-            "No other session matched the query as written; showing matches for a shortened form of it."
-            if cjk_trims else "No other session matched every term; showing sessions that match any term.")}
+            "No other session matched every term; showing sessions that match any term." if not cjk_trims else
+            "No other session matched the query as written; showing matches for a shortened form of it." if results
+            else "No other session matched the query as written or any shortened form tried.")}
            if relaxed_from is not None else {}),
         **({"hidden_same_lineage": {"count": hidden_rows, "sessions": list(hidden_sessions.values()),
             "note": f"{hidden_rows} matching message(s) in {len(hidden_sessions)} same-lineage session(s) "

@@ -1899,3 +1899,12 @@ def test_cjk_query_with_trailing_particle_or_request_still_recalls(db, persisten
     result = json.loads(session_search(query=query, db=db, persistence=persistence))
     assert [r["session_id"] for r in result["results"]] == ["s_weather"], result
     assert result["relaxed_from"] == query, result
+
+
+def test_cjk_retries_that_find_nothing_do_not_announce_matches(db, persistence):
+    query = "明日の天気を教えてください"
+    seed_session(db, "s_cur", "cli")
+    seed_messages(db, "s_cur", {"role": "user", "content": query})
+    result = json.loads(session_search(query=query, db=db, persistence=persistence, current_session_id="s_cur"))
+    assert result["results"] == [] and result["relaxed_from"] == query, result
+    assert "showing" not in result["message"], result
