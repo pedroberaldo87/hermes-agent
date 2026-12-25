@@ -12,6 +12,7 @@ import logging
 import re
 import time
 import unicodedata
+from agent.redact import redact_sensitive_text
 from approval import context as _ctx
 from approval.detection.patterns import _scan_shell
 
@@ -228,7 +229,6 @@ def _smart_approve(command: str, description: str) -> str:
         else:
             # Without the reply, an approval written in another form looks like a genuine ESCALATE.
             # The guardian can quote the command back, so redact before cutting the excerpt.
-            from agent.redact import redact_sensitive_text
             logger.warning("Smart approvals: guardian reply is not a verdict (finish_reason=%s), escalating: %r",
                            finish_reason, redact_sensitive_text(reply, force=True)[:200])
         return "escalate"
