@@ -138,7 +138,7 @@ def _record_reasoning_pick(session: dict, level: dict | None) -> None:
     pick = None if level is None else {"reasoning_config": level, "profile": list(_config_model_target())}
     session["reasoning_pick"] = pick
     try:
-        with _session_db(session) as db, _persistence_for(db) as persistence:
+        with _session_db(session) as db, _persistence_for(db) as persistence:  # ty: ignore[unresolved-reference]  # bound by method_ctx
             if persistence is not None:
                 persistence.sessions.patch_model_config(session["session_key"], {"reasoning_pick": pick})
     except Exception:

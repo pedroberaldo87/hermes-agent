@@ -424,10 +424,10 @@ def _apply_switch_reasoning(sid: str, session, agent, effort: str, *, persist_gl
     if persist_global:
         _write_config_key("agent.reasoning_effort", effort)
         session.pop("create_reasoning_override", None)  # global wins; see _set_reasoning
-        _record_reasoning_pick(session, None)
+        _record_reasoning_pick(session, None)  # ty: ignore[unresolved-reference]  # bound by method_ctx
     else:
         session["create_reasoning_override"] = parsed
-        _record_reasoning_pick(session, parsed)
+        _record_reasoning_pick(session, parsed)  # ty: ignore[unresolved-reference]  # bound by method_ctx
     if agent is not None:
         _persist_live_session_runtime(session)
         _emit_session_info(sid, session)  # the switch's own emit predates the effort change
@@ -490,7 +490,9 @@ def _sync_agent_model_with_config(sid: str, session: dict) -> None:
     if target == seen:
         return
     if isinstance(pick := session.get("reasoning_pick"), dict) and pick.get("profile") != list(target):
-        _record_reasoning_pick(session, None)  # a later profile edit supersedes the picked level too
+        session.pop("create_reasoning_override", None)  # or a rebuild would carry the level to the new model
+        # A later profile edit supersedes the picked level too.
+        _record_reasoning_pick(session, None)  # ty: ignore[unresolved-reference]  # bound by method_ctx
     superseded_pin = None
     if session.get("model_override"):
         composer_profile = session.get("composer_override_profile")

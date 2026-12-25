@@ -114,6 +114,7 @@ def test_turn_start_sync_drops_the_pick_of_a_superseded_profile_model(monkeypatc
     server._sync_agent_model_with_config("sync-sid", session)
     chat.target[0] = "profile/model"
 
+    assert session.get("create_reasoning_override") is None
     assert chat.resume()["resume_runtime_overrides"] is None
 
 
