@@ -377,6 +377,18 @@ def _completing_worker_is_inside(conn: sqlite3.Connection, task_id: str) -> bool
     )
 
 
+def _reap_row_then_cleanup(reap_row, conn: sqlite3.Connection, row, *args) -> None:
+    """Run the dispatcher's ``reap_row`` on one closed run, then finish the cleanup that
+    :func:`_cleanup_workspace` left for the worker's exit."""
+    reap_row(conn, row, *args)
+    # A worker that completed its own task left the workspace in place; remove it now, unless
+    # the card was re-queued or one of its workers, this one included, is still tracked.
+    if (_kb._task_status(conn, row["task_id"]) in ("done", "archived") and not conn.execute(
+            "SELECT 1 FROM task_runs WHERE task_id = ? AND worker_pid IS NOT NULL "
+            "AND worker_started_at IS NOT NULL", (row["task_id"],)).fetchone()):
+        _cleanup_workspace(conn, row["task_id"])
+
+
 def _cleanup_workspace(conn: sqlite3.Connection, task_id: str) -> None:
     """Remove a task's scratch workspace dir and kill its stale tmux session.
     Called from :func:`complete_task` after the transaction commits; best-effort
