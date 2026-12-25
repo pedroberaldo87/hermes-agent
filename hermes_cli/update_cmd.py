@@ -106,7 +106,7 @@ from hermes_cli.update_cmd_git import (
     _portable_git_candidates, _print_fetch_failure, _print_parked_branch_kept_notice, _print_parked_branch_skip_warning,
     _prune_orphan_rescue_refs, _push_synced_fork, _refuse_incompatible_in_place_merge, _refuse_incompatible_no_move_head,
     _run_branch_switch_attempts, _should_skip_upstream_prompt, _sync_fork_with_upstream, _sync_with_upstream_if_needed,
-    UpstreamTargetBroken)
+    UpstreamTargetBroken, _release_branch_outcome)
 from hermes_cli.update_cmd_maint import (
     _PRE_UPDATE_SNAPSHOT_KEEP, _PRE_UPDATE_SNAPSHOT_MAX_FILE_SIZE,
     _checkout_version, _ensure_acp_launcher, _ensure_fhs_path_guard, _finish_dashboard_update_cleanup,
@@ -1374,22 +1374,6 @@ def _apply_parked_branch_guard(
     return False, True, switch_block_reason
 
 
-def _warn_release_leaves_commits(git_cmd, current_branch: str, target_ref: str) -> None:
-    """A release lands detached, so say when the branch holds commits that will stop running."""
-    if current_branch == "HEAD":
-        return
-    # ``--remotes=origin``: upstream commits ahead of the tag (leaving the main channel) are not local work.
-    ahead = _git_run(git_cmd, ["rev-list", "--count", "HEAD", "--not", target_ref, "--remotes=origin"])
-    count = ahead.stdout.strip()
-    if ahead.returncode != 0 or not count.isdigit() or count == "0":
-        return
-    message = (f"{count} local commit(s) on '{current_branch}' are not in this release and will not be "
-               f"running after the update (they stay on '{current_branch}')")
-    print(f"  ⚠ {message}.")
-    print("    updates.parked_branch_strategy does not apply to release updates.")
-    _record_update_skip("local_commits", message)
-
-
 def _prepare_checkout_for_update(
     git_cmd, branch, current_branch, *, is_fork, assume_yes, gateway_mode, gw_input_fn,
     switch_branch, target_ref=None, _windows_gateway_resume, expected_sha=None):
@@ -1402,8 +1386,7 @@ def _prepare_checkout_for_update(
     if release_tag:
         # A release lands detached at its exact commit, never merges into or
         # rewrites the user's branch. Branch-policy machinery is main-only.
-        parked_branch_switched, in_place_update, switch_block_reason = False, True, None
-        _warn_release_leaves_commits(git_cmd, current_branch, target_ref)
+        parked_branch_switched, in_place_update, switch_block_reason = _release_branch_outcome(git_cmd, current_branch, target_ref)
     else:
         parked_branch_switched, in_place_update, switch_block_reason = _apply_parked_branch_guard(
             git_cmd, branch, current_branch, switch_branch=switch_branch,

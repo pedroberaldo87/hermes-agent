@@ -1128,3 +1128,27 @@ def _normalize_managed_eol(git_cmd, repo_root, *, checkout_move=None):
             print(f"→ Normalized line-ending churn ({len(eol_only)} file(s))")
         run_git(git_cmd, ["config", "core.autocrlf", "false"], cwd=repo_root, capture_output=True, check=False,
                 creationflags=windows_hide_flags())
+
+
+def _warn_release_leaves_commits(git_cmd, current_branch: str, target_ref: str) -> None:
+    """A release lands detached, so say when the branch holds commits that will stop running."""
+    from hermes_cli.update_cmd import _git_run, _record_update_skip
+
+    if current_branch == "HEAD":
+        return
+    # ``--remotes=origin``: upstream commits ahead of the tag (leaving the main channel) are not local work.
+    ahead = _git_run(git_cmd, ["rev-list", "--count", "HEAD", "--not", target_ref, "--remotes=origin"])
+    count = ahead.stdout.strip()
+    if ahead.returncode != 0 or not count.isdigit() or count == "0":
+        return
+    message = (f"{count} local commit(s) on '{current_branch}' are not in this release and will not be "
+               f"running after the update (they stay on '{current_branch}')")
+    print(f"  ⚠ {message}.")
+    print("    updates.parked_branch_strategy does not apply to release updates.")
+    _record_update_skip("local_commits", message)
+
+
+def _release_branch_outcome(git_cmd, current_branch: str, target_ref: str) -> tuple[bool, bool, None]:
+    """The parked-branch outcome of a release update: the branch is never switched or merged."""
+    _warn_release_leaves_commits(git_cmd, current_branch, target_ref)
+    return False, True, None
