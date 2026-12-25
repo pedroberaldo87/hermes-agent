@@ -68,7 +68,7 @@ def test_compute_host_dispatch_frame_carries_the_turn_author(monkeypatch):
         def submit_turn(self, frame, on_complete):
             frames.append(frame)
 
-    monkeypatch.setattr(server, "_load_dashboard_process_isolation_config", lambda: {})
+    monkeypatch.setattr(server, "_load_dashboard_process_isolation_config", dict)
     monkeypatch.setattr(server, "_get_compute_host_supervisor", lambda cfg=None: _Supervisor())
     author = {"id": "bot:helper", "name": "Helper"}
 
