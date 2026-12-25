@@ -37,7 +37,7 @@ from agent.error_classifier import (
 )
 from agent.auxiliary_custom_credentials import (
     _normalize_api_key, declared_custom_credential_identity, declared_custom_key_for_base_url, entry_pool_key,
-    fast_catalog_provider)
+    fast_catalog_provider, auto_route_cache_key)
 from agent.errors import InvalidProviderResponseError
 from agent.opencode_affinity import layer_caller_headers
 from agent.auxiliary_fallback_recovery import reapply_repairs
@@ -5513,13 +5513,8 @@ def _client_cache_key(
 ) -> tuple:
     runtime = _normalize_main_runtime(main_runtime)
     # `auto` resolves through the main runtime and task-specific policy, so both join the key.
-    runtime_key = tuple(_runtime_cache_discriminator(f, runtime.get(f, "")) for f in _MAIN_RUNTIME_FIELDS) if provider == "auto" else ()
+    runtime_key = auto_route_cache_key(runtime) if provider == "auto" else ()
     task_key = (task or "", _task_prefers_fast_model(task)) if provider == "auto" else ""
-    # With no live runtime (the /goal judge after a turn), `auto` resolves through config.yaml's
-    # ``model:``, so that route joins the key: a changed default must not hit the old client.
-    if provider == "auto" and not any(runtime.get(f) for f in _MAIN_RUNTIME_FIELDS):
-        runtime_key = (_read_main_provider(), _read_main_model(), _read_main_base_url(),
-                       _runtime_cache_discriminator("api_key", _read_main_api_key()))
     pool_hint = _pool_cache_hint(provider, main_runtime=main_runtime)
     # Model MUST be in the key: concurrent calls to the same endpoint with different models would
     # share an entry, and the second builder's _store_cached_client would close the first's client.

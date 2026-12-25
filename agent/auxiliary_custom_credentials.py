@@ -103,6 +103,18 @@ def entry_pool_key(entry: dict[str, Any], provider: str, base_url: str, model: O
     return ""
 
 
+def auto_route_cache_key(runtime: dict[str, Any]) -> tuple:
+    """The ``auto`` route's part of the auxiliary client cache key: the live main runtime, else
+    config.yaml's ``model:`` route (the /goal judge after a turn has no runtime), so a changed
+    default never hits the old client."""
+    from agent import auxiliary_client as aux  # late: the facade imports this module
+
+    if any(runtime.get(f) for f in aux._MAIN_RUNTIME_FIELDS):
+        return tuple(aux._runtime_cache_discriminator(f, runtime.get(f, "")) for f in aux._MAIN_RUNTIME_FIELDS)
+    return (aux._read_main_provider(), aux._read_main_model(), aux._read_main_base_url(),
+            aux._runtime_cache_discriminator("api_key", aux._read_main_api_key()))
+
+
 def fast_catalog_provider(runtime: dict[str, Any], main_provider: str) -> str:
     """Provider whose catalog supplies the fast model: a ``custom`` runtime resolved from a
     ``providers.<id>`` entry that owns its URL reads that entry's catalog with its own key (#145452)."""

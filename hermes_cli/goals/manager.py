@@ -1407,8 +1407,7 @@ class GoalManager:
         self._state.clear_wait()   # resuming starts fresh
         self._state.blocker_checks, self._state.next_blocker_check_at = 0, 0.0
         self._state.blocker_verify_pending = False
-        # A resume gets the full retry allowance again, not one failure short of the next pause.
-        self._state.consecutive_parse_failures = self._state.consecutive_transport_failures = 0
+        self._state.consecutive_parse_failures = self._state.consecutive_transport_failures = 0  # full retry allowance
         # User resumes invalidate stale judges and queued continuations even when
         # the budget carries over. Automatic blocker checks stay in the same round.
         if reset_budget is not False:
