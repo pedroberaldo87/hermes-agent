@@ -1126,7 +1126,7 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
             # A proactive refresh that never got an answer says nothing about the credential, and the
             # current access token still works until it expires: keep using it.
             if (not force and self.provider == "anthropic" and isinstance(exc, (URLError, TimeoutError, ConnectionError))
-                    and (entry.expires_at_ms or 0) > time.time() * 1000):
+                    and isinstance(entry.expires_at_ms, (int, float)) and entry.expires_at_ms > time.time() * 1000):
                 return entry
             return self._recover_failed_refresh(entry, exc, failed_key=failed_key)
 
