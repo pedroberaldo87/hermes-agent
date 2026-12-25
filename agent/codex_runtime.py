@@ -836,6 +836,8 @@ def _fail_empty_codex_turn(turn) -> None:
         return
     turn.projected_messages = [row for row in rows if not blank(row)]
     turn.error = "codex app-server returned an empty response"
+    # Clients show the error only for an empty reply; leftover whitespace would hide it.
+    turn.final_text = ""
 
 
 def run_codex_app_server_turn(agent, *, user_message: str, original_user_message: Any, messages: list[dict[str, Any]],

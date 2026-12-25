@@ -677,9 +677,10 @@ class TestErrorHandling:
 
 
 class TestEmptyCodexTurn:
-    def test_blank_reply_without_tools_is_a_failed_turn(self, monkeypatch):
+    @pytest.mark.parametrize("reply", ["", "  \n"])
+    def test_blank_reply_without_tools_is_a_failed_turn(self, monkeypatch, reply):
         def empty_turn(self, user_input, **kwargs):
-            return TurnResult(final_text="", projected_messages=[{"role": "assistant", "content": ""}],
+            return TurnResult(final_text=reply, projected_messages=[{"role": "assistant", "content": reply}],
                               turn_id="t", thread_id="th")
 
         monkeypatch.setattr(CodexAppServerSession, "ensure_started", lambda self: "th")
@@ -689,7 +690,9 @@ class TestEmptyCodexTurn:
             result = agent.run_conversation("hi")
         assert result["completed"] is False
         assert result["error"] == "codex app-server returned an empty response"
-        assert not any(m["role"] == "assistant" and not m.get("content") for m in result["messages"])
+        assert result["final_response"] == ""
+        assert not any(m["role"] == "assistant" and not str(m.get("content") or "").strip()
+                       for m in result["messages"])
 
 
 class TestQuotaFailureFallsOverToConfiguredFallback:
