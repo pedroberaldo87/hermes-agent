@@ -500,13 +500,13 @@ class CredentialPoolSelectionMixin:
                 # neither is one that is due a refresh or an opted-out Claude Code login.
                 from agent.credential_sources import claude_code_row_off
                 from hermes_cli.auth import _entry_ids, read_credential_pool
-                self._adopt_store_rows(_entry_ids(read_credential_pool(self.provider)), counters=False)
+                self._adopt_store_rows(_entry_ids(read_credential_pool(self.provider)), counters=False)  # ty: ignore[missing-attribute]
                 cached = [e for e in _serving(eligible_pool_entries(self._entries, model=model), endpoint_url)
-                          if not claude_code_row_off(self.provider, e) and not self._entry_needs_refresh(e)]
+                          if not claude_code_row_off(self.provider, e) and not self._entry_needs_refresh(e)]  # ty: ignore[missing-attribute]
                 if not cached:
                     raise
                 logger.warning("%s pool: selecting from cached rows without recording the pick: %s",
-                               self.provider, exc)
+                               self.provider, exc)  # ty: ignore[missing-attribute]
                 entry = self._strategy_pick(cached)
                 self._current_id = entry.id
                 return entry, []
