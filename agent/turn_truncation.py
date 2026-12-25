@@ -391,6 +391,14 @@ def _model_output_limit(agent: Any) -> Optional[int]:
     return None
 
 
+def _output_tokens(agent: Any, response: Any) -> int:
+    """Output tokens ``response`` reports; 0 without a response or usage."""
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return 0
+    return normalize_usage(usage, provider=agent.provider, api_mode=agent.api_mode).output_tokens
+
+
 def boosted_output_cap(
     agent: Any, requested_cap: Optional[int], n: int, base: Optional[int] = None, response: Any = None,
 ) -> int:
@@ -405,11 +413,7 @@ def boosted_output_cap(
     if base is None:
         base = agent.max_tokens or requested_cap
     if not base:
-        usage = getattr(response, "usage", None)
-        observed = 0 if usage is None else normalize_usage(
-            usage, provider=agent.provider, api_mode=agent.api_mode
-        ).output_tokens
-        base = max(observed, 4096)
+        base = max(_output_tokens(agent, response), 4096)
     anchor = requested_cap or base
     limit = _model_output_limit(agent)
     if limit and anchor >= limit:
@@ -432,7 +436,7 @@ def _retry_truncated_tool_call(st: _Trunc, api_kwargs: Any) -> TruncationVerdict
             agent._buffer_vprint(f"⚠️  Truncated tool call detected — retrying API call ({n}/4)...")
         agent._ephemeral_max_output_tokens = boosted_output_cap(
             agent, agent._requested_output_cap_from_api_kwargs(api_kwargs), n,
-            response=getattr(st, "response", None),
+            response=st.response,
         )
         return st.done("continue")  # don't append the broken response
     agent._flush_status_buffer()
@@ -508,7 +512,7 @@ def recover_from_truncation(
     logger.info(
         "%sAPI call #%s truncated: finish_reason=%s out=%s cap=%s model=%s",
         agent.log_prefix, api_call_count, finish_reason,
-        normalize_usage(getattr(response, "usage", None), provider=agent.provider, api_mode=agent.api_mode).output_tokens,
+        _output_tokens(agent, response),
         agent._requested_output_cap_from_api_kwargs(api_kwargs), agent.model,
     )
 
