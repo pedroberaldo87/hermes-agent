@@ -108,7 +108,7 @@ class ReasoningParamsMixin:
             return self._ollama_supports_thinking_cached()
         # A user who names OpenRouter and points it at a proxy still speaks its API; a custom endpoint
         # merely labelled ``openrouter`` by the resolver (requested ``auto``) stays host-gated.
-        named = self.provider == "openrouter" and getattr(self, "requested_provider", None) == "openrouter"
+        named = self.provider == "openrouter" and getattr(self, "requested_provider", None) == "openrouter"  # ty: ignore[missing-attribute]  # AIAgent mixin
         if not (named or self._is_openrouter_url()) or base_url_host_matches(url, "api.mistral.ai"):
             return False
         # Live-catalog metadata first (OpenRouter /v1/models supported_parameters) — the static prefix

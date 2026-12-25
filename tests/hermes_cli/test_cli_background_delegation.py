@@ -11,6 +11,33 @@ import cli as cli_module
 from tests.hermes_cli.test_cli_approval_ui import _make_background_cli_stub
 
 
+def test_background_agent_keeps_the_requested_provider():
+    """Omitted, AIAgent reads the resolved label as the user's choice and opens the reasoning gate (#156806)."""
+    seen = {}
+
+    class FakeAgent:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+            self._print_fn = None
+            self.thinking_callback = None
+
+        def run_conversation(self, **kwargs):
+            return {"final_response": "done", "messages": []}
+
+        def close(self):
+            pass
+
+    cli = _make_background_cli_stub()
+    cli._resolve_turn_agent_config.return_value["runtime"].update(provider="openrouter", requested_provider="auto")
+    with patch("run_agent.AIAgent", FakeAgent), patch.object(cli_module, "_cprint"), \
+            patch.object(cli_module, "ChatConsole"):
+        cli._handle_background_command("/bg inspect workspace")
+        for thread in list(cli._background_tasks.values()):
+            thread.join(timeout=10)
+
+    assert seen["requested_provider"] == "auto"
+
+
 def test_background_task_delegation_runs_inline(monkeypatch):
     import agent.subagents.spawn as dt
 
