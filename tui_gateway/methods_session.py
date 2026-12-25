@@ -549,7 +549,10 @@ class _Resume:
             profile_home=self.profile_home, explicit_cwd=bool(self.profile_resume_cwd), **extra)
         if follows_profile:
             record.update(follow_profile_config=True, composer_override_profile=(
-                model_config.get("composer_override_profile") if overrides and overrides.get("model_override") else None))
+                model_config.get("composer_override_profile") if overrides and overrides.get("model_override") else None),
+                reasoning_pick=model_config.get("reasoning_pick"))
+            if not overrides.get("model_override"):  # a level restored alone rides the session's own pin
+                record["create_reasoning_override"] = overrides.get("reasoning_config_override")
         return record
 
     def claim(self, sid: str, record: dict) -> dict | None:
@@ -919,6 +922,9 @@ def _resume_eager(ctx: _Resume) -> dict:
                     session["composer_override_profile"] = (
                         model_config.get("composer_override_profile")
                         if stored_runtime_overrides.get("model_override") else None)
+                    session["reasoning_pick"] = model_config.get("reasoning_pick")
+                    if not stored_runtime_overrides.get("model_override"):
+                        session["create_reasoning_override"] = stored_runtime_overrides.get("reasoning_config_override")
                 # Each turn re-binds HERMES_HOME (mid-turn memory/skills reads); lease claimed lazily on turn 1.
                 if ctx.profile_home is not None:
                     session["profile_home"] = str(ctx.profile_home)

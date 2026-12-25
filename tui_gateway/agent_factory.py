@@ -122,12 +122,36 @@ def _row_follows_profile(row: dict | None) -> bool:
     return bool(model_config.get("follow_profile_config") or str(row.get("title") or "").strip() == "Bot Chat")
 
 
+def _reasoning_pick_level(pick) -> dict | None:
+    """The level of a stored ``reasoning_pick``, only while the profile targets the model it was picked on."""
+    if not isinstance(pick, dict) or pick.get("profile") != list(_config_model_target()):
+        return None
+    level = pick.get("reasoning_config")
+    return level if isinstance(level, dict) else None
+
+
+def _record_reasoning_pick(session: dict, level: dict | None) -> None:
+    """Keep a profile-following chat's picked level apart from its model route; ``None`` removes it.
+    Patched straight into the row, because a pick can come before the agent is built."""
+    if not session.get("follow_profile_config"):
+        return
+    pick = None if level is None else {"reasoning_config": level, "profile": list(_config_model_target())}
+    session["reasoning_pick"] = pick
+    try:
+        with _session_db(session) as db, _persistence_for(db) as persistence:
+            if persistence is not None:
+                persistence.sessions.patch_model_config(session["session_key"], {"reasoning_pick": pick})
+    except Exception:
+        logger.debug("failed to persist reasoning pick", exc_info=True)
+
+
 def _stored_session_runtime_overrides(row: dict | None) -> dict:
     """Runtime fields persisted with a stored session (model column, ``billing_provider``, JSON ``model_config``):
     resume restores the model/provider/reasoning THAT chat used, not the global pick. Plugin-owned Bot-Mode
     sessions normally rebuild from the member profile's CURRENT config (a stale provider pin left room bots
     "out of Nous credits" after a profile switch). A canonical Bot Chat may instead restore an explicit
-    composer pick while the profile model it diverged from remains unchanged."""
+    composer pick while the profile model it diverged from remains unchanged, or else its picked reasoning
+    level alone (``reasoning_pick``)."""
     if not row:
         return {}
     model_config = _parse_model_config(row.get("model_config"), quiet=True)
@@ -138,8 +162,11 @@ def _stored_session_runtime_overrides(row: dict | None) -> dict:
         str(composer_profile.get("model") or "").strip(),
         str(composer_profile.get("provider") or "").strip(),
     ) == _config_model_target()
-    if room_plumbing or (_row_follows_profile(row) and not composer_profile_matches):
+    if room_plumbing:
         return {}
+    if _row_follows_profile(row) and not composer_profile_matches:
+        level = _reasoning_pick_level(model_config.get("reasoning_pick"))
+        return {} if level is None else {"reasoning_config_override": level}
     overrides: dict = {}
     # Canonical model + route readers shared with CLI --resume: the pick, not a fallback that rewrote the
     # billing column; then nested ``gateway_runtime`` before the TUI's top-level keys, then a routable

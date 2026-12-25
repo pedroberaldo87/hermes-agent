@@ -424,8 +424,10 @@ def _apply_switch_reasoning(sid: str, session, agent, effort: str, *, persist_gl
     if persist_global:
         _write_config_key("agent.reasoning_effort", effort)
         session.pop("create_reasoning_override", None)  # global wins; see _set_reasoning
+        _record_reasoning_pick(session, None)
     else:
         session["create_reasoning_override"] = parsed
+        _record_reasoning_pick(session, parsed)
     if agent is not None:
         _persist_live_session_runtime(session)
         _emit_session_info(sid, session)  # the switch's own emit predates the effort change
@@ -487,30 +489,28 @@ def _sync_agent_model_with_config(sid: str, session: dict) -> None:
     seen = session.get("config_model_seen")
     if target == seen:
         return
-    composer_profile = session.get("composer_override_profile")
-    pinned_profile = (
-        str(composer_profile.get("model") or "").strip(),
-        str(composer_profile.get("provider") or "").strip(),
-    ) if isinstance(composer_profile, dict) else None
-    stale_marker = pinned_profile not in (None, target)
+    if isinstance(pick := session.get("reasoning_pick"), dict) and pick.get("profile") != list(target):
+        _record_reasoning_pick(session, None)  # a later profile edit supersedes the picked level too
+    superseded_pin = None
     if session.get("model_override"):
-        if not stale_marker:
+        composer_profile = session.get("composer_override_profile")
+        pinned_profile = (
+            str(composer_profile.get("model") or "").strip(),
+            str(composer_profile.get("provider") or "").strip(),
+        ) if isinstance(composer_profile, dict) else None
+        if pinned_profile is None or pinned_profile == target:
             return
-        session.pop("model_override")
-    if stale_marker:
         # A later profile edit supersedes the canonical chat's explicit pick. Clearing both fields lets
         # the normal config-sync path switch now and prevents the old composer pick resurfacing on rebuild.
-        # A reasoning pick's marker has no pin beside it and goes too, or it would pin the model adopted
-        # here if the profile ever went back.
+        superseded_pin = session.pop("model_override"), composer_profile
         session["composer_override_profile"] = None
     # Record first so a broken config gets one attempt per edit, not per turn.
     session["config_model_seen"] = target
-    session.pop("config_model_unadopted", None)
     model, provider = target
     # Already on the configured model (resumed before first sync, or a config revert after
     # a failed switch): adopt without switching.
     if model == getattr(agent, "model", "") and (not provider or provider == getattr(agent, "provider", "")):
-        if stale_marker:
+        if superseded_pin is not None:
             _persist_live_session_runtime(session)
         return
     raw = f"{model} --provider {provider}" if provider else model
@@ -521,7 +521,6 @@ def _sync_agent_model_with_config(sid: str, session: dict) -> None:
             sid, session, raw, confirm_expensive_model=True, pin_session_override=False,
             persist_override=False, count_switch=False)
     except Exception as e:
-        session["config_model_unadopted"] = target
         logger.warning("Configured model %s could not be adopted for session %s: %s", model, sid, e)
         from gateway.warning_notifications import render_notification
         render_notification(
