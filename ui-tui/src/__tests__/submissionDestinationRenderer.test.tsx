@@ -7,7 +7,7 @@ import { renderSync, Text } from '@hermes/ink'
 import React from 'react'
 import { expect, it, vi } from 'vitest'
 
-import { patchUiState, resetUiState } from '../app/uiStore.js'
+import { getUiState, patchUiState, resetUiState } from '../app/uiStore.js'
 import { useSubmission } from '../app/useSubmission.js'
 import { useQueue } from '../hooks/useQueue.js'
 
@@ -97,6 +97,65 @@ it('submits interpolated queued input only to its captured owner and removes it 
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+it.each([{ running: true }, { running: false }])(
+  'leaves the composer busy after a shell command only while a turn runs (running: $running)',
+  async ({ running }) => {
+    resetUiState()
+    const info = { model: 'test', stored_session_id: 'stored-owner', skills: {}, tools: {} }
+    patchUiState({ sid: 'owner', info })
+    let resolveShell!: (value: unknown) => void
+
+    const request = vi.fn(
+      () =>
+        new Promise(resolve => {
+          resolveShell = resolve
+        })
+    )
+
+    const sys = vi.fn()
+    let submission!: ReturnType<typeof useSubmission>
+
+    function Harness() {
+      const queue = useQueue()
+      submission = useSubmission({
+        appendMessage: vi.fn(),
+        composerActions: { ...queue, prependQueue: queue.prependQ, takeQueue: queue.takeQ } as any,
+        composerRefs: { queueRef: queue.queueRef, queueEditRef: queue.queueEditRef, tokensRef: { current: [] } } as any,
+        composerState: { input: '', inputBuf: [], completions: [] } as any,
+        gw: { isCanonical: true, request } as any,
+        setLastUserMsg: vi.fn(),
+        slashRef: { current: () => true },
+        submitRef: { current: () => {} },
+        sys
+      })
+
+      return <Text>shell</Text>
+    }
+
+    const stdout = Object.assign(new PassThrough(), { columns: 80, rows: 20, isTTY: false })
+
+    const instance = renderSync(<Harness />, {
+      stdin: new PassThrough() as any,
+      stdout: stdout as any,
+      stderr: new PassThrough() as any,
+      patchConsole: false
+    })
+
+    try {
+      submission.sendQueued('!sleep 1')
+      // A prompt sent meanwhile started a turn (or did not).
+      patchUiState({ info: { ...info, running } as any })
+      resolveShell({ stdout: 'done', stderr: '', code: 0 })
+      await expect.poll(() => sys.mock.calls.length).toBe(1)
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(getUiState().busy).toBe(running)
+    } finally {
+      instance.unmount()
+      resetUiState()
+    }
+  }
+)
 
 it.each([
   { input: 'summarize {!rm -rf /}', shell: false },

@@ -161,6 +161,14 @@ export function useSubmission(opts: UseSubmissionOptions) {
     [appendMessage, composerActions, composerRefs, gw, setLastUserMsg, sys]
   )
 
+  // A shared gateway admits the next prompt while a shell command runs, so a turn may be live when
+  // the command ends: marking the composer ready then would make Ctrl+C exit instead of stopping it.
+  const releaseShellBusy = useCallback(() => {
+    if (!gw.isCanonical || !getUiState().info?.running) {
+      patchUiState({ busy: false, status: 'ready' })
+    }
+  }, [gw])
+
   const shellExec = useCallback(
     (cmd: string, destination = captureDestination(), item?: QueueItem) => {
       const focused = () => isCurrentDestination(destination)
@@ -199,11 +207,11 @@ export function useSubmission(opts: UseSubmissionOptions) {
         })
         .finally(() => {
           if (focused()) {
-            patchUiState({ busy: false, status: 'ready' })
+            releaseShellBusy()
           }
         })
     },
-    [appendMessage, gw, sys]
+    [appendMessage, gw, releaseShellBusy, sys]
   )
 
   // A `{!cmd}` that could not run refuses the whole submit: the model never receives a
@@ -235,12 +243,12 @@ export function useSubmission(opts: UseSubmissionOptions) {
 
           if (isCurrentDestination(destination)) {
             sys(t('session.common.interpolationFailed', describeShellExecError(error)))
-            patchUiState({ busy: false, status: 'ready' })
+            releaseShellBusy()
           }
         }
       )
     },
-    [gw, sys]
+    [gw, releaseShellBusy, sys]
   )
 
   const sendQueued = useCallback(
