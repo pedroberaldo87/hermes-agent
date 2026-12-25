@@ -11,7 +11,14 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Optional
+from hermes_cli._startup_fast import project_root_str
 from hermes_cli.profile_env import load_env_file
+
+
+def replay_cwd(run_argv: list[str]) -> str | None:
+    """The cwd a replayed ``python -m hermes_cli.main`` argv needs: a store interpreter finds the
+    package only through the checkout it was started in. None for launchers, which carry their own path."""
+    return project_root_str() if list(run_argv[1:3]) == ["-m", "hermes_cli.main"] else None
 
 
 def _host_gateway_watcher_env() -> dict[str, str]:

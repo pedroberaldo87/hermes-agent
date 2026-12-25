@@ -775,10 +775,10 @@ def _relaunch_bare(entry: dict) -> int:
     logs = Path(entry["home"]) / "logs"
     logs.mkdir(parents=True, exist_ok=True)
     env = _bare_replay_env(entry["home"])
-    from hermes_cli.gateway import _replay_cwd
+    from hermes_cli.gateway_restart_env import replay_cwd
     argv = list(entry["argv"])
     with open(logs / "gateway-update-resume.log", "ab") as log:
-        proc = subprocess.Popen(argv, cwd=_replay_cwd(argv), env=env, stdin=subprocess.DEVNULL, stdout=log,
+        proc = subprocess.Popen(argv, cwd=replay_cwd(argv), env=env, stdin=subprocess.DEVNULL, stdout=log,
                                 # detached-spawn: ok — resumes the paused gateway after an update; it must outlive the updater
                                 stderr=subprocess.STDOUT, start_new_session=True, close_fds=True)
     deadline = time.monotonic() + _READY_TIMEOUT_S
