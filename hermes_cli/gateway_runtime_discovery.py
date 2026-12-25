@@ -105,7 +105,7 @@ def _open_mode(path: Path, mode: int, expected: int) -> DiscoveryError:
 
 def _peercred_uid(sock: socket.socket) -> int:
     import struct
-    return struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+    return struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]  # ty: ignore[missing-attribute]  # only called where SO_PEERCRED exists
 
 
 def socket_peer_uid(sock: socket.socket) -> int | None:
