@@ -214,8 +214,8 @@ def test_delegated_child_in_worker_process_neither_receives_nor_consumes_notes(w
 
 def test_skips_own_authored_comments_without_env_profile(worker_home, monkeypatch):
     """Own comments are skipped even when ``HERMES_PROFILE`` is absent: the echo
-    guard records the written comment id, so a worker's own notes can never steer
-    its live turn as fake operator messages."""
+    guard records the written comment id, so a note the worker writes with
+    ``kanban_comment`` is not steered back into its live turn."""
     conn = kbc.connect()
     try:
         tid = kb.create_task(conn, title="identity echo guard")
