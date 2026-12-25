@@ -77,21 +77,22 @@ interface SimplifiedBotChatRowProps {
 /** A kanban/tool worker never shows in the agent's chats, so the card draws it from the roster. */
 function useWorkerRollup(lastActive: number, working: boolean, slotKey: string): ReactNode {
   const { t } = useI18n()
-  const [, setExpired] = useState(0)
+  const [expiryChecks, setExpiryChecks] = useState(0)
 
   // An unchanged roster publishes nothing, so a worker that stopped has to age out on a timer.
+  // Timers drop fractions of a millisecond and can fire early, so each firing re-arms while still live.
   useEffect(() => {
     if (!working) {
       return
     }
 
     const id = setTimeout(
-      () => setExpired(count => count + 1),
-      Math.max(0, (lastActive + WORKER_ACTIVE_WINDOW_S) * 1000 - Date.now())
+      () => setExpiryChecks(count => count + 1),
+      Math.max(0, Math.ceil((lastActive + WORKER_ACTIVE_WINDOW_S) * 1000 - Date.now()))
     )
 
     return () => clearTimeout(id)
-  }, [lastActive, working])
+  }, [expiryChecks, lastActive, working])
 
   if (!working) {
     return null

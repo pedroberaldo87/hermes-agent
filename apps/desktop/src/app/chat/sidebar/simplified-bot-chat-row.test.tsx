@@ -45,13 +45,15 @@ it('shows a live kanban worker on the card and drops it when the worker goes qui
   vi.useFakeTimers()
 
   try {
+    // Half a millisecond off, as real heartbeat stamps are: the timer must not give up if it fires early.
     $lastRoster.set([
-      { name: 'alpha', connectionId: 'remote', worker_session: { last_active: Date.now() / 1000 } } as RosterRow
+      { name: 'alpha', connectionId: 'remote', worker_session: { last_active: (Date.now() + 0.5) / 1000 } } as RosterRow
     ])
     render(<SimplifiedBotChatRow agent={agent} />)
     expect(document.querySelector('[data-slot="collapsed-live-rollup"]')).not.toBeNull()
 
-    act(() => vi.advanceTimersByTime(151_000))
+    act(() => vi.advanceTimersByTime(150_000))
+    act(() => vi.advanceTimersByTime(1_000))
     expect(document.querySelector('[data-slot="collapsed-live-rollup"]')).toBeNull()
   } finally {
     vi.useRealTimers()
