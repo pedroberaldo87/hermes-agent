@@ -79,7 +79,7 @@ def _screen_install(args) -> int:
         if answer not in ("", "y", "yes"):
             return 1
     # Same runner as the Desktop pane's Install button: one per-profile slot, list-form spawn, sudo password
-    # via stdin (-S) and never on the command line.
+    # through askpass (stdin where that cannot work) and never on the command line.
     try:
         rc = install.install_packages(ask_password=lambda: getpass.getpass("[sudo] password: "), on_line=print)
     except install.InstallBusy as exc:

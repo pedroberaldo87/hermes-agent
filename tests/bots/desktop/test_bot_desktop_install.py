@@ -265,7 +265,7 @@ def test_install_slot_is_held_across_processes(tmp_path):
     install.release(install.claim())  # freed: claimable again
 
 
-@pytest.mark.platforms("linux")
+@pytest.mark.platforms("posix")
 def test_the_password_is_served_by_askpass_only_when_sudo_asks(monkeypatch):
     """A password pre-written to stdin is eaten by an interactive PAM module (pam_fprintd) ahead of
     pam_unix; sudo must instead fetch it from the askpass helper, once."""
@@ -290,7 +290,7 @@ def test_the_password_is_served_by_askpass_only_when_sudo_asks(monkeypatch):
     assert lines[-2:] == ["s3cret", "refused"]
 
 
-@pytest.mark.platforms("linux")
+@pytest.mark.platforms("posix")
 def test_a_sudo_without_askpass_still_gets_the_password_on_stdin(monkeypatch):
     """Guard for hosts where the helper cannot run (no ``-A`` in sudo, noexec TMPDIR)."""
     import subprocess

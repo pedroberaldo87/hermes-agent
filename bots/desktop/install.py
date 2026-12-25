@@ -31,6 +31,7 @@ from typing import Callable, Iterator, Optional
 
 from hermes_constants import hermes_home_key
 from bots.desktop import runtime
+from terminal_backends.sudo_askpass import CAPABILITY_PROBE
 
 logger = logging.getLogger(__name__)
 
@@ -114,11 +115,10 @@ def _sudo_nopasswd() -> bool:
 
 def _sudo_askpass_supported() -> bool:
     """The terminal tool's probe: this sudo takes ``-A`` and a helper under TMPDIR can run."""
-    from terminal_backends.sudo_askpass import CAPABILITY_PROBE
     try:
         return subprocess.run(["bash", "-c", CAPABILITY_PROBE], capture_output=True, timeout=3,
                               stdin=subprocess.DEVNULL, check=False).returncode == 0
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return False
 
 
@@ -126,7 +126,9 @@ def _sudo_askpass_supported() -> bool:
 def _askpass_helper(password: str) -> Iterator[str]:
     """Path of a ``SUDO_ASKPASS`` program that hands ``password`` out exactly once, at the moment
     sudo asks for it. The secret travels through a 0600 FIFO in a private directory."""
-    with tempfile.TemporaryDirectory(prefix="hermes-sudo-") as tmp:
+    # The directory the probe tested: gettempdir() would also honour TEMP and TMP, which it did not.
+    # no-tmp: ok — the probe's own ${TMPDIR:-/tmp} fallback
+    with tempfile.TemporaryDirectory(prefix="hermes-sudo-", dir=os.environ.get("TMPDIR") or "/tmp") as tmp:
         fifo, helper = os.path.join(tmp, "p"), os.path.join(tmp, "askpass")
         os.mkfifo(fifo, 0o600)  # windows-footgun: ok — Linux-only (is_supported_host)
         with open(helper, "w", encoding="utf-8") as fh:
@@ -156,8 +158,8 @@ def _askpass_helper(password: str) -> Iterator[str]:
 def _run(cmd: str, *, ask_password: Callable[[], str], on_line: Callable[[str], None],
          timeout_seconds: float) -> int:
     argv = shlex.split(cmd)
-    password: Optional[str] = None
-    askpass = False
+    stdin_payload: Optional[str] = None
+    channel: contextlib.AbstractContextManager[Optional[str]] = contextlib.nullcontext()
     if argv[0] == "sudo":
         if shutil.which("sudo") is None:
             # Minimal containers ship no sudo: a password card would be a dead end. Hand the human the
@@ -171,39 +173,37 @@ def _run(cmd: str, *, ask_password: Callable[[], str], on_line: Callable[[str], 
                 return -1
             # -A: sudo asks the helper only when PAM wants a password. -S (password on stdin) stays for
             # a sudo without askpass or a noexec TMPDIR. -p '': no prompt text in the streamed output.
-            askpass = _sudo_askpass_supported()
-            argv = ["sudo", "-A" if askpass else "-S", "-p", "", *argv[1:]]
+            if _sudo_askpass_supported():
+                argv = ["sudo", "-A", "-p", "", *argv[1:]]
+                channel = _askpass_helper(password)
+            else:
+                argv = ["sudo", "-S", "-p", "", *argv[1:]]
+                stdin_payload = password + "\n"
     on_line(f"$ {cmd}")
     env = {"DEBIAN_FRONTEND": "noninteractive", "LC_ALL": "C.UTF-8"}
-    stdin_payload = password + "\n" if password and not askpass else None
-    with (_askpass_helper(password) if askpass else contextlib.nullcontext()) as helper:
+    with channel as helper:
         if helper:
             env["SUDO_ASKPASS"] = helper
-        return _spawn(argv, env, stdin_payload, on_line=on_line, timeout_seconds=timeout_seconds)
-
-
-def _spawn(argv: list[str], env: dict[str, str], stdin_payload: Optional[str], *,
-           on_line: Callable[[str], None], timeout_seconds: float) -> int:
-    # Short-lived and awaited: the group exists so _kill_group's timeout kill reaches apt/dnf under sudo.
-    proc = subprocess.Popen(  # windows-footgun: ok — Linux-only (is_supported_host)
-        argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        env={**os.environ, **env}, start_new_session=True)  # detached-spawn: ok — awaited, group-killed on timeout
-    try:
-        if stdin_payload is not None:
-            proc.stdin.write(stdin_payload.encode("utf-8"))  # type: ignore[union-attr]
-        proc.stdin.close()  # type: ignore[union-attr]
-    except OSError:
-        pass
-    try:
-        if _drain_until(proc, on_line, time.monotonic() + timeout_seconds):
-            return proc.wait()
-        _kill_group(proc)
-        on_line(f"install timed out after {timeout_seconds:.0f}s; the package manager may still be running as root")
-        return proc.returncode if proc.returncode is not None else -9
-    finally:
-        proc.stdout.close()  # type: ignore[union-attr]
-        if proc.poll() is None:  # the drain raised (a failing on_line sink): the slot is released, so no orphan
+        # Short-lived and awaited: the group exists so _kill_group's timeout kill reaches apt/dnf under sudo.
+        proc = subprocess.Popen(  # windows-footgun: ok — Linux-only (is_supported_host)
+            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            env={**os.environ, **env}, start_new_session=True)  # detached-spawn: ok — awaited, group-killed on timeout
+        try:
+            if stdin_payload is not None:
+                proc.stdin.write(stdin_payload.encode("utf-8"))  # type: ignore[union-attr]
+            proc.stdin.close()  # type: ignore[union-attr]
+        except OSError:
+            pass
+        try:
+            if _drain_until(proc, on_line, time.monotonic() + timeout_seconds):
+                return proc.wait()
             _kill_group(proc)
+            on_line(f"install timed out after {timeout_seconds:.0f}s; the package manager may still be running as root")
+            return proc.returncode if proc.returncode is not None else -9
+        finally:
+            proc.stdout.close()  # type: ignore[union-attr]
+            if proc.poll() is None:  # the drain raised (a failing on_line sink): the slot is released, so no orphan
+                _kill_group(proc)
 
 
 _TERM_GRACE_SECONDS = 5.0
