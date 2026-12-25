@@ -124,6 +124,28 @@ class TestGoalManager:
             decision = mgr.evaluate_after_turn("The release is complete.")
         assert "MISSING_ARTIFACT_A" in decision["continuation_prompt"]
 
+    def test_goal_edited_while_judging_after_a_rejection_still_continues(self, hermes_home):
+        from hermes_cli.goals import GoalManager
+
+        mgr = GoalManager(session_id="edit-feedback-sid")
+        mgr.set("ship the release")
+        rejected = ("continue", "MISSING_ARTIFACT_A", False, None, False)
+        with patch("hermes_cli.goals.manager.judge_goal", return_value=rejected):
+            mgr.evaluate_after_turn("first try")
+
+        def judge_while_edited(*_args, **_kwargs):
+            GoalManager(session_id="edit-feedback-sid").edit("ship the notes", expected_title="ship the release")
+            return rejected
+
+        with patch("hermes_cli.goals.manager.judge_goal", side_effect=judge_while_edited), mgr.unless_replaced():
+            mgr.evaluate_after_turn("second try")
+            assert mgr.superseded
+            decision = mgr.continue_after_edit({})
+
+        assert decision and decision["should_continue"]
+        assert "MISSING_ARTIFACT_A" not in decision["continuation_prompt"]
+        assert mgr.state.turns_used == 2
+
 
 # ──────────────────────────────────────────────────────────────────────
 # Smoke: CommandDef is wired
