@@ -162,7 +162,9 @@ def _systemd(home: Path, deadline: float) -> ExistingService | None:
             # Name the unit: it can belong to another account's install, which this user cannot guess.
             blocking = f"{unit} ({'system' if system else 'user'} scope)"
             if reason in {"profile_mismatch", "service_account_mismatch"}:
-                raise RuntimeStartError(reason, detail=blocking) from None
+                # A complete sentence: some callers show the detail in place of the reason code.
+                why = "runs as another account" if reason == "service_account_mismatch" else "selects another profile"
+                raise RuntimeStartError(reason, detail=f"{blocking} {why}") from None
             raise RuntimeStartError("service_identity_unverified",
                                     detail=f"{blocking}: {_unverified_detail(exc)}") from None
         found.append(ExistingService("systemd", tuple([*command, "--no-ask-password", "start", unit]),

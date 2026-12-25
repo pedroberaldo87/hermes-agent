@@ -704,7 +704,7 @@ def test_task_discovery_reads_localized_schtasks_output(tmp_path, monkeypatch):
 @pytest.mark.platforms("linux")
 @pytest.mark.parametrize("hooks,reason,needle", [
     ("{ path=/bin/true ; argv[]=/bin/true ; }", "service_identity_unverified", "(ExecStartPre set)"),
-    ("", "service_account_mismatch", ""),
+    ("", "service_account_mismatch", "runs as another account"),
 ])
 def test_refusal_names_the_blocking_system_unit(tmp_path, monkeypatch, hooks, reason, needle):
     from hermes_cli import gateway as gw
