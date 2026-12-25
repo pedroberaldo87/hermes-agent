@@ -649,12 +649,15 @@ def _write(config_path: PathLike, changes: Changes) -> None:
 
 def _keep_good_copy(config_path: Path) -> None:
     """What Hermes just wrote parses, so it is the newest last-known-good copy even before any process
-    loads it; otherwise a later typo falls back to the settings from before this write."""
+    loads it; otherwise a later typo falls back to the settings from before this write.
+    Active home only, as for loads: a staged or imported tree must not gain a ``backups/``."""
     if config_path.name != CONFIG_FILENAME:
         return
     try:
         from hermes_cli.config_backups import backup_config
-        backup_config(config_path, "good")
+        from hermes_constants import hermes_home_key
+        if hermes_home_key(config_path.parent) == hermes_home_key():
+            backup_config(config_path, "good")
     except Exception:  # health: allow BLE001 -- the write already landed; a failed copy must not report it as failed
         logger.warning("Could not keep a last-known-good copy of %s", config_path, exc_info=True)
 

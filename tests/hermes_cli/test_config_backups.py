@@ -217,3 +217,9 @@ def test_a_write_hermes_made_is_the_last_known_good_before_any_load(tmp_path: Pa
 
     assert load_newest_good_backup(cfg)["approvals"]["mode"] == "off"
     assert len(list_config_backups(cfg, "good")) == 1
+
+    # A tree being prepared elsewhere (profile import, distribution staging) gains no backups/.
+    staged = tmp_path / "staging" / "config.yaml"
+    staged.parent.mkdir()
+    write_config_key(staged, "approvals.mode", "off")
+    assert staged.is_file() and not (staged.parent / "backups").exists()
