@@ -1936,7 +1936,7 @@ class GatewayAdapterLifecycleMixin(GatewaySecondaryReconnectMixin):
                 (getattr(self, "_profile_adapters", None) or {}).get(profile_name)
                 if profile_name else getattr(self, "adapters", None)
             ) or {}
-            adapter = registry.get(platform) or self._connecting_adapter(platform, profile_name)
+            adapter = registry.get(platform) or self._connecting_adapter(platform, profile_name)  # ty: ignore[missing-attribute]  # GatewayRunner mixin
             if adapter is not None:
                 source._transport_adapter_ref = _weakref.ref(adapter)
             if transport_home is None:
