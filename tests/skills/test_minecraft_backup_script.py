@@ -44,7 +44,7 @@ def test_backup_prunes_only_after_an_archive_was_created(tmp_path, tar_version, 
 
     env = {"HOME": str(home), "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
            "TAR_VERSION": tar_version, "TAR_STATUS": str(tar_status)}
-    result = subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, timeout=30)
+    result = subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, timeout=30, check=False)
 
     left = {p.name for p in backups.iterdir()}
     assert (result.returncode == 0) is archived
