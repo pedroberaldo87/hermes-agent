@@ -17084,8 +17084,7 @@ app.on('before-quit', event => {
         ...managedConnectionRecoveries.values()
       ]).finally(() => {
         managedUpdateQuitWaitDone = true
-        // A later task, for the reason createQuitTeardownCoordinator defers its own.
-        setImmediate(() => app.quit())
+        setImmediate(() => app.quit()) // a later task: see createQuitTeardownCoordinator
       })
     }
 
