@@ -2,12 +2,21 @@
 
 ``hermes_cli/gateway.py`` is a facade; this sibling owns the small exception -> guidance table so
 the most common Linux service failures (``systemctl`` exited non-zero, or there is no ``systemctl``
-at all) end as a next step instead of a traceback.
+at all) end as a next step instead of a traceback. It also turns a ``start`` that never came up
+into a failing exit status.
 """
 
 from __future__ import annotations
 
 import subprocess
+import sys
+
+
+def exit_if_not_started(outcome: bool | None) -> None:
+    """Exit 1 when a service ``start`` answered False. Only the Windows backend does (launched, but
+    nothing came up, and it already printed why)."""
+    if outcome is False:
+        sys.exit(1)
 
 
 class SystemctlUnavailableError(RuntimeError):

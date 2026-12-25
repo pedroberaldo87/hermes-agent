@@ -19,7 +19,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from hermes_cli import _startup_fast, gateway_service_owner, gateway_service_writes, setup_platforms, version_info
+from hermes_cli import _startup_fast, gateway_command_errors, gateway_service_owner, gateway_service_writes, setup_platforms, version_info
 
 # UV's bundled Python ships a minimal PATH; ensure launchctl/systemctl are discoverable.
 if os.name == "posix":
@@ -5114,9 +5114,7 @@ def _cmd_start(args):
             _no_backend_exit("start", "termux")
         backend = _service_backend()
         if backend is not None:
-            # Only the Windows backend answers False (launched, but nothing came up).
-            if _service_call(backend, "start", system) is False:
-                sys.exit(1)
+            gateway_command_errors.exit_if_not_started(_service_call(backend, "start", system))
         else:
             _handle_no_backend("start", wsl=True, s6=False)
 
@@ -5229,9 +5227,7 @@ def _restart_all_as_host(owner, system: bool, detach: bool = False, owe_online_n
     # Even without a registered task, gateway_windows.start() uses the detached launcher.
     kind = _installed_service_kind_for(is_windows)
     if kind is not None:
-        # Only the Windows backend answers False (launched, but nothing came up).
-        if _service_call(kind, "start", system) is False:
-            sys.exit(1)
+        gateway_command_errors.exit_if_not_started(_service_call(kind, "start", system))
         return
     from hermes_constants import get_routing_process_hermes_home, named_profile_home
     if detach or named_profile_home(get_routing_process_hermes_home()) is not None:
