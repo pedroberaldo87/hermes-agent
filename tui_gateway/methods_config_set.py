@@ -421,9 +421,11 @@ def _set_reasoning(rid, params, key, value, session):
             # Same provenance a /model pick records: without it resume drops the stored level. An existing
             # marker stays as it is, and an agent still on a model the profile has moved off gets none:
             # either would pin that superseded model for good.
-            target = _config_model_target()
+            target = _config_model_target()  # ty: ignore[unresolved-reference]  # bound by method_ctx
             agent = session.get("agent")
-            if agent is None or session.get("config_model_seen") == target or (
+            # The sync records a target before it tries the switch, so a failed one is told apart here.
+            adopted = session.get("config_model_seen") == target and session.get("config_model_unadopted") != target
+            if agent is None or adopted or (
                     getattr(agent, "model", "") == target[0] and target[1] in ("", getattr(agent, "provider", ""))):
                 session["composer_override_profile"] = {"model": target[0], "provider": target[1]}
     if session and session.get("agent") is not None:

@@ -502,6 +502,7 @@ def _sync_agent_model_with_config(sid: str, session: dict) -> None:
         session["composer_override_profile"] = None
     # Record first so a broken config gets one attempt per edit, not per turn.
     session["config_model_seen"] = target
+    session.pop("config_model_unadopted", None)
     model, provider = target
     # Already on the configured model (resumed before first sync, or a config revert after
     # a failed switch): adopt without switching.
@@ -517,6 +518,7 @@ def _sync_agent_model_with_config(sid: str, session: dict) -> None:
             sid, session, raw, confirm_expensive_model=True, pin_session_override=False,
             persist_override=False, count_switch=False)
     except Exception as e:
+        session["config_model_unadopted"] = target
         logger.warning("Configured model %s could not be adopted for session %s: %s", model, sid, e)
         from gateway.warning_notifications import render_notification
         render_notification(

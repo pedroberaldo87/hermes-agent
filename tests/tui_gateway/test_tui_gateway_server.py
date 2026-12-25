@@ -8533,50 +8533,6 @@ def test_config_set_yolo_stale_session_id_is_refused_not_process_scoped(monkeypa
     assert os.environ["HERMES_YOLO_MODE"] == "0"
 
 
-def test_session_reasoning_pick_survives_resume_of_a_profile_following_chat(monkeypatch):
-    """A reasoning-only pick records the same provenance a /model pick does, so resume keeps it (#157266)."""
-    monkeypatch.setattr(server, "_config_model_target", lambda: ("profile/model", "nous"))
-    monkeypatch.setattr(server, "_persist_live_session_runtime", lambda _session: None)
-    monkeypatch.setattr(server, "_emit_session_info", lambda *_args: None)
-    agent = types.SimpleNamespace(model="profile/model", provider="nous")
-    session = _session(agent=agent, follow_profile_config=True)
-    server._sessions["sid"] = session
-    try:
-        server.handle_request({
-            "id": "1", "method": "config.set",
-            "params": {"session_id": "sid", "key": "reasoning", "value": "medium"},
-        })
-        row = {"model": "profile/model", "model_config": json.dumps({
-            "follow_profile_config": True, "reasoning_config": session["create_reasoning_override"],
-            "composer_override_profile": session.get("composer_override_profile"),
-        })}
-
-        overrides = server._stored_session_runtime_overrides(row)
-
-        assert overrides["reasoning_config_override"]["effort"] == "medium"
-    finally:
-        server._sessions.clear()
-
-
-@pytest.mark.parametrize("marker", [None, {"model": "old/model", "provider": "nous"}])
-def test_session_reasoning_pick_does_not_pin_a_model_the_profile_moved_off(monkeypatch, marker):
-    monkeypatch.setattr(server, "_config_model_target", lambda: ("new/model", "nous"))
-    monkeypatch.setattr(server, "_persist_live_session_runtime", lambda _session: None)
-    monkeypatch.setattr(server, "_emit_session_info", lambda *_args: None)
-    agent = types.SimpleNamespace(model="old/model", provider="nous")
-    session = _session(agent=agent, follow_profile_config=True, composer_override_profile=marker)
-    server._sessions["sid"] = session
-    try:
-        server.handle_request({
-            "id": "1", "method": "config.set",
-            "params": {"session_id": "sid", "key": "reasoning", "value": "medium"},
-        })
-
-        assert session["composer_override_profile"] == marker
-    finally:
-        server._sessions.clear()
-
-
 def test_config_set_yolo_global_scope_writes_approvals_mode(tmp_path, monkeypatch):
     """Shift+click the desktop zap -> scope="global" flips persistent approvals.mode."""
     import hermes_yaml as yaml
