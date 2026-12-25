@@ -20,6 +20,7 @@ from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_connect as kbc
 from hermes_cli import kanban_db_dispatch as kbd
 from hermes_cli import kanban_diagnostics as kd
+from hermes_cli.kanban_closed_run import describe_closed_run
 
 
 @pytest.fixture
@@ -76,7 +77,7 @@ def test_stale_review_verdict_names_who_closed_the_run(conn):
     assert ok
 
     assert _event(kb.list_events(conn, task_id), "changes_requested").payload["actor"] == "orchestrator"
-    detail = kb.describe_closed_run(conn, task_id, review.current_run_id)
+    detail = describe_closed_run(conn, task_id, review.current_run_id)
     assert "changes_requested from orchestrator" in detail
 
 

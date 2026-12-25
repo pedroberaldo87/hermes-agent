@@ -23,6 +23,7 @@ from hermes_cli import kanban_db_workspace as kbw
 from hermes_cli import kanban_db_notify as kbn
 from hermes_cli import kanban_swarm as ks
 from hermes_cli import kanban_workflow
+from hermes_cli.kanban_closed_run import describe_closed_run
 from hermes_cli.kanban_output import (
     _ATTACHMENT_FIELDS, _RUNS_RUN_FIELDS, _SHOW_RUN_FIELDS, _bulk_apply, _err,
     _fmt_counts, _fmt_task_line, _fmt_ts, _json_out, _obj_dict, _print_json,
@@ -939,7 +940,7 @@ def _cmd_complete(args: argparse.Namespace) -> int:
                     detail = ", ".join(f"{pid} ({status})" for pid, status in blockers)
                     fail_msg[tid] = (f"cannot complete {tid}: unsatisfied parent dependencies: {detail}; "
                                      f"complete the parents first, or `hermes kanban unlink <parent> {tid}`.")
-                elif closed := kb.describe_closed_run(conn, tid, _worker_run_id_for(tid)):
+                elif closed := describe_closed_run(conn, tid, _worker_run_id_for(tid)):
                     fail_msg[tid] = f"cannot complete {tid}: {closed}"
             return done
 
@@ -1073,7 +1074,7 @@ def _cmd_request_changes(args: argparse.Namespace) -> int:
         ok, detail = kb.request_changes(conn, tid, reason=reason, expected_run_id=_worker_run_id_for(tid),
                                         actor=_profile_author())
         if not ok:
-            detail = kb.describe_closed_run(conn, tid, _worker_run_id_for(tid)) or detail
+            detail = describe_closed_run(conn, tid, _worker_run_id_for(tid)) or detail
             return _err(f"cannot request changes for {tid}: {detail or 'invalid review state'}")
         print(f"Requested changes for {tid}" + (f"; routed to {detail}" if detail else ""))
     return 0
