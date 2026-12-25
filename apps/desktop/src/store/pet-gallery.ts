@@ -3,16 +3,17 @@ import { atom } from 'nanostores'
 import { translateNow } from '@/i18n'
 import { isMissingRpcMethod } from '@/lib/gateway-rpc'
 import { normalize } from '@/lib/text'
+import { $focusedAgentOwner } from '@/store/focused-agent'
 import {
   $petInfo,
   hasPetSpriteForMeta,
   mergePetInfoMeta,
   type PetInfo,
   type PetInfoMeta,
-  petOwnerIsForeign,
   petProfile,
   setPetInfo
 } from '@/store/pet'
+import { $connection } from '@/store/session'
 
 /**
  * Feature store for the petdex gallery picker (Cmd+K "Pets…" + Settings).
@@ -302,6 +303,16 @@ function patchGallery(fn: (gallery: PetGallery) => PetGallery): void {
   if (current) {
     $petGallery.set(fn(current))
   }
+}
+
+/** The focused chat belongs to another connection. Pet RPCs go out on the window's own connection,
+ *  so a write now would change the window's agent behind the user's back. */
+export function petOwnerIsForeign(): boolean {
+  const connection = $connection.get()
+  const windowConnection = String(connection?.connectionId || (connection?.mode === 'local' ? 'local' : '')).trim()
+  const ownerConnection = ($focusedAgentOwner.get()?.connectionId ?? '').trim()
+
+  return Boolean(ownerConnection && windowConnection && ownerConnection !== windowConnection)
 }
 
 /** Refuses a pet write while another connection's chat is focused, and says why. */

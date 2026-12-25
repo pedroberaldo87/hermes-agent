@@ -8,8 +8,8 @@ import { capitalize } from '@/lib/text'
 import { $gateway } from '@/store/gateway'
 import { dispatchNativeNotification } from '@/store/native-notifications'
 import { notify } from '@/store/notifications'
-import { type PetInfo, petOwnerIsForeign } from '@/store/pet'
-import { applyAdoptedPet, type GatewayRequest } from '@/store/pet-gallery'
+import { type PetInfo } from '@/store/pet'
+import { applyAdoptedPet, type GatewayRequest, petOwnerIsForeign } from '@/store/pet-gallery'
 /**
  * Feature store for the "generate a pet" flow (Cmd-K → Pets → Generate).
  *

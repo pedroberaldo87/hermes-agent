@@ -160,25 +160,16 @@ export const $petActive = computed($petInfo, info => info.enabled && Boolean(inf
  * keeps the window's agent rather than asking this backend for a same-named
  * local profile's pet.
  */
-function isForeignOwner(
-  owner: ReturnType<typeof $focusedAgentOwner.get>,
-  connection: ReturnType<typeof $connection.get>
-): boolean {
-  const windowConnection = String(connection?.connectionId || (connection?.mode === 'local' ? 'local' : '')).trim()
-  const ownerConnection = (owner?.connectionId ?? '').trim()
-
-  return Boolean(ownerConnection && windowConnection && ownerConnection !== windowConnection)
-}
-
 export const $petProfile = computed(
   [$focusedAgentOwner, $focusedAgentProfile, $activeGatewayProfile, $connection],
-  (owner, focusedProfile, activeProfile, connection): string =>
-    normalizeProfileKey(isForeignOwner(owner, connection) ? activeProfile : focusedProfile)
-)
+  (owner, focusedProfile, activeProfile, connection): string => {
+    const windowConnection = String(connection?.connectionId || (connection?.mode === 'local' ? 'local' : '')).trim()
+    const ownerConnection = (owner?.connectionId ?? '').trim()
+    const foreign = Boolean(ownerConnection && windowConnection && ownerConnection !== windowConnection)
 
-/** The focused chat belongs to another connection, so the shown pet is NOT its agent's: a pet write
- *  now would change the window's agent behind the user's back. */
-export const petOwnerIsForeign = (): boolean => isForeignOwner($focusedAgentOwner.get(), $connection.get())
+    return normalizeProfileKey(foreign ? activeProfile : focusedProfile)
+  }
+)
 
 export function petProfile(): string {
   return $petProfile.get()
