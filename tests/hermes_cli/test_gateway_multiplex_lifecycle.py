@@ -125,7 +125,10 @@ def test_restart_after_stop_unparks_and_serves_the_profile(homes, monkeypatch, c
     gw._cmd_restart(SimpleNamespace())
     assert calls == ['serve']
     assert not marker.exists()
-    assert "Profile 'worker' served by the host gateway." in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "Profile 'worker' served by the host gateway." in output
+    assert 'gateway process was not restarted' in output
+    assert '-p default gateway restart' in output
 
 
 def _host_verb(*outcomes):
