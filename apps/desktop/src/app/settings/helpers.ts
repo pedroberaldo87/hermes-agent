@@ -5,6 +5,7 @@ import { localShowReasoning } from '@/store/reasoning-disclosure'
 import type { ConfigFieldSchema, HermesConfig, HermesConfigRecord, ToolsetInfo } from '@/types/hermes'
 
 import { BUILTIN_PERSONALITIES, ENUM_OPTIONS, PROVIDER_GROUPS, SECTIONS } from './constants'
+import { gptLiveVoices } from './helpers/gpt-live-voices'
 
 // Canonical implementations live in @/lib/text; re-exported here so the many
 // settings/capabilities call sites keep their import path.
@@ -442,9 +443,6 @@ export function commandProviderNames(config: HermesConfigRecord, section: 'tts' 
 // union (the field is free-input anyway — this only narrows suggestions).
 const OPENAI_TTS1_VOICES = new Set(['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer'])
 
-// Mirrors speech/voice/live.py::CHATGPT_LIVE_VOICES.
-const CHATGPT_LIVE_VOICES = ['sol', 'arbor', 'breeze', 'cove', 'ember', 'juniper', 'maple', 'spruce', 'vale']
-
 // Plugin-registered providers reach Desktop only through the backend schema's
 // options; append them after the built-ins, unique case-insensitively as the
 // backend dedupes them. The current value counts as seen, so a differently
@@ -497,16 +495,8 @@ export function enumOptionsFor(
     }
   }
 
-  // GPT-Live has one voice catalog per route, and a ChatGPT sign-in call drops voices outside its
-  // own. `auto` can land on either route, so it offers both, the sign-in's (tried first) leading.
   if (!dynamicOptions && opts && key === 'voice.gpt_live.voice') {
-    const auth = asText(getNested(config, 'voice.gpt_live.auth')).trim().toLowerCase().replace(/-/g, '_')
-
-    if (auth === 'subscription') {
-      opts = CHATGPT_LIVE_VOICES
-    } else if (auth !== 'api_key' && auth !== 'nous') {
-      opts = [...CHATGPT_LIVE_VOICES, ...opts]
-    }
+    opts = gptLiveVoices(getNested(config, 'voice.gpt_live.auth'), opts)
   }
 
   if (!opts) {
