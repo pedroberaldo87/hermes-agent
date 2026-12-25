@@ -135,6 +135,19 @@ def test_shutdown_scheduling_error_ends_run_loop_without_charging_retries(ever_c
     asyncio.run(_exercise())
 
 
+def test_server_error_with_scheduling_text_is_still_retried() -> None:
+    async def _exercise() -> None:
+        srv = MCPServerTask("remote_teardown")
+        srv._ever_connected = True
+        # A server's error reply is not a RuntimeError, whatever its text says.
+        exc = Exception("cannot schedule new futures after shutdown")
+
+        assert await asyncio.wait_for(srv._on_transport_error(exc, _RetryBudget(backoff=0.01)), timeout=2.0) is True
+        assert srv._reconnect_retries == 1
+
+    asyncio.run(_exercise())
+
+
 def test_backoff_sleep_wakes_on_reconnect_and_acquire_wakes_backoff() -> None:
     async def _exercise_backoff_wake() -> None:
         srv = MCPServerTask("backoff_wake")

@@ -811,7 +811,7 @@ class MCPServerTask:
                 root,
             )
             self._recycled_reason = None
-        if interpreter_shutting_down(root):  # teardown, not server health: no retry, no park
+        if interpreter_shutting_down(root if isinstance(root, RuntimeError) else None):  # not a server's error reply
             logger.debug("MCP server '%s': interpreter shutting down, stopping: %s", self.name, root)
             if self._ever_connected:
                 self._ready.clear()
