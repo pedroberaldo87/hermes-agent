@@ -550,7 +550,11 @@ class CodexAppServerSession:
                 proj, aborted = self._absorb_notification(result, projector, pending)
                 if proj.is_tool_iteration:
                     last_tool_completion_at = time.monotonic()
-                turn_complete = turn_complete or aborted
+                usage_limit = _usage_limit_error(pending)
+                if usage_limit:  # consumed here, so on_note never sees it
+                    self._issue_interrupt(result.turn_id)
+                    result.error = usage_limit
+                turn_complete = turn_complete or aborted or bool(usage_limit)
             self._handle_server_request(sreq)
             # An approval round-trip is live signal — don't let it trip the quiet warning.
             last_tool_completion_at = None
