@@ -41,6 +41,7 @@ from agent.auxiliary_custom_credentials import (
 from agent.errors import InvalidProviderResponseError
 from agent.opencode_affinity import layer_caller_headers
 from agent.auxiliary_fallback_recovery import reapply_repairs
+from agent.auxiliary_key_rotation import _pool_credential_digest, _pool_runtime_api_key
 from agent.auxiliary_managed_local import _is_managed_local_endpoint
 from agent.auxiliary_reasoning_floor import remember_reasoning_floor, with_reasoning_floor
 from agent.auxiliary_profile_gates import (
@@ -1011,12 +1012,6 @@ def _peek_pool_entry(provider: str, pool: Any = None, model: Optional[str] = Non
     except Exception as exc:
         logger.debug("Auxiliary client: could not peek pool entry for %s: %s", provider, exc)
     return None
-
-
-def _pool_runtime_api_key(entry: Any) -> str:
-    # runtime_api_key handles provider-specific fallback (e.g. agent_key for nous); None entry → "".
-    key = getattr(entry, "runtime_api_key", None) or getattr(entry, "access_token", "")
-    return str(key or "").strip()
 
 
 def _pool_runtime_base_url(entry: Any, fallback: str = "") -> str:
@@ -3315,33 +3310,6 @@ def _evict_cached_client_instance(target: Any) -> bool:
                 del _client_cache[key]
                 evicted = True
     return evicted
-
-
-def _pool_credential_digest(pool: Any, entry: Any = None) -> str:
-    """Secret-safe digest over the runtime key(s) backing the cache hint.
-
-    When ``entry`` (the peeked selection) carries a key, only THAT key is digested: rotating a
-    sibling account must not churn this entry's cached client. Otherwise every pool entry
-    contributes, taken WITHOUT availability filters (``pool.entries()``, not ``peek()``): an entry
-    benched by a per-model cooldown still counts, so a token rotated while the cooldown is active
-    changes the digest too (#113022 point 5). Only the blake2b of the keys enters the cache key.
-    """
-    keys = [k for k in (_pool_runtime_api_key(entry),) if k] if entry is not None else []
-    if not keys:
-        try:
-            entries_fn = getattr(pool, "entries", None)
-            entries = entries_fn() if callable(entries_fn) else []
-        except Exception as exc:
-            logger.debug("Auxiliary client: could not list pool entries for digest: %s", exc)
-            return ""
-        keys = sorted(k for k in (_pool_runtime_api_key(e) for e in entries or ()) if k)
-    if not keys:
-        return ""
-    digest = hashlib.blake2b(digest_size=16)
-    for key in keys:
-        digest.update(key.encode("utf-8"))
-        digest.update(b"\0")
-    return digest.hexdigest()
 
 
 def _pool_cache_hint(provider: str, *, main_runtime: Optional[dict[str, Any]] = None, model: Optional[str] = None) -> str:
