@@ -1011,8 +1011,10 @@ def _make_run_env(env: dict) -> dict:
 def _bot_screen_env() -> dict[str, str]:
     """What this profile's host-side Bot Desktop publishes; empty when down or unavailable."""
     try:
+        # health: allow PLC0415 -- optional Bot Desktop module; if it cannot be imported the command still runs
         from bots.desktop.runtime import host_published_env
         return host_published_env()
+    # health: allow BLE001 -- optional overlay: no failure here may stop a command from being spawned
     except Exception:
         return {}
 
