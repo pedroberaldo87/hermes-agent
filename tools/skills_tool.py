@@ -24,6 +24,7 @@ from agent.skill_utils import (
     EXCLUDED_SKILL_DIRS as _EXCLUDED_SKILL_DIRS,
     SKILL_SUPPORT_DIRS as _SKILL_SUPPORT_DIRS,
     is_skill_support_path as _is_skill_support_path,
+    resolve_skills_platform,
 )
 from tools.skills_tool_setup import (
     SkillReadinessStatus, _build_setup_note, _capture_required_environment_variables,
@@ -376,7 +377,6 @@ def _is_skill_disabled(*names: str, platform: str | None = None) -> bool:
     :func:`agent.skill_utils.resolve_skills_platform`. A globally-disabled skill stays disabled on every platform
     (keep in sync with agent.skill_utils.get_disabled_skill_names)."""
     try:
-        from agent.skill_utils import resolve_skills_platform
         from hermes_cli.config import load_config
         skills_cfg = load_config().get("skills", {})
         resolved_platform = resolve_skills_platform(platform)
