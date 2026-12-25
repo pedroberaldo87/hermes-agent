@@ -385,7 +385,17 @@ def start_continuous(
         _debug(f"start_continuous: rec.start raised {type(e).__name__}: {e}")
         _deactivate()
         raise
-    _safe_call(on_status, "listening")
+    if not _released_while_starting(rec):
+        _safe_call(on_status, "listening")
+    return True
+
+
+def _released_while_starting(rec: Any) -> bool:
+    """Voice off dropped *rec* while its stream was still opening: close what ``start()`` opened."""
+    with _continuous_lock:
+        if _continuous_recorder is rec:
+            return False
+    _safe_call(rec.shutdown, warn="failed to release the microphone: %s")
     return True
 
 
