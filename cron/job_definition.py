@@ -16,6 +16,7 @@ from cron.jobs import (
 from cron.jobs_normalize import TOOLSETS_DEFAULTED
 from cron.jobs_time import normalize_timezone, prune_inherited_knobs
 from cron.quota_hold import clear_state as _clear_quota_hold
+from cron.unreachable_retry import clear_state as _clear_retry_ladder
 from hermes_time import now as _hermes_now
 from utils import atomic_write_text
 
@@ -110,6 +111,7 @@ def merge_job_definition(local: dict[str, Any], authored: dict[str, Any]) -> dic
             or local.get("timezone") != merged.get("timezone")):
         merged.pop("pending_slot", None)
         _clear_quota_hold(merged)
+        _clear_retry_ladder(merged)
         if is_job_runnable(merged):
             updates = {"schedule": merged["schedule"]}
             if "schedule_display" in authored:

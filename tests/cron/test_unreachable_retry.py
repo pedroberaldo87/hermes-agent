@@ -89,6 +89,19 @@ def test_schedule_edit_resets_the_retry_ladder(tmp_cron_home):
     assert get_job(job["id"]).get(ur.STATE_KEY) is None
 
 
+def test_imported_schedule_change_resets_the_retry_ladder(tmp_cron_home):
+    from cron.job_definition import merge_job_definition
+
+    job = create_job("nightly report", "every 24h")
+    assert mark_job_run(job["id"], False, "ConnectError: dns", model_unreachable=True)
+    parked = get_job(job["id"])
+    assert parked[ur.STATE_KEY]["attempt"] == 1
+
+    merged = merge_job_definition(parked, {"prompt": "nightly report", "schedule": "every 12h"})
+
+    assert ur.STATE_KEY not in merged
+
+
 def test_will_retry_mirrors_plan_retry_yield(tmp_cron_home):
     """``will_retry`` answers True only when ``plan_retry`` would park a re-run. Called after
     ``mark_job_run`` — valid, the predictor reads only persisted job state."""
