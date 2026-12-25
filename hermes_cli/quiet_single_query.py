@@ -235,6 +235,8 @@ def continue_quiet_notify_completions(
         # async_delegation results): drain_notifications POPS owned events off the queue,
         # so filtering by type here would consume-and-silently-drop owned
         # async_delegation results. Keep everything that rendered.
+        # Memory skips a turn that opens with a heartbeat notice, so ticks follow the results they join.
+        drained.sort(key=lambda item: item[0].get("type") == "heartbeat")
         texts = [text for _event, text in drained if text]
         if texts:
             follow = run_turn("\n\n".join(texts))

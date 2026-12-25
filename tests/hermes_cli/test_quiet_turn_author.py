@@ -279,6 +279,27 @@ def test_quiet_diagnostic_only_wake_runs_but_reply_displaces_result_only_when_vi
     assert result == (None if setting is True else {"final_response": "DIAG_REPLY"})
 
 
+def test_quiet_follow_up_with_a_result_does_not_open_with_a_queued_heartbeat(monkeypatch):
+    """One follow-up turn joins everything drained; memory skips a turn that opens with a heartbeat."""
+    from agent.completion_notices.rendering import format_process_notification, is_heartbeat_notice
+    from hermes_cli import quiet_single_query as qsq
+    from terminal_backends import process_registry as pr
+
+    tick = {"type": "heartbeat", "session_id": "proc_1", "command": "make", "seq": 1}
+    done = {"type": "completion", "session_id": "proc_1", "command": "make", "exit_code": 0, "output": "built"}
+    rounds = [[(event, format_process_notification(event)) for event in (tick, done)]]
+    monkeypatch.setattr(pr.process_registry, "wait_for_pending_completions",
+                        lambda *a, **k: {"waited": [], "completed": [], "timed_out": []})
+    monkeypatch.setattr(pr.process_registry, "drain_notifications", lambda *a, **k: rounds.pop() if rounds else [])
+
+    seen = []
+    qsq.continue_quiet_notify_completions(
+        "s", lambda text: seen.append(text) or {"final_response": "ok"}, linger_budget=0.0)
+
+    [text] = seen
+    assert not is_heartbeat_notice(text) and "built" in text and "heartbeat #1" in text
+
+
 def test_quiet_requested_completion_wake_never_muted(tmp_path, monkeypatch):
     from hermes_cli import quiet_single_query as qsq
     _quiet_policy(tmp_path, monkeypatch, True)
