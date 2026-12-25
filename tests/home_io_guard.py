@@ -69,6 +69,16 @@ def _contains(path: str, prefix: str) -> bool:
     return prefix.startswith(path) if path == os.sep else prefix.startswith(path + os.sep)
 
 
+def _exempt_path(absolute: str, *, metadata: bool, destructive: bool) -> bool:
+    """Accesses allowed by the path alone, wherever the guarded roots are."""
+    # /proc/<pid>/fd/N is descriptor inspection (deleted-WAL holder scans stat the magic
+    # link to compare inode identity); resolving it names whatever file that fd holds,
+    # which is not I/O against the home.
+    if metadata and (absolute == "/proc" or absolute.startswith("/proc" + os.sep)):
+        return True
+    return not destructive and absolute == _PAYLOAD_PROBE_STR
+
+
 class HomeIOGuard:
     def __init__(self, roots, installed_apps=lambda: ()):
         self.roots = roots
@@ -98,14 +108,9 @@ class HomeIOGuard:
                     raise AssertionError("TEST BUG: untracked dir_fd in guarded filesystem I/O")
                 candidate = os.path.join(os.fspath(parent), candidate)
             absolute = _normcase(os.path.abspath(candidate))
-            # /proc/<pid>/fd/N is descriptor inspection (deleted-WAL holder scans stat the magic
-            # link to compare inode identity); resolving it names whatever file that fd holds,
-            # which is not I/O against the home.
-            if metadata and (absolute == "/proc" or absolute.startswith("/proc" + os.sep)):
+            if _exempt_path(absolute, metadata=metadata, destructive=destructive):
                 return
             resolved = self._refuse_installed_app_change(value, absolute) if destructive else None
-            if not destructive and absolute == _PAYLOAD_PROBE_STR:
-                return
             roots = tuple(_normcase(os.fspath(r)) for r in self.roots())
             # Resolving the root itself (get_default_hermes_root's relative_to
             # probe) reads no state; only its contents are guarded.
