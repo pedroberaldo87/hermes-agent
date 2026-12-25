@@ -62,6 +62,22 @@ async def test_reset_lineage_lists_once_and_deleting_the_listed_row_deletes_it(r
 
 
 @pytest.mark.asyncio
+async def test_a_rename_after_a_reset_stays_on_the_live_row(reset_lineage):
+    from gateway.session_contract import SessionRef
+    from gateway.session_live_listing import live_entries
+    from gateway.session_mutations import mutate_session
+    from persistence.conversation.sessions import TitleSource
+    t = reset_lineage
+    t.authority.persistence.sessions.set_auto_title(t.s1, 'Automatic name', source=TitleSource.LLM)
+    row = session_row(t.authority.persistence, t.s0)
+    await mutate_session(t.authority, t.owner, SessionRef('default', t.s0), dict(
+        session_id=t.s0, request_id='rename', expected_revision=row['runtime_revision'],
+        operation='rename', payload={'title': 'My name'}))
+    listed = {entry.session_id: entry.row['title'] for entry in await live_entries(t.authority, t.owner)}
+    assert listed[t.s0] == 'My name'
+
+
+@pytest.mark.asyncio
 async def test_legacy_delete_of_either_segment_retires_the_whole_lineage(reset_lineage):
     from gateway.session_ingress_media import native_inputs_root
     from session_retention import after_sessions_removed

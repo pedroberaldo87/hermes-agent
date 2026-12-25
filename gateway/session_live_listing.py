@@ -50,10 +50,12 @@ def _store_facts(store, session_ids):
 
 
 def _name_from_current_segment(store, rows):
-    """A conversation is listed under its first row's id, but its name moves to the current segment:
-    compression carries it to the child and a rename lands on the live tip. An untitled segment keeps
-    the listed row's name."""
-    moved = {sid: segment for sid, segment in store.lineage.current_segments(list(rows)).items() if segment != sid}
+    """A conversation is listed under its first row's id, but compression carries its name to the child,
+    and a rename then lands there. Only a listed row left without a name takes the current segment's: a
+    reset leaves the name (and later renames) on the listed row, which the new segment's automatic title
+    must not cover."""
+    untitled = [sid for sid, row in rows.items() if not row['title']]
+    moved = {sid: segment for sid, segment in store.lineage.current_segments(untitled).items() if segment != sid}
     if not moved:
         return
     heads = store.sessions.live_listing_facts(list(moved.values())).rows
