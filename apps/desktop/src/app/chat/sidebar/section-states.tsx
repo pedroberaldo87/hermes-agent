@@ -33,7 +33,6 @@ interface SessionAreaCounts {
   cronJobs: number
   loading: boolean
   messaging: number
-  pinned: number
   profileGroups: number
   projects: number
   sessions: number
@@ -43,13 +42,13 @@ interface SessionAreaCounts {
  *  nothing still renders it: the empty state is what tells you the filter, not an empty account,
  *  is why the list is bare. Messaging threads and cron jobs live inside this area too, so a profile
  *  whose only sessions are threads or scheduled jobs never collapses to the blank state (#63593).
- *  Pinned rows leave their platform section, so they count on their own: pinning the only thread must
- *  not take the area, Pinned included, down with it.
+ *  Pinned rows leave their platform section, so `sessions` includes them: pinning the only thread
+ *  must not take the area, Pinned included, down with it.
  *  Every profile keeps a section, chats or not; a lone empty profile keeps the blank state. */
 export function hasSessionArea(counts: SessionAreaCounts): boolean {
-  const { cronJobs, loading, messaging, pinned, profileGroups, projects, sessions } = counts
+  const { cronJobs, loading, messaging, profileGroups, projects, sessions } = counts
 
-  return loading || sessions > 0 || projects > 0 || messaging > 0 || pinned > 0 || cronJobs > 0 || profileGroups > 1
+  return loading || sessions > 0 || projects > 0 || messaging > 0 || cronJobs > 0 || profileGroups > 1
 }
 
 export function SidebarBlankState({ onNewProject }: { onNewProject: () => void }) {

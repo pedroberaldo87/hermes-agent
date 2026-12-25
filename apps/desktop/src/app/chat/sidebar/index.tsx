@@ -1426,10 +1426,9 @@ export function ChatSidebar({
     cronJobs: showsAdvancedChrome ? cronJobs.length : 0,
     loading: showSessionSkeletons || Boolean(sessionsLoadError) || filtersActive,
     messaging: messagingGroups.length,
-    pinned: pinnedSessions.length,
     profileGroups: profileGroups?.length ?? 0,
     projects: projectModel.length,
-    sessions: sortedSessions.length
+    sessions: sortedSessions.length + pinnedSessions.length
   })
 
   // The sidebar's session-area mode — exposed as data-attributes so custom
