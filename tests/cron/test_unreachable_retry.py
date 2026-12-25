@@ -89,6 +89,24 @@ def test_schedule_edit_resets_the_retry_ladder(tmp_cron_home):
     assert get_job(job["id"]).get(ur.STATE_KEY) is None
 
 
+def test_resent_schedule_keeps_a_paused_jobs_retry_ladder(tmp_cron_home, monkeypatch):
+    from cron.jobs import pause_job, update_job
+
+    pinned = datetime(2026, 9, 18, 12, 1, tzinfo=UTC)
+    monkeypatch.setattr("cron.jobs._hermes_now", lambda: pinned)
+    monkeypatch.setattr(ur, "_hermes_now", lambda: pinned)
+    job = create_job("weekly digest", "every monday 9am")
+    assert mark_job_run(job["id"], False, "ConnectError: dns", model_unreachable=True)
+    pause_job(job["id"])
+    parked = get_job(job["id"])
+
+    # The editors save the expression, not the phrase, along with whatever else changed.
+    update_job(job["id"], {"name": "digest", "schedule": parked["schedule"]["expr"]})
+
+    assert get_job(job["id"])[ur.STATE_KEY] == parked[ur.STATE_KEY]
+    assert get_job(job["id"])["next_run_at"] == parked["next_run_at"]
+
+
 def test_imported_schedule_change_resets_the_retry_ladder(tmp_cron_home):
     from cron.job_definition import merge_job_definition
 

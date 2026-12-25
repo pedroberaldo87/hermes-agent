@@ -2136,8 +2136,8 @@ def merge_job_update(job: dict[str, Any], updates: dict[str, Any], *,
             updated["next_run_at"] = recomputed
     if {"schedule", "timezone"}.intersection(updates):
         # A new occurrence gets its own retry ladder, not the attempts spent on the old one.
-        from cron.unreachable_retry import clear_state as _clear_retry_ladder
-        _clear_retry_ladder(updated)
+        from cron.unreachable_retry import reset_on_edit as _reset_retry_ladder
+        _reset_retry_ladder(job, updated)
     if {"schedule", "next_run_at", "enabled", "state", "timezone"}.intersection(updates):
         # An explicit schedule/lifecycle rewrite supersedes any occurrence the dispatcher
         # left unclaimed — pause/resume/edit must not resurrect a slot from before the edit.

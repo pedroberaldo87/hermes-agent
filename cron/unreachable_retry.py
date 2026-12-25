@@ -189,6 +189,17 @@ def clear_state(job: dict[str, Any]) -> None:
     job.pop(STATE_KEY, None)
 
 
+def reset_on_edit(before: dict[str, Any], after: dict[str, Any]) -> None:
+    """A schedule or timezone edit gives the next occurrence its own ladder. A paused job keeps
+    its parked instant, so an editor that only re-sends the same schedule keeps the ladder too:
+    without it the pending re-run is re-anchored away at resume."""
+    old, new = (
+        ({k: v for k, v in (job.get("schedule") or {}).items() if k != "display"}, job.get("timezone"))
+        for job in (before, after))
+    if after.get("state") != "paused" or old != new:
+        clear_state(after)
+
+
 def is_retry_fire(job: dict[str, Any], next_run: str) -> bool:
     """True for the exact ladder instant parked by ``plan_retry`` (off the cron lattice).
 
