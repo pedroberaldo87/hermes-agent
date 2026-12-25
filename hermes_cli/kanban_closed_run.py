@@ -6,12 +6,13 @@ import sqlite3
 import time
 from typing import Optional
 
-from hermes_cli import kanban_db as kb
-
 
 def describe_closed_run(conn: sqlite3.Connection, task_id: str, run_id: Optional[int]) -> Optional[str]:
     """Why a verdict for ``run_id`` is stale: when and how that run was closed, and by whom
     where the closing event records it. ``None`` when the run is unknown or still open."""
+    # Lazy so tools.kanban_tools can import this module at top without loading kanban_db.
+    from hermes_cli import kanban_db as kb
+
     if run_id is None:
         return None
     run = conn.execute(

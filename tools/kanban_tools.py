@@ -21,6 +21,7 @@ from hermes_cli.goals import judge_goal
 from tools.registry import no_cache_check_fn, registry, tool_error
 from tools.results import DEFAULT_RESULT_SIZE_CHARS
 from hermes_cli.config import cfg_get, load_config
+from hermes_cli.kanban_closed_run import describe_closed_run
 from hermes_cli.kanban_db_project_link import same_dir_workspace
 from tools.kanban_tools_schemas import (
     KANBAN_ATTACH_SCHEMA,
@@ -830,7 +831,6 @@ def _handle_complete(args: dict, **kw) -> str:
                 raise _Reject(
                     f"could not complete {tid}: unsatisfied parent dependencies: "
                     f"{detail}; complete the parents first (done or archived)")
-            from hermes_cli.kanban_closed_run import describe_closed_run
             closed = describe_closed_run(conn, tid, _worker_run_id(tid))
             _check(False, (f"could not complete {tid}: {closed}" if closed else None)
                    or (task.last_failure_error if task else None)
@@ -968,7 +968,6 @@ def _handle_request_changes(args: dict, **kw) -> str:
         ok, detail = kb.request_changes(
             conn, tid, reason=reason, expected_run_id=_worker_run_id(tid), actor=_persisted_identity())
         if not ok:
-            from hermes_cli.kanban_closed_run import describe_closed_run
             detail = describe_closed_run(conn, tid, _worker_run_id(tid)) or detail
         _check(ok, f"could not request changes for {tid}: {detail or 'invalid review state'}")
         return _ok_landed(kb, conn, tid, "ready", implementer=detail)
