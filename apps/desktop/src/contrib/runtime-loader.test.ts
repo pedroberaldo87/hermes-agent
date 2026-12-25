@@ -242,6 +242,35 @@ describe('watchRuntimePlugins when the root lookup rejects', () => {
       error.mockRestore()
     }
   })
+
+  it('polls until a scan succeeds when only the first lookup rejects and the watch is armed', async () => {
+    // The first lookup is the scan's, the second the folder watch's.
+    desktopPluginsRoot
+      .mockRejectedValueOnce(new Error('busy'))
+      .mockResolvedValue('/local/.hermes/desktop-plugins')
+    readDir.mockResolvedValue({ entries: [] })
+    watchDirectory.mockResolvedValue({ id: 'watch-1' })
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    vi.resetModules()
+    const loader = await import('./runtime-loader')
+
+    try {
+      loader.watchRuntimePlugins()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(watchDirectory).toHaveBeenCalledTimes(1)
+      expect(readDir).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(30_000)
+
+      // One poll tick read the folder, then the poll retired.
+      expect(readDir).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+      error.mockRestore()
+    }
+  })
 })
 
 describe('watchRuntimePlugins dir watch (#66899)', () => {

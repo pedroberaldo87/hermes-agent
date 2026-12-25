@@ -1224,9 +1224,11 @@ export function watchRuntimePlugins(): void {
   }
 
   let lastPollAt = Date.now()
-  void scanDiskPlugins().then(() => $diskPluginsScanPending.set(false))
-  void startDirWatches().then(watched => {
-    if (watched) {
+  const firstScan = scanDiskPlugins()
+  void firstScan.then(() => $diskPluginsScanPending.set(false))
+  // Watches only report later changes, so a failed first scan needs the poll too.
+  void Promise.all([startDirWatches(), firstScan]).then(([watched]) => {
+    if (watched && !reportedScanError) {
       return
     }
 
@@ -1251,12 +1253,12 @@ export function watchRuntimePlugins(): void {
       }
 
       lastPollAt = Date.now()
-      void scanDiskPlugins()
+      const scanned = scanDiskPlugins()
 
       // A root may have appeared since — upgrade to the watches and retire
-      // this poll once every root is covered.
-      void startDirWatches().then(upgraded => {
-        if (upgraded) {
+      // this poll once every root is covered and no scan failure is pending.
+      void Promise.all([scanned, startDirWatches()]).then(([, upgraded]) => {
+        if (upgraded && !reportedScanError) {
           retireFallbackPoll()
         }
       })
