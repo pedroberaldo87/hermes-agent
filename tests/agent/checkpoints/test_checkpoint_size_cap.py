@@ -94,14 +94,19 @@ def test_takes_drop_no_second_round_before_the_prune_reclaims_the_first(history)
     assert [row["reason"] for row in manager.list_checkpoints(str(project))] == kept
 
 
-def test_prune_rebuilds_a_lost_tree_from_the_project_index(history):
-    """A reachable commit that lost its tree failed every later ``git gc`` (#144906)."""
+@pytest.mark.parametrize("lost", ["", "sub"], ids=["root", "subdirectory"])
+def test_prune_rebuilds_a_lost_tree_from_the_project_index(history, lost):
+    """A reachable commit that lost a tree failed every later ``git gc`` (#144906)."""
     from agent.checkpoints.pruning import GC_PENDING_NAME
 
-    base, project, _ = history
+    base, project, manager = history
+    (project / "sub").mkdir()
+    (project / "sub" / "nested.txt").write_text("nested", encoding="utf-8")
+    manager.new_turn()
+    assert manager.ensure_checkpoint(str(project), "nested")
     store = checkpoints._store_path(base)
     ref = checkpoints._ref_name(checkpoints._project_hash(str(project)))
-    ok, tree, _ = checkpoints._run_git(["rev-parse", ref + "^{tree}"], store, str(project))
+    ok, tree, _ = checkpoints._run_git(["rev-parse", f"{ref}:{lost}"], store, str(project))
     assert ok
     loose = store / "objects" / tree[:2] / tree[2:]
     loose.chmod(0o600)

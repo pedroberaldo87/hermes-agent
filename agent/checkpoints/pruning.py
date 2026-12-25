@@ -73,11 +73,12 @@ class Pruner:
 
     def _rebuild_trees_from_indexes(self) -> None:
         """A commit whose tree is gone fails every later gc. A project index that still matches
-        that snapshot writes the identical tree back; nothing is rewritten or discarded."""
+        that snapshot writes the identical tree back; no history is rewritten or discarded."""
         for index in (self.store / "indexes").glob("*"):
             if index.suffix != ".lock":
-                # Best effort: one unreadable index must not stop the others.
-                self.run_git(["write-tree"], self.store, self.cwd, index_file=index)
+                # The index still caches the lost tree's sha, and a plain write-tree prints it
+                # without writing the object. Best effort: a bad index must not stop the others.
+                self.run_git(["write-tree", "--ignore-cache-tree"], self.store, self.cwd, index_file=index)
 
     def gc_pending(self) -> bool:
         return (self.store / GC_PENDING_NAME).exists()
