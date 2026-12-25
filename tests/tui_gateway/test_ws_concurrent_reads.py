@@ -340,6 +340,23 @@ async def test_shell_command_does_not_hold_the_next_prompt(rig, owner):
 
 
 @pytest.mark.asyncio
+async def test_a_slow_setup_check_does_not_hold_the_next_prompt(rig, owner):
+    """``setup.status`` probes credentials, which can take seconds; a later submit starts at once."""
+    sock, gates, log = rig
+    gates["setup.status"] = release = asyncio.Event()
+    task = asyncio.create_task(ws_mod.handle_ws(sock))
+    try:
+        sock.inbound.put_nowait(rpc(1, "setup.status"))
+        sock.inbound.put_nowait(rpc(2, "prompt.submit", session_id="live"))
+        assert await settle(lambda: "done:2" in log), log
+        assert "start:1" in log and "done:1" not in log, log
+    finally:
+        release.set()
+        sock.inbound.put_nowait(None)
+        await asyncio.wait_for(task, timeout=5.0)
+
+
+@pytest.mark.asyncio
 async def test_a_queued_command_never_runs_once_a_reply_cannot_be_sent(rig, owner):
     """The first command's reply fails: the one queued behind it must not run for a dead link."""
     sock, gates, log = rig
