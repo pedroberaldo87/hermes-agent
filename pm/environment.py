@@ -80,7 +80,8 @@ _SCHANNEL_REVOCATION_MARKERS = ("crypt_e_no_revocation_check", "crypt_e_revocati
 SCHANNEL_REVOCATION_HINT = ("Git for Windows could not check the server certificate's revocation status (a proxy or "
                             "firewall may be blocking it). If you trust this network, run `git config --global "
                             "http.schannelCheckRevoke false` and retry; certificates are still verified, only the "
-                            "revocation check is skipped.")
+                            "revocation check is skipped. If `git` is not on your PATH, add `schannelCheckRevoke = "
+                            "false` under the http section of the .gitconfig file in your user folder instead.")
 
 # The index omitted upload times (no PEP 700 metadata), so the release-age cutoff
 # cannot date the file. uv words it as "no solution", but the index is at fault,
