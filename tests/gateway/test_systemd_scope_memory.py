@@ -94,14 +94,13 @@ def test_scoped_command_is_preferred_oom_victim_and_always_runs(monkeypatch, tmp
     assert served.stdout.strip() == ("200" if "1000" in (score, inherited) else inherited)
 
 
+@pytest.mark.platforms("linux")
 def test_scope_refusal_carries_the_probe_failure(monkeypatch):
     """An operator sees only the refusal, so the probe's own stderr has to ride on it."""
-    monkeypatch.setattr(systemd_scope, "_IS_LINUX", True)
     monkeypatch.setattr(systemd_scope, "_SYSTEMD_SCOPE_AVAILABLE", None)
     monkeypatch.setattr(systemd_scope, "_SYSTEMD_SCOPE_PROBE_ERROR", "", raising=False)
     monkeypatch.setattr(systemd_scope, "_is_supervised_gateway_process", lambda: True)
     monkeypatch.setattr(systemd_scope, "systemd_user_bus_env", lambda base_env=None: {})
-    monkeypatch.setattr(systemd_scope.os, "getuid", lambda: 1000, raising=False)
     monkeypatch.setattr(shutil, "which", lambda name, *a, **k: "/usr/bin/systemd-run" if name == "systemd-run" else None)
     stderr = b"noise " * 100 + b"\nFailed to connect to user bus: Connection refused"
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, b"", stderr))
