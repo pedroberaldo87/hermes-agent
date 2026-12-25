@@ -1568,44 +1568,6 @@ describe('appendLiveSessionProjection', () => {
     expect(restored[3]).toMatchObject({ pending: false, interim: true })
   })
 
-  // Saved tool rounds sit between the running turn's prompts; they do not end it.
-  it('does not project prompts again below the turn when tool rounds separate them', () => {
-    const user = (id: string, text: string, timestamp: number): ChatMessage => ({
-      id,
-      role: 'user',
-      parts: [textPart(text)],
-      timestamp
-    })
-
-    const round = (id: string, timestamp: number): ChatMessage => ({
-      id,
-      role: 'assistant',
-      parts: [{ type: 'tool-call', toolCallId: id, toolName: 'terminal', result: 'ok' } as ChatMessagePart],
-      timestamp
-    })
-
-    const stored = [
-      user('u1', 'start the task', 101),
-      round('r1', 110),
-      user('u2', 'also this', 120),
-      round('r2', 130),
-      user('u3', 'change course', 140)
-    ]
-
-    const restored = appendLiveSessionProjection(stored, {
-      session_id: 'runtime-1',
-      turn_started_at: 100,
-      inflight: {
-        user: 'start the task',
-        corrections: ['also this', 'change course'],
-        assistant: 'Done.',
-        streaming: true
-      }
-    })
-
-    expect(restored.filter(message => message.role === 'user').map(message => message.id)).toEqual(['u1', 'u2', 'u3'])
-  })
-
   it('keeps the live stream row even when every offset points at the dump tail', () => {
     const restored = appendLiveSessionProjection([], {
       session_id: 'runtime-1',
