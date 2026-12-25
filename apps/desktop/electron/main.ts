@@ -640,9 +640,10 @@ import { registerSpellcheckDictionaryIpc } from './spellcheck-dictionary-ipc'
 import { resolveSshBinary, windowsSshEnv } from './ssh-binary'
 import { createBootstrapCoordinator, sshConfigFingerprint } from './ssh-bootstrap-coordinator'
 import { collectSshConfigHosts, parseSshGOutput } from './ssh-config'
-import { assertBootstrapNotSuperseded, createSshProbeConnection, findLiveSshConnection, pickLocalPort, redactSecrets, SshConnection } from './ssh-connection'
+import { assertBootstrapNotSuperseded, createSshProbeConnection, pickLocalPort, redactSecrets, SshConnection } from './ssh-connection'
 import { connectPosixSshGateway, discardDeadSshState, releaseSshGatewayState, sshGatewayAttachErrorKind, sshGatewayBootstrapResult, sshGatewayConnectionDescriptor, withSshGatewayAttachKind } from './ssh-gateway-attach'
 import { createSshIsolatedKeepaliveRegistry } from './ssh-isolated-keepalive'
+import { readSshProfileInventory } from './ssh-profile-inventory'
 import { managedSshConfig, resolveSharedSshProfileBackend, sharedSshProfiles } from './ssh-shared-profile-backend'
 import { createSshTeardownTracker } from './ssh-teardown'
 import { createStreamThrottle } from './stream-throttle'
@@ -13780,54 +13781,12 @@ async function probeSshProfileInventory(connection) {
     return
   }
 
-  const readInventory = async ssh => {
-    const platform = await detectRemotePlatform(ssh, sshConfig.remoteHermesPath || '')
-    const profiles = await remoteLifecycle.listRemoteHermesProfiles(ssh, platform)
-
-    if (profiles.length > 0) {
-      sshRosterCache.set(connection.id, profiles)
-    }
-
-    // Backend identity, on the session we already have open: without it an ssh connection has no
-    // install id at all, so two addresses for one machine never collapse into one roster row
-    // (#88828 wired this for remote/local only, through /api/status).
-    connectionInstallIds.set(connection.id, {
-      id: await remoteLifecycle.readRemoteInstallId(ssh, platform),
-      ts: Date.now()
-    })
-  }
-
-  // Borrow the pooled connection first (no new login) and never close it. A master that
-  // passes `-O check` can still be wedged, so a failed read falls through to a probe.
-  const live = await findLiveSshConnection(sshConnections.values(), connection.id, sshConfig)
-
-  if (live) {
-    try {
-      await readInventory(live)
-
-      return
-    } catch (error: any) {
-      sshRememberLog(`[ssh] pooled profile inventory failed for ${connection.id}: ${error?.message || error}`)
-    }
-  }
-
-  const ssh = createSshProbeConnection(
-    { host: sshConfig.host, user: sshConfig.user, port: sshConfig.port, keyPath: sshConfig.keyPath },
-    { rememberLog: sshRememberLog, sshBinary: desktopSshBinary(), ...desktopSshBudgets }
+  await readSshProfileInventory(connection.id, sshConfig, sshConnections.values(), sshRememberLog, () =>
+    createSshProbeConnection(
+      { host: sshConfig.host, user: sshConfig.user, port: sshConfig.port, keyPath: sshConfig.keyPath },
+      { rememberLog: sshRememberLog, sshBinary: desktopSshBinary(), ...desktopSshBudgets }
+    )
   )
-
-  try {
-    await ssh.open()
-    await readInventory(ssh)
-  } catch (error: any) {
-    sshRememberLog(`[ssh] profile inventory failed for ${connection.id}: ${error?.message || error}`)
-  } finally {
-    try {
-      await ssh.close()
-    } catch {
-      void 0
-    }
-  }
 }
 
 const localRouteForRoster = () =>
