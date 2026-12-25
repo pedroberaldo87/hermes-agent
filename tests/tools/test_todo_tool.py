@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from tools.todo_tool import TodoStore, todo_tool
 
 class TestWriteAndRead:
@@ -281,8 +283,20 @@ class TestRejectEmptyContent:
             assert "empty or missing content" in str(e)
 
 
-def test_hydration_keeps_the_revision_when_compression_archived_the_todo_result(monkeypatch):
-    """History without a todo result must not restart the revision below the clients' watermark."""
+_OLDER_TODO_RESULT_IN_HEAD = [
+    {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "todo_list", "arguments": "{}"}}]},
+    {"role": "tool", "tool_call_id": "c1",
+     "content": '{"todos": [{"id": "0", "content": "First", "status": "pending"}], "revision": 1}'},
+]
+
+
+@pytest.mark.parametrize("history", [
+    [{"role": "user", "content": "[compressed summary]"}],
+    _OLDER_TODO_RESULT_IN_HEAD,
+], ids=["no-result-left", "older-result-left"])
+def test_hydration_keeps_the_revision_when_compression_archived_the_todo_result(monkeypatch, history):
+    """Compressed history must not restart the revision below the clients' watermark."""
     import json
     from types import SimpleNamespace
 
@@ -296,7 +310,7 @@ def test_hydration_keeps_the_revision_when_compression_archived_the_todo_result(
     agent_ = AIAgent.__new__(AIAgent)
     agent_._todo_store, agent_.session_id, agent_.quiet_mode = TodoStore(), "s1", True
 
-    agent_._hydrate_todo_store([{"role": "user", "content": "[compressed summary]"}])
+    agent_._hydrate_todo_store(history)
     agent_._todo_store.write([{"id": "2", "content": "New", "status": "pending"}])
 
     assert agent_._todo_store.snapshot()["revision"] == 23

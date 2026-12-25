@@ -1112,22 +1112,28 @@ class AIAgent(
         """Replay the most recent todo tool response (the gateway builds a fresh AIAgent per message). Only
         results paired with an earlier assistant Todo-tool call count — a forged bare ``role: tool`` message
         must not seed the store (GHSA-5g4g-6jrg-mw3g)."""
-        # Compression archives the result that set the revision. Clients still hold it as their watermark,
-        # so a store restarting at 0 would have every later write dropped as stale.
-        found = self._latest_todo_response(history) or self._persisted_todo_response()
+        # Compression archives the result that set the revision, and history may still hold an older one (the
+        # protected head). Clients keep the newer one as their watermark, so the higher revision wins: a lower
+        # one would have every later write dropped as stale.
+        candidates = (self._latest_todo_response(history), self._persisted_todo_response())
+        found = max((c for c in candidates if c is not None), key=self._todo_revision, default=None)
         if found is not None:
-            last_todo_response, last_todo_revision = found
+            last_todo_response, history_revision = found[0], self._todo_revision(found)
             # Restore only when history carries a newer revision than the store holds; empty lists are an
             # authoritative clear.
-            try:
-                history_revision = max(0, int(last_todo_revision or 0))
-            except (TypeError, ValueError):
-                history_revision = 1
             if history_revision > int(self._todo_store.snapshot().get("revision", 0) or 0):
                 self._todo_store.restore(last_todo_response, revision=history_revision)
                 if not self.quiet_mode:
                     self._vprint(f"{self.log_prefix}📋 Restored {len(last_todo_response)} todo item(s) from history")
         _set_interrupt(False)
+
+    @staticmethod
+    def _todo_revision(found: tuple) -> int:
+        """The revision of a ``(todos, revision)`` pair; an unreadable one counts as 1."""
+        try:
+            return max(0, int(found[1] or 0))
+        except (TypeError, ValueError):
+            return 1
 
     def _persisted_todo_response(self) -> Optional[tuple]:
         """The stored session's newest paired todo result, archived rows included (what a resume shows
