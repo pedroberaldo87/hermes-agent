@@ -22,6 +22,10 @@ describe('detectTrigger', () => {
     })
   })
 
+  it('leaves a leading word-and-colon followed by prose to the other popovers', () => {
+    expect(detectTrigger('/work: look at @fi')).toEqual({ kind: '@', query: 'fi', tokenLength: 3, value: 'fi' })
+  })
+
   it('detects a bare at-mention trigger with an empty query', () => {
     expect(detectTrigger('@')).toEqual({ kind: '@', query: '', tokenLength: 1, value: '' })
   })

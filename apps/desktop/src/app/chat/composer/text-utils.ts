@@ -64,7 +64,9 @@ const AT_SCOPE_RE = new RegExp(`^(${DIRECTIVE_SCOPES.join('|')}):(.*)$`)
 // Lexical DirectivePlugin gets the same semantics from node boundaries), so
 // `@` or `/` typed immediately after a pill still opens the popover.
 const AT_TRIGGER_RE = /(?:^|[\s\uFFFC])(@)([^\s@\uFFFC]*)$/
-const SLASH_COMMAND_TRIGGER_RE = /^(\/)((?:[a-zA-Z][\w-]*(?::[\w-]*)?(?:\s+\S*)*)?)$/
+// A bare colon counts only as the last character typed: `/work: some prose` is
+// not a command, so `@` and `:emoji` completion keep working inside it.
+const SLASH_COMMAND_TRIGGER_RE = /^(\/)((?:[a-zA-Z][\w-]*(?::[\w-]+)?(?:\s+\S*)*|[a-zA-Z][\w-]*:)?)$/
 const SLASH_INLINE_TRIGGER_RE = /[\s\uFFFC](\/)([a-zA-Z][\w-]*(?::[\w-]*)?)?$/
 // `:joy` → emoji completions, Slack-style. Boundary-anchored so a mid-word
 // colon (`localhost:8080`, `note:`) never fires; two chars minimum so a bare
