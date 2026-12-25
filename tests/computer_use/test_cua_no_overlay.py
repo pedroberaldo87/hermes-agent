@@ -228,16 +228,22 @@ class TestEmbeddedDaemonOverlayFlag:
         assert "--no-overlay" in command
 
 
-def test_cursor_toggle_sends_only_the_arguments_the_driver_accepts():
-    from types import SimpleNamespace
-
+def test_session_start_hides_the_cursor_with_only_the_accepted_arguments():
     from tools.computer_use.cua_backend import CuaDriverBackend
 
-    sent = []
-    fake = SimpleNamespace(_action=lambda name, args: sent.append((name, args)))
-    CuaDriverBackend.set_agent_cursor_enabled(fake, False)
+    backend = object.__new__(CuaDriverBackend)
+    backend._session_id = "hermes-test"
+    backend._session = MagicMock(_started=True)
+    backend._session.call_tool.return_value = {"data": {}, "isError": False}
+    backend._session.supports_input_property.return_value = False
+    backend._snapshot_tokens, backend._invalidated_indices, backend._write_only_indices = {}, set(), set()
 
-    assert sent == [("set_agent_cursor_enabled", {"enabled": False})]
+    cfg = {"computer_use": {"no_overlay": True, "max_image_dimension": 0}}
+    with patch("hermes_cli.config.load_config", return_value=cfg):
+        backend._declare_session()
+
+    sent = {c.args[0]: c.args[1] for c in backend._session.call_tool.call_args_list}
+    assert sent["set_agent_cursor_enabled"] == {"enabled": False, "session": "hermes-test"}
 
 
 def test_a_lent_computer_hides_the_cursor_only_when_configured():
