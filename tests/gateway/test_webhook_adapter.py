@@ -146,6 +146,26 @@ class TestPortConflict:
             holder.close()
             await adapter.disconnect()
 
+    @pytest.mark.platforms("macos")  # only Darwin's exclusive wildcard bind refuses a TIME_WAIT port
+    @pytest.mark.asyncio
+    async def test_wildcard_time_wait_stays_retryable(self):
+        """Nobody listens, so the reconnect watcher must bring the webhook back after a restart."""
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        client = socket.create_connection(("127.0.0.1", port))
+        accepted, _ = listener.accept()
+        accepted.close()  # the side closing first enters TIME_WAIT
+        client.close()
+        listener.close()
+        adapter = _make_adapter(host=None, port=port)
+        try:
+            assert await adapter.connect() is False
+            assert adapter.has_fatal_error is False
+        finally:
+            await adapter.disconnect()
+
 
 class TestValidateSignature:
     """Tests for WebhookAdapter._validate_signature."""

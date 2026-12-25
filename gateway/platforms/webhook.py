@@ -45,7 +45,7 @@ from gateway.config import Platform, PlatformConfig
 from gateway.platforms._shared import secrets_match, timestamp_fresh
 from gateway.platforms.base import BasePlatformAdapter, SendResult
 from gateway.platforms.event import MessageEvent, MessageType
-from gateway.platforms.tcp_site import start_tcp_site
+from gateway.platforms.tcp_site import port_is_held, start_tcp_site
 from gateway.platforms import webhook_replay
 from gateway.platforms.webhook_batch import (
     CronEventBatcher, handle_batch_control, queue_cron_event, run_cron_batch, validate_batch_config)
@@ -372,7 +372,7 @@ class WebhookAdapter(BasePlatformAdapter):
         except OSError as exc:
             await self._runner.cleanup()
             self._runner = None
-            if exc.errno == errno.EADDRINUSE:
+            if exc.errno == errno.EADDRINUSE and await port_is_held(self._host, self._port):
                 # A held port is a configuration error: retrying it only loops the reconnect watcher.
                 self._set_fatal_error(
                     "webhook_port_in_use",

@@ -29,6 +29,14 @@ def has_live_listener(host: str, port: int) -> bool:
         return True
 
 
+async def port_is_held(host: Optional[str], port: int) -> bool:
+    """After ``start_tcp_site`` raised EADDRINUSE: False when a lingering TIME_WAIT may be the only cause,
+    which only the macOS wildcard bind (never retried with SO_REUSEADDR) still reports."""
+    if sys.platform != "darwin" or not is_wildcard_host(host):
+        return True
+    return await asyncio.to_thread(has_live_listener, "127.0.0.1", port)
+
+
 async def start_tcp_site(runner: web.BaseRunner, host: Optional[str], port: int, *, log_tag: str) -> web.TCPSite:
     """Bind ``host:port`` on ``runner`` and return the started site; raises OSError when unavailable.
 
