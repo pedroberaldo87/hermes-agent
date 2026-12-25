@@ -38,6 +38,7 @@ from tools.skills_tool_plugin import (
 from tools.skills_tool_dedup import dedup_skill_view, reset_skill_view_dedup
 from tools.gateway_skills import list_gateway_skills, resolve_gateway_skill_view
 from tools.skill_provenance import is_background_review
+from tools.skill_usage import list_archived_skill_names
 from hermes_cli.profile_env import load_env_file
 
 logger = logging.getLogger(__name__)
@@ -881,7 +882,6 @@ def locate_skill(name: str, local_category_name: Optional[str], roots):
                 "`hermes skills untrust`."), None, None
     if not skill_md or not skill_md.exists():
         available = [s["name"] for s in sort_skills(find_all_skills())[:20]]
-        from tools.skill_usage import list_archived_skill_names
         if name in list_archived_skill_names():
             return _fail(
                 f"Skill '{name}' is archived, so it cannot be loaded.", available_skills=available,
