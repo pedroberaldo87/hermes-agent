@@ -1,6 +1,6 @@
-import { getSessionOwnerHint, knownSessionOwner, ownerLookupSessionRows, sessionMatchesStoredId } from '@/store/session'
+import { getSessionOwnerHint, ownerLookupSessionRows, sessionMatchesStoredId } from '@/store/session'
 import { sessionOwnerRouteFromRow } from '@/store/session-request-router'
-import { sessionTileOwnerRoute } from '@/store/session-states'
+import { knownOwnerForSession, sessionTileOwnerRoute } from '@/store/session-states'
 
 import type { OpenSessionWorkspaceScope } from './open-session'
 
@@ -18,7 +18,9 @@ export function sessionRefScope(
   // Recents alone misses cron, messaging and unlisted-draft rows.
   const rows = ownerLookupSessionRows()
 
-  if (!sourceStoredId || sessionTileOwnerRoute(sessionId) || knownSessionOwner(rows, sessionId)) {
+  // The same notion of "known" the resume uses, so an open tab pinned to a bare
+  // profile is not repointed at the source's gateway.
+  if (!sourceStoredId || knownOwnerForSession(sessionId, rows)) {
     return undefined
   }
 
