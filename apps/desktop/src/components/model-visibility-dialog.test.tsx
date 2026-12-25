@@ -17,7 +17,7 @@ vi.mock('@/lib/model-options', async importOriginal => ({
   requestModelOptions: vi.fn()
 }))
 
-import { requestModelOptions } from '@/lib/model-options'
+import { modelOptionsQueryKey, requestModelOptions } from '@/lib/model-options'
 
 stubResizeObserver()
 
@@ -28,13 +28,11 @@ const OPTIONS: ModelOptionsResult = {
   ]
 }
 
-function renderDialog() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-
+function renderDialog(client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), sessionId?: string) {
   return render(
     <QueryClientProvider client={client}>
       <I18nProvider>
-        <ModelVisibilityDialog onOpenChange={() => {}} onOpenProviders={() => {}} open />
+        <ModelVisibilityDialog onOpenChange={() => {}} onOpenProviders={() => {}} open sessionId={sessionId} />
         <ConfirmHost />
       </I18nProvider>
     </QueryClientProvider>
@@ -129,6 +127,18 @@ describe('Edit Models reset', () => {
     renderDialog()
 
     expect(await isShown(/gpt-6/i)).toBe(true)
+    expect(screen.queryByRole('button', { name: /reset to defaults/i })).toBeNull()
+  })
+
+  it("lists another session's rows while its own read runs, without offering reset", async () => {
+    $visibleModels.set(new Set([modelVisibilityKey('openai-codex', 'gpt-5.5')]))
+    vi.mocked(requestModelOptions).mockReturnValue(new Promise(() => {}))
+    const client = new QueryClient()
+    client.setQueryData(modelOptionsQueryKey('default', 'earlier'), OPTIONS)
+
+    renderDialog(client, 'new-session')
+
+    expect(await screen.findByRole('switch', { name: /gpt-6/i })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /reset to defaults/i })).toBeNull()
   })
 

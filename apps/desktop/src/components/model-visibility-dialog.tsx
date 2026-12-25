@@ -170,7 +170,11 @@ export function ModelVisibilityDialog({
         <div className="max-h-[55vh] overflow-y-auto pb-1">
           {providers.length === 0 ? (
             <div className="px-3 py-5 text-center text-xs text-muted-foreground">
-              {modelOptions.isPending ? <GlyphSpinner className="mx-auto text-sm" /> : copy.noAuthenticatedProviders}
+              {modelOptions.isPending || modelOptions.isPlaceholderData ? (
+                <GlyphSpinner className="mx-auto text-sm" />
+              ) : (
+                copy.noAuthenticatedProviders
+              )}
             </div>
           ) : (
             providers.map(provider => {
@@ -292,7 +296,7 @@ export function ModelVisibilityDialog({
             {copy.addProvider}
           </Button>
           {/* Only once there is something to undo, like the sidebar view reset. */}
-          {stored !== null && modelOptions.isSuccess && (
+          {stored !== null && modelOptions.isSuccess && !modelOptions.isPlaceholderData && (
             <Button className="-mr-2" onClick={() => void resetToDefaults()} size="xs" type="button" variant="text">
               {copy.resetToDefaults}
             </Button>
