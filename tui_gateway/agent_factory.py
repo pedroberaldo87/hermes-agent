@@ -142,7 +142,19 @@ def _record_reasoning_pick(session: dict, level: dict | None) -> None:
             if persistence is not None:
                 persistence.sessions.patch_model_config(session["session_key"], {"reasoning_pick": pick})
     except Exception:
-        logger.debug("failed to persist reasoning pick", exc_info=True)
+        logger.debug("failed to persist reasoning pick", exc_info=True)  # ty: ignore[unresolved-reference]  # bound by method_ctx
+
+
+def _followed_profile_fields(model_config: dict, overrides: dict | None) -> dict:
+    """Live-session fields of a resumed profile-following chat. A level restored alone rides the session's own pin."""
+    overrides = overrides or {}
+    pinned = bool(overrides.get("model_override"))
+    fields = {"follow_profile_config": True,
+              "composer_override_profile": model_config.get("composer_override_profile") if pinned else None,
+              "reasoning_pick": model_config.get("reasoning_pick")}
+    if not pinned:
+        fields["create_reasoning_override"] = overrides.get("reasoning_config_override")
+    return fields
 
 
 def _stored_session_runtime_overrides(row: dict | None) -> dict:

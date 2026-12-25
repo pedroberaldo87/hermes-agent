@@ -548,11 +548,7 @@ class _Resume:
             close_on_disconnect=_flag(self.params, "close_on_disconnect"),
             profile_home=self.profile_home, explicit_cwd=bool(self.profile_resume_cwd), **extra)
         if follows_profile:
-            record.update(follow_profile_config=True, composer_override_profile=(
-                model_config.get("composer_override_profile") if overrides and overrides.get("model_override") else None),
-                reasoning_pick=model_config.get("reasoning_pick"))
-            if not overrides.get("model_override"):  # a level restored alone rides the session's own pin
-                record["create_reasoning_override"] = overrides.get("reasoning_config_override")
+            record.update(_followed_profile_fields(model_config, overrides))  # ty: ignore[unresolved-reference]  # bound by method_ctx
         return record
 
     def claim(self, sid: str, record: dict) -> dict | None:
@@ -918,13 +914,7 @@ def _resume_eager(ctx: _Resume) -> dict:
                     session["model_override"] = stored_runtime_overrides["model_override"]
                 model_config = _parse_model_config(ctx.found.get("model_config"), quiet=True)
                 if _row_follows_profile(ctx.found):
-                    session["follow_profile_config"] = True
-                    session["composer_override_profile"] = (
-                        model_config.get("composer_override_profile")
-                        if stored_runtime_overrides.get("model_override") else None)
-                    session["reasoning_pick"] = model_config.get("reasoning_pick")
-                    if not stored_runtime_overrides.get("model_override"):
-                        session["create_reasoning_override"] = stored_runtime_overrides.get("reasoning_config_override")
+                    session.update(_followed_profile_fields(model_config, stored_runtime_overrides))  # ty: ignore[unresolved-reference]  # bound by method_ctx
                 # Each turn re-binds HERMES_HOME (mid-turn memory/skills reads); lease claimed lazily on turn 1.
                 if ctx.profile_home is not None:
                     session["profile_home"] = str(ctx.profile_home)
