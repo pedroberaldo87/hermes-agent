@@ -674,8 +674,12 @@ class MCPServerTask:
         edited. A transport switch (``url`` <-> ``command``) is not adopted here."""
         if self._is_http():
             required, keys = "url", self._REMOTE_REBIND_KEYS
-        else:
+        elif self._was_parked or self._ever_connected:
             required, keys = "command", self._STDIO_REBIND_KEYS
+        else:
+            # Initial-connect retries keep what the caller passed: ``hermes mcp add`` probes an
+            # unsaved definition while config.yaml may still hold the old one.
+            return config
         fresh = (_mcp_config._load_mcp_config() or {}).get(self.name)
         if (
             not isinstance(fresh, dict)

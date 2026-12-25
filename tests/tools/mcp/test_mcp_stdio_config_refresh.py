@@ -11,10 +11,20 @@ from tools.mcp.handlers import _adopter_identity_digest
 _STALE = {"command": "/gone/venv/bin/python3", "args": ["server.py"]}
 
 
-def _task(config: dict) -> MCPServerTask:
+def _task(config: dict, *, parked: bool = True) -> MCPServerTask:
     task = MCPServerTask("reddit")
     task._config = config
+    task._was_parked = parked
     return task
+
+
+def test_initial_connect_retry_keeps_the_definition_the_caller_passed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``hermes mcp add`` over an existing name probes the new entry before saving it."""
+    monkeypatch.setattr(mcp_transport, "_load_mcp_config", lambda: {"reddit": _STALE})
+    probed = {"command": "/opt/bin/python3", "args": ["server.py"]}
+    task = _task(probed, parked=False)
+
+    assert task._refresh_config(probed) is probed
 
 
 def test_corrected_command_is_adopted_on_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
