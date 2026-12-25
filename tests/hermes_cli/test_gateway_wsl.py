@@ -1,5 +1,6 @@
 """Tests for WSL detection and WSL-aware gateway behavior."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch, mock_open
 
@@ -82,3 +83,19 @@ class TestGatewayCommandWSLMessages:
         out = capsys.readouterr().out
         assert "WSL detected" in out
         assert "hermes gateway run" in out
+
+# =============================================================================
+# Interop PATH when the Windows drive mount is unreadable
+# =============================================================================
+
+class TestWslInteropPathsUnreadableMount:
+    def test_unreadable_windows_mount_is_treated_as_absent(self, monkeypatch):
+        monkeypatch.setattr(gateway, "is_wsl", lambda: True)
+        monkeypatch.setattr(gateway.shutil, "which", lambda name: None)
+
+        def denied(self):
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(Path, "exists", denied)
+
+        assert gateway._build_wsl_interop_paths([]) == []

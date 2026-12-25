@@ -439,17 +439,6 @@ class TestWslInteropPaths:
         # entry the caller already has.
         assert "/mnt/d/heavy-app/bin" not in result
 
-    def test_unreadable_windows_mount_is_treated_as_absent(self, monkeypatch):
-        monkeypatch.setattr(gateway_cli, "is_wsl", lambda: True)
-        monkeypatch.setattr(gateway_cli.shutil, "which", lambda name: None)
-
-        def denied(self):
-            raise PermissionError(13, "Permission denied")
-
-        monkeypatch.setattr(Path, "exists", denied)
-
-        assert gateway_cli._build_wsl_interop_paths([]) == []
-
     def test_outside_wsl_nothing_is_added(self, monkeypatch):
         monkeypatch.setattr(gateway_cli, "is_wsl", lambda: False)
         monkeypatch.setenv("PATH", "/usr/local/bin:/mnt/c/WINDOWS/system32")
