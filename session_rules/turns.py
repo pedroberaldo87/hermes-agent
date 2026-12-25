@@ -1675,9 +1675,7 @@ def _merge_consecutive_users(messages: list[dict]) -> tuple[list[dict], int]:
             # A /steer row that ended the previous run is already persisted; merging the next
             # prompt into it would rewrite it in place and re-break replay parity.
             and prev.get("display_kind") != STEER_DISPLAY_KIND
-            # A personality marker stays its own row: its free-form persona text cannot be cut back off a
-            # welded prompt, so the ``[System:`` display filter would hide both. The API copy still merges.
-            and "personality_switch" not in (prev.get("display_kind"), msg.get("display_kind"))
+            and "personality_switch" not in (prev.get("display_kind"), msg.get("display_kind"))  # welding hides both
             # Plain-text only, and never a passive (``observed``) row into an addressed turn: the merged
             # row keeps observed=True, so replay would fold the addressed text into the group context.
             and _plain_text(prev.get("content", "")) and _plain_text(msg.get("content", ""))

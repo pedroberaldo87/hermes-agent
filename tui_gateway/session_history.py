@@ -292,6 +292,11 @@ def _is_text_only_busy_payload(content: Any) -> bool:
     return isinstance(content, (str, int, float)) or (isinstance(content, dict) and _history_text_only_part(content))
 
 
+def _without_welded_markers(role: str | None, text: str) -> str:
+    """``text`` of a user row minus the fixed-text markers welded in front of the prompt."""
+    return _WELDED_MARKERS_RE.sub("", text) if role == "user" else text
+
+
 def _is_display_hidden_marker(role: str | None, text: str) -> bool:
     """Gateway notices (model-switch, personality) persist as role=user ``[System: …]`` rows so strict providers
     accept them mid-history; they must never render as a user bubble. Filtering in this one projection hides
@@ -390,8 +395,7 @@ def _history_to_messages(history: list[dict], *, profile_home=None, image_urls: 
             content_text = _user_image_display_text(m.get("content"))
         if content_text is None:
             content_text = _coerce_message_text(m.get("content"), image_urls=image_urls)
-        if role == "user":
-            content_text = _WELDED_MARKERS_RE.sub("", content_text)
+        content_text = _without_welded_markers(role, content_text)
         if _is_display_hidden_marker(role, content_text):
             continue
         if role == "user":
