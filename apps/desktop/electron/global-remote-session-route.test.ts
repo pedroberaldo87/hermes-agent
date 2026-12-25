@@ -84,7 +84,7 @@ test('the auth probe falls back to /api/health when only /api/status is a 404', 
   assert.equal(probe.reachable, true)
   assert.equal(probe.authMode, 'oauth')
   assert.deepEqual(
-    probe.providers.map(provider => provider.name),
+    probe.providers.map((provider: { name: string }) => provider.name),
     ['basic']
   )
 })
