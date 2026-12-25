@@ -29,6 +29,7 @@ from gateway.media_repair import repair_explicit_computer_use_media_paths
 from gateway.platforms.base import _AUDIO_EXTS, BasePlatformAdapter
 from gateway.platforms.base_exec_approval import (
     approval_kind_scope, card_reason_with_why, ea_default_reason_text, with_approval_kind)
+from gateway.run_observed_framing import unaddressed_message_header
 from gateway.run_resume_evidence import ResumeEvidence, resume_evidence_history
 from gateway.turn_context import TurnAbandoned, TurnContext, turn_abandoned
 from hermes_cli.config import cfg_get
@@ -1308,7 +1309,7 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
             run_message, persist_user_message = _reply_context_model_message(
                 run_message, (ctx.persist_user_display_metadata or {}).get('reply_to'), persist_user_message)
             api_message = _wrap_current_message_with_observed_context(
-                run_message, observed_group_context, channel_prompt=ctx.channel_prompt)
+                run_message, observed_group_context, header=unaddressed_message_header(ctx.channel_prompt))
             kwargs = {"conversation_history": agent_history, "task_id": ctx.session_id}
             from gateway.session_api_turn import api_execution
             api = api_execution.get()

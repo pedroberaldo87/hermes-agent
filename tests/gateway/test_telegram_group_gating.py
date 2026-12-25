@@ -1410,6 +1410,8 @@ def test_observe_framing_does_not_claim_address_when_every_message_is_dispatched
 
     assert "observed Telegram group context" in event.channel_prompt
     assert "explicitly directed at you" not in event.channel_prompt
+    from gateway.run_observed_framing import unaddressed_message_header
+
     wrapped = _wrap_current_message_with_observed_context(
-        event.text, "earlier chatter", channel_prompt=event.channel_prompt)
+        event.text, "earlier chatter", header=unaddressed_message_header(event.channel_prompt))
     assert _CURRENT_ADDRESSED_MESSAGE_HEADER not in wrapped
