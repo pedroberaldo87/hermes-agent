@@ -102,12 +102,12 @@ def test_global_scope_write_removes_the_stored_pick(chat):
     assert chat.resume()["resume_runtime_overrides"] is None
 
 
-def test_turn_start_sync_drops_the_pick_of_a_superseded_profile_model(monkeypatch, chat):
+@pytest.mark.parametrize("seen", ["profile/model", "new/model"], ids=["edited-while-open", "edited-before-build"])
+def test_turn_start_sync_drops_the_pick_of_a_superseded_profile_model(monkeypatch, chat, seen):
     session = chat.resume()
     chat.pick(session, "medium")
     assert "reasoning_pick" in chat.stored()
-    session.update(agent=types.SimpleNamespace(model="profile/model", provider="nous"),
-                   config_model_seen=("profile/model", "nous"))
+    session.update(agent=types.SimpleNamespace(model=seen, provider="nous"), config_model_seen=(seen, "nous"))
     monkeypatch.setattr(server, "_apply_model_switch", lambda *_args, **_kwargs: None)
 
     chat.target[0] = "new/model"

@@ -486,13 +486,13 @@ def _sync_agent_model_with_config(sid: str, session: dict) -> None:
     target = _config_model_target()
     if not target[0]:
         return
+    # A later profile edit supersedes the picked level too. Checked before ``seen``: a build after that edit
+    if isinstance(pick := session.get("reasoning_pick"), dict) and pick.get("profile") != list(target):
+        session.pop("create_reasoning_override", None)  # already records the new model as its baseline.
+        _record_reasoning_pick(session, None)  # ty: ignore[unresolved-reference]  # bound by method_ctx
     seen = session.get("config_model_seen")
     if target == seen:
         return
-    if isinstance(pick := session.get("reasoning_pick"), dict) and pick.get("profile") != list(target):
-        session.pop("create_reasoning_override", None)  # or a rebuild would carry the level to the new model
-        # A later profile edit supersedes the picked level too.
-        _record_reasoning_pick(session, None)  # ty: ignore[unresolved-reference]  # bound by method_ctx
     superseded_pin = None
     if session.get("model_override"):
         composer_profile = session.get("composer_override_profile")
