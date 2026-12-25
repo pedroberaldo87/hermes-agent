@@ -176,7 +176,7 @@ def test_dead_daemon_is_replaced_on_a_fresh_endpoint(private_tmp, monkeypatch):
 
     monkeypatch.setattr(d, "_launch", launch)
     monkeypatch.setattr(d, "_take_ownership", lambda env: None)
-    monkeypatch.setattr(d, "_sanitized_env", lambda: {})
+    monkeypatch.setattr(d, "_sanitized_env", dict)
     # macOS would look for CuaDriver.app and check its signature before the patched launch.
     monkeypatch.setattr(daemon, "_embedded_daemon_spawn_command", lambda cmd, args, **kw: [cmd, *args])
     monkeypatch.setattr(daemon._driver, "_resolve_mcp_invocation", lambda cmd: (cmd, ["mcp"]))

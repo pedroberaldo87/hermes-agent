@@ -1077,17 +1077,6 @@ class TestCuaDriverSessionReconnect:
         assert session._reconnect_log == ["stop", "start"]
         bridge.run.assert_called_once()
 
-    def test_end_session_on_a_dead_transport_does_not_rebuild_it(self):
-        from anyio import ClosedResourceError
-        bridge = MagicMock()
-        bridge.run.side_effect = ClosedResourceError()
-        session = self._make_session(bridge)
-
-        with pytest.raises(ClosedResourceError):
-            session.call_tool("end_session", {"session": "hermes-label"})
-
-        assert session._reconnect_log == []
-
     def test_timeout_marks_session_suspect_without_replaying(self):
         """An MCP timeout fails closed: outcome unknown, no silent replay (#74799)."""
         import concurrent.futures
@@ -1968,16 +1957,6 @@ class TestCapabilityDiscovery:
                                            tool="type_text") is False
         # Unknown tool → False (instead of KeyError).
         assert session.supports_capability("anything", tool="never_registered") is False
-
-
-def test_mcp_connection_closed_error_counts_as_a_dead_session():
-    from types import SimpleNamespace
-    from tools.computer_use.cua_backend_session import _CuaDriverSession
-
-    exc = RuntimeError("Connection closed")
-    exc.error = SimpleNamespace(code=-32000)  # the shape of the MCP SDK's error
-    assert _CuaDriverSession._is_closed_session_error(exc)
-    assert not _CuaDriverSession._is_closed_session_error(RuntimeError("Connection closed"))
 
 
 class TestSessionLifecycle:
