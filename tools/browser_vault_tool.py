@@ -505,7 +505,8 @@ def browser_vault_list() -> str:
         for meta in metas:
             entry = {"handle": meta.id, "backend": backend.name, "label": meta.label, "kind": meta.kind,
                      "origin": meta.origin, "available": meta.kind == "login" or bool(meta.origin)}
-            if len(meta.allowed_origins) > 1:
+            # One entry can differ from ``origin``: a manager item whose first URI is an app, not a website.
+            if meta.allowed_origins and tuple(meta.allowed_origins) != (meta.origin,):
                 entry["allowed_origins"] = list(meta.allowed_origins)
             if meta.has_otp or backend.needs_unlock:
                 entry["two_factor"] = "automatic" if meta.has_otp else "automatic if the manager stores a TOTP seed, else the user is asked"
