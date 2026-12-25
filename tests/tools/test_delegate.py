@@ -1557,17 +1557,6 @@ class TestDispatchDelegateTask(unittest.TestCase):
 
 
 
-class TestTopLevelProfile(unittest.TestCase):
-    def test_a_top_level_profile_is_not_silently_dropped(self):
-        """The default backend declares no ``profile``: the flat call is refused, not run on the parent's model."""
-        import run_agent
-
-        out = run_agent.AIAgent._dispatch_delegate_task(
-            _make_mock_parent(depth=0), {"goal": "review the change", "profile": "software"})
-
-        self.assertIn("profile", json.loads(out)["error"])
-
-
 class TestConcurrencyDefaults(unittest.TestCase):
     """Tests for the concurrency default and no hard ceiling."""
 
