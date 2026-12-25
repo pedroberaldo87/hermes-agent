@@ -135,3 +135,23 @@ def test_reclaims_a_subscription_left_on_a_compacted_predecessor(tmp_path):
         assert _chat_ids(tid) == ["new"]
     finally:
         db.close()
+
+
+def test_an_older_sibling_does_not_hide_the_compacted_predecessor(tmp_path):
+    db = open_persistence(profile_scope(home=tmp_path))
+    try:
+        _create(db, "old", "desktop")
+        db.messages.append(SessionId("old"), NewMessage(role="user", content="start the card"))
+        _create(db, "stale", "desktop", parent_session_id=SessionId("old"))
+        db.lineage.publish_compression_child(
+            SessionId("old"), CompressionChild(session_id=SessionId("new"), source="desktop"),
+            [NewMessage(role="user", content="summary")], require_compression_lease=False)
+        tid = _subscribed_task("old")
+
+        with patch.object(server, "_get_db", lambda: db):
+            texts = server._collect_kanban_notifications({"session_key": "new"})
+
+        assert len(texts) == 1 and tid in texts[0]
+        assert _chat_ids(tid) == ["new"]
+    finally:
+        db.close()

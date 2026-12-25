@@ -501,8 +501,8 @@ def _kb_stray_delegate_keys(session: dict, session_key: str) -> tuple:
         with _session_db(session) as db, _persistence_for(db) as persistence:
             if persistence is None:
                 return ()  # store unavailable: not cached, so a later poll retries
-            chain = persistence.lineage.lineage(session_key)
-            ancestors = chain[:chain.index(session_key)] if session_key in chain else ()
+            # Walks up only: ``lineage`` follows the oldest child back down and can miss this session.
+            ancestors = persistence.lineage.resume_lineage_ids(session_key)[:-1]
             keys = (*persistence.lineage.delegate_descendant_ids(session_key), *ancestors)
     except (sqlite3.Error, TransientStoreError, PermanentStoreError, StoreUnavailable) as exc:
         # busy/locked store: not cached, so a later poll retries
