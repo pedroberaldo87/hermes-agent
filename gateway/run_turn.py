@@ -1031,9 +1031,7 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
             {"thread_id": _progress_thread_id, "reply_to_message_id": event_message_id}
             if _reply_anchored and source.thread_id and event_message_id else self._thread_metadata_for_progress(
                 source, event_message_id, _progress_thread_id, _relay_prospective_thread_id))
-        # Everything on the progress lane is a mid-turn send: unmarked, a tool bubble reads as the turn's
-        # final answer and seals a stream-is-the-message adapter's live stream.
-        return _interim_metadata(_progress_metadata), _progress_reply_to, _status_thread_metadata
+        return _interim_metadata(_progress_metadata), _progress_reply_to, _status_thread_metadata  # mid-turn lane
 
     async def _run_agent_write_tool_log(self, log_queue: Any) -> None:
         """Drain log_queue and append tool-call lines to tool_calls.log (tool_progress=log).

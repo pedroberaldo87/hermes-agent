@@ -29,7 +29,7 @@ from gateway.platforms.helpers import clarify_text_with_choices
 from agent.i18n import t
 from gateway.relay.adapter_auth import RelayAuthLifecycleMixin
 from gateway.relay.adapter_discord_interaction import RelayDiscordInteractionMixin
-from gateway.relay.adapter_routing import with_cached_scope
+from gateway.relay.adapter_routing import with_cached_scope, without_interim_marker
 from gateway.relay.admitted_authors import note_delivered
 from gateway.relay.descriptor import CapabilityDescriptor
 from gateway.relay.egress import (
@@ -416,12 +416,8 @@ class RelayAdapter(RelayAuthLifecycleMixin, RelayDiscordInteractionMixin, BasePl
         contract is unchanged; the refusal is recorded.
         """
         op = str(action.get("op", "?"))
-        metadata = action.get("metadata")
-        if metadata and "_interim_send" in metadata:
-            # Gateway-internal marker: send() pops it, but edit / typing / card frames arrive here with it.
-            action = {**action, "metadata": {k: v for k, v in metadata.items() if k != "_interim_send"}}
         result = await self._transport.send_outbound(  # type: ignore[union-attr]
-            action, platform=self._platform_by_chat.get(str(chat_id))
+            without_interim_marker(action), platform=self._platform_by_chat.get(str(chat_id))
         )
         if isinstance(result, dict):
             if not result.get("success") and is_egress_decline(result):

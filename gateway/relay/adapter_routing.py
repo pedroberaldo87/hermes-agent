@@ -5,6 +5,17 @@ from typing import Any, Optional
 from gateway.delivery import looks_like_telegram_private_chat_id
 
 
+def without_interim_marker(action: dict[str, Any]) -> dict[str, Any]:
+    """The frame without the gateway-internal ``_interim_send`` marker.
+
+    ``send()`` pops it, but edit / typing / card frames still carry it. The caller's dict is
+    left alone: the progress lane reuses it for the next bubble."""
+    metadata = action.get("metadata")
+    if metadata and "_interim_send" in metadata:
+        return {**action, "metadata": {k: v for k, v in metadata.items() if k != "_interim_send"}}
+    return action
+
+
 def with_cached_scope(
     adapter, chat_id: str, metadata: Optional[dict[str, Any]], platform: Optional[str] = None
 ) -> dict[str, Any]:
