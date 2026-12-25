@@ -36,6 +36,7 @@ from hermes_cli.kanban_constants import (
     VALID_SORT_ORDERS,
     VALID_STATUSES,
 )
+from hermes_cli.kanban_db_completion import _completed_event_payload, _drop_copied_result
 from hermes_cli.kanban_db_project_link import board_project_link, lookup_project, project_from_source_task
 from tools.toolsets import get_toolset_names
 from utils import unlink_files_older_than
@@ -2787,31 +2788,6 @@ def _cleaned_artifact_paths(metadata: Any) -> list[str]:
     return [str(p).strip() for p in raw if isinstance(p, str) and str(p).strip()]
 
 
-def _completed_event_payload(
-    result: Optional[str], event_summary: Optional[str], verified_cards: list[str], metadata: Any,
-) -> dict:
-    """``completed`` event payload: first summary line (400 chars) so gateway
-    notifiers / dashboard WS render without a second round-trip; verified
-    cards; and ``metadata["artifacts"]`` promoted so the notifier can upload
-    them as native attachments without fetching the run row."""
-    # Mirror CLI's _show_voice_status: include STT/TTS provider availability so the user can tell at a
-    # glance *why* voice mode isn't working ("STT provider: MISSING ..." is the common case). ``record_key``
-    # mirrors the configured ``voice.record_key`` so the TUI can both bind it (frontend
-    # ``isVoiceToggleKey``) and display it in /voice status — previously the TUI hardcoded Ctrl+B and
-    # ignored the config (#18994).
-    payload: dict = {
-        "result_len": len(result) if result else 0,
-        "summary": _first_line(event_summary, 400) or None,
-    }
-    if verified_cards:
-        payload["verified_cards"] = verified_cards
-    if isinstance(metadata, dict):
-        cleaned = _cleaned_artifact_paths(metadata)
-        if cleaned:
-            payload["artifacts"] = cleaned
-    return payload
-
-
 def _flag_phantom_prose_refs(
     conn: sqlite3.Connection, task_id: str, run_id: Optional[int],
     summary: Optional[str], result: Optional[str], verified_cards: list[str],
@@ -3584,20 +3560,6 @@ def reopen_review_task(conn: sqlite3.Connection, task_id: str) -> bool:
             conn, task_id, "review_reopened", payload if payload != {"status": "ready"} else None,
         )
         return True
-
-
-def _drop_copied_result(conn: sqlite3.Connection, task_id: str) -> None:
-    """A result copied from the summary belongs to that completion: clear it when the card is
-    reopened, so it cannot satisfy the empty-completion gate (which would then store NULL) on the
-    next run. A ``result`` the caller wrote, at completion or by backfill, is kept. Runs inside
-    the caller's txn."""
-    row = conn.execute(
-        "SELECT payload FROM task_events WHERE task_id = ? AND (kind = 'completed' "
-        "OR (kind = 'edited' AND payload LIKE '%\"result_len\"%')) ORDER BY id DESC LIMIT 1",
-        (task_id,),
-    ).fetchone()
-    if _json_dict(_row_get(row, "payload")).get("result_from_summary"):
-        conn.execute("UPDATE tasks SET result = NULL WHERE id = ?", (task_id,))
 
 
 def invalidate_descendants_for_parent_reopen(
