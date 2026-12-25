@@ -373,7 +373,10 @@ def _is_dependency_generation_path(entry: str) -> bool:
     """True for a PATH entry inside an ``installs/<key>`` dependency generation."""
     from pm.environments import installs_root
 
-    path, root = Path(entry), installs_root()
+    if not os.path.isabs(entry):
+        return False
+    # Activation puts the RESOLVED venv/bin on PATH; a symlinked Hermes home must still match.
+    path, root = Path(os.path.realpath(entry)), Path(os.path.realpath(installs_root()))
     if not path.is_relative_to(root):
         return False
     parts = path.relative_to(root).parts[1:]  # drop <key>

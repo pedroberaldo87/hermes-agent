@@ -150,3 +150,18 @@ def test_a_dependency_generation_dir_is_dropped_and_makes_the_installed_plist_st
     plist_path.write_text(installed.replace("/usr/bin:", f"{generation_bin}:/usr/bin:", 1), encoding="utf-8")
 
     assert gateway_cli.launchd_plist_is_current() is False
+
+
+def test_a_generation_dir_is_recognised_through_a_symlinked_hermes_home(monkeypatch, tmp_path):
+    """Activation puts the resolved venv/bin on PATH, even when the Hermes home is a symlink."""
+    data = tmp_path / "data"
+    data.mkdir()
+    home = tmp_path / "hermes"
+    home.symlink_to(data, target_is_directory=True)
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    generation_bin = str(data.resolve() / "installs" / "0123abcd" / "environments" / "deadbeef" / "venv" / "bin")
+    monkeypatch.setenv("PATH", f"{generation_bin}:/usr/bin:/bin")
+
+    _, installed = _install_plist(monkeypatch, tmp_path, home)
+
+    assert generation_bin not in installed
