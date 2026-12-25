@@ -337,12 +337,13 @@ def _pin_model(path: Path, request: ProfileCreateRequest, result: ProvisionResul
 def _warn_unloadable_provider(path: Path, name: str, result: ProvisionResult, source: Optional[Path]) -> None:
     """Warn when the model written into *path* names a plugin provider only *source* (default: the
     launch profile) can load: provider plugins are discovered per profile."""
-    from hermes_cli.config import read_user_config_raw
+    from hermes_cli.config import load_config_readonly
     from hermes_constants import get_hermes_home
     from providers import get_provider_profile, provider_source
     from tui_gateway.launch_profile_policy import profile_config_scope
     with profile_config_scope(path):
-        provider = str((read_user_config_raw().get("model") or {}).get("provider") or "")
+        model = load_config_readonly().get("model")  # effective: ``${VAR}`` expanded; may be a bare string
+        provider = str(model.get("provider") or "") if isinstance(model, dict) else ""
         if not provider or get_provider_profile(provider) is not None:
             return
     with profile_config_scope(source or get_hermes_home()):

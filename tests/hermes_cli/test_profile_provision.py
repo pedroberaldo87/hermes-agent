@@ -379,3 +379,9 @@ def test_a_launch_only_provider_plugin_is_warned_about(launch):
     (launch / "config.yaml").write_text("model:\n  default: m\n  provider: launch-only\n")
     result = provision_profile(ProfileCreateRequest(name="work"))
     assert any("launch-only" in warning for warning in result.warnings)
+
+
+def test_a_bare_string_model_does_not_break_the_provider_check(launch):
+    (launch / "config.yaml").write_text("model: m\n")
+    result = provision_profile(ProfileCreateRequest(name="work"))
+    assert not any(warning.startswith("model provider check") for warning in result.warnings)
