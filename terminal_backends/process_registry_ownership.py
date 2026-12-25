@@ -1,12 +1,16 @@
-"""Which local background jobs die with their owner, for ProcessRegistry (process_identity layer 4)."""
+"""Who owns a background job, for ProcessRegistry: handing one to another owner, and which local jobs die
+with their owner (process_identity layer 4)."""
 
+import logging
 import subprocess
 import threading
 from contextlib import suppress
-from typing import Any
+from typing import Any, Callable, Optional
 
 from gateway.systemd_scope import _is_supervised_gateway_process, _stop_systemd_unit
 from hermes_cli.process_identity import own_process_groups, release_process_groups, spawn_owned
+
+logger = logging.getLogger("terminal_backends.process_registry")
 
 
 class ProcessOwnershipMixin:
@@ -20,6 +24,34 @@ class ProcessOwnershipMixin:
     # running, so its own jobs must outlive its crash the same way (see _owns_job).
     _jobs_outlive_host = False
     _owned_pgid_lock = threading.Lock()
+
+    _lock: threading.Lock
+    on_transfer: Optional[Callable[[Any, str], None]]
+
+    def get(self, session_id: str) -> Optional[Any]:
+        raise NotImplementedError
+
+    def transfer_ownership(self, session_id: str, *, from_owner: str, to_owner: str, to_task_id: str,
+                           to_session_key: str, note: str = "") -> Optional[Any]:
+        """Move a RUNNING process from one owner to another under the registry lock. Ownership is the ``owner_task_id``
+        field: completion notices are stamped from it at exit time and teardown kills by it, so flipping it here is the
+        whole transfer. Returns the session, or None when it is unknown, already exited, or not owned by ``from_owner``
+        (the caller must not report a transfer that did not happen)."""
+        session = self.get(session_id)
+        with self._lock:
+            if session is None or session.exited or session.owner_task_id != from_owner:
+                return None
+            previous_session_key = session.session_key
+            session.owner_task_id = to_owner
+            session.task_id = to_task_id
+            session.session_key = to_session_key
+            session.handoff_note = note
+        if self.on_transfer is not None:
+            try:
+                self.on_transfer(session, previous_session_key)
+            except Exception:  # the transfer already happened; a UI refresh hint must not undo its report
+                logger.debug("process transfer sink failed for %s", session.id, exc_info=True)
+        return session
 
     def _owns_job(self, persist_on_release: bool) -> bool:
         """Not owned, on purpose: ``persist_on_release`` jobs, which must outlive the agent (#41225);

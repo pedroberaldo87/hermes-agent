@@ -1004,7 +1004,7 @@ def _wire_desktop_sinks() -> None:
         def _on_transfer(session, _previous_session_key) -> None:
             # kind=process makes the client re-read process.list; the empty text prints nothing.
             if sid := _owner_sid(session):
-                _emit("status.update", sid, {"kind": "process", "text": ""})
+                _emit("status.update", sid, {"kind": "process", "text": ""})  # ty: ignore[unresolved-reference]  # bound by method_ctx
         process_registry.on_transfer = _on_transfer
     if not _desktop_ui_wired:
         with contextlib.suppress(Exception):
