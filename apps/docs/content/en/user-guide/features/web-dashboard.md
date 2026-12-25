@@ -924,16 +924,22 @@ A pinned session is kept by every sweep: **Delete empty** and prune skip it (and
 continuations of a pinned chat), as the idle auto-archive does; bulk delete removes exactly the
 ids it names.
 
-`POST /api/sessions/bulk-delete`, `DELETE /api/sessions/empty`, `POST /api/sessions/prune`
-(non-dry-run) and `POST /api/sessions/owner-backfill` rewrite many rows at once and
+`POST /api/sessions/bulk-delete`, `DELETE /api/sessions/empty` and `POST /api/sessions/prune`
+(non-dry-run) rewrite many rows at once and
 bypass the per-session revision fence, so they are **offline maintenance**: they take the
 agent's exclusive `gateway.lock`. While that agent's gateway is running they return
 `409` with `Exclusive maintenance refused: Gateway runtime already owns profile <home>.
 Drain and stop the gateway, then retry.` and change nothing. Stop the gateway
 (`hermes gateway stop`), run the maintenance call, then start it again. `dry_run` prune
-and every read endpoint keep working against a live gateway. The Desktop's one-shot legacy
-owner backfill treats this `409` as the steady state of an attached gateway (like a backend
-without the route) and does not retry it on every sidebar refresh.
+and every read endpoint keep working against a live gateway.
+
+`POST /api/sessions/owner-backfill` does not need the gateway stopped. A dashboard served by
+the gateway runs it on the gateway's own store. A separate dashboard that finds the gateway
+running answers `200` with `stamped: 0` and writes nothing, because the gateway stamps legacy
+rows when it brings the profile up. It still returns the `409` above when the lock is held
+but the gateway does not answer discovery (for example while it is starting). The Desktop's
+one-shot legacy owner backfill treats that `409` as terminal and does not retry it on every
+sidebar refresh.
 
 ### GET /api/logs
 
