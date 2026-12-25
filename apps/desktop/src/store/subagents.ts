@@ -491,7 +491,9 @@ function rosterKeeps(children: SubagentPayload[]) {
 export function pruneOmittedSubagents(sid: string, before: readonly SubagentProgress[], children: SubagentPayload[]) {
   const previous = getSubagentsForSession($subagentsBySession.get(), sid) ?? []
   const untouched = new Set(before)
-  const keeps = rosterKeeps(children)
+  // A row heard during the read is newer than the roster, so its call still counts as live for waiting rows.
+  const heard = previous.filter(item => !untouched.has(item))
+  const keeps = rosterKeeps([...children, ...heard.map(item => ({ delegation_id: item.delegationId }))])
   const next = previous.filter(item => !untouched.has(item) || keeps(item))
 
   if (next.length !== previous.length) {

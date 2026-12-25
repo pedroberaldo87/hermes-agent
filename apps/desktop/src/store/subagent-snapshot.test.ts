@@ -1,8 +1,26 @@
 import { afterEach, expect, it } from 'vitest'
 
-import { $subagentsBySession, reconcileSubagentSnapshot, upsertSubagent } from './subagents'
+import { $subagentsBySession, pruneOmittedSubagents, reconcileSubagentSnapshot, upsertSubagent } from './subagents'
 
 afterEach(() => $subagentsBySession.set({}))
+
+it('keeps a waiting child whose call was heard from while an omitting roster was read', () => {
+  const child = (index: number) => ({
+    subagent_id: `sa-${index}`,
+    delegation_id: 'deleg_call',
+    goal: `Task ${index}`,
+    task_index: index
+  })
+
+  upsertSubagent('owner', child(0), true, 'subagent.spawn_requested')
+  upsertSubagent('owner', child(1), true, 'subagent.spawn_requested')
+  const before = $subagentsBySession.get().owner
+  upsertSubagent('owner', { ...child(0), status: 'running' }, true, 'subagent.start')
+  pruneOmittedSubagents('owner', before, [])
+
+  expect($subagentsBySession.get().owner.map(item => item.id)).toEqual(['sa-0', 'sa-1'])
+})
+
 it('hydrates last tool activity without claiming it is active and preserves stream history on refresh', () => {
   const child = {
     subagent_id: 'worker',
