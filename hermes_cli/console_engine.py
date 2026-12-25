@@ -749,7 +749,7 @@ def _sessions_repair(_engine: HermesConsoleEngine, args: list[str]) -> int | Non
     if reason is None:
         print(f"{db_path} opens cleanly; no repair needed.")
         return
-    if drift_only:
+    if drift_only and admin.session_row_counts() is not None:  # None: a history table is lost or unreadable
         print(f"{db_path} opens, but its schema is older than this build (not damaged): {reason}")
     else:
         print(f"{db_path} does not open cleanly: {reason}")

@@ -177,7 +177,8 @@ def _cmd_repair(args):
     if reason is None:
         print(f"✓ {db_path} opens cleanly — no repair needed.")
         return
-    if drift_only:  # opens and reads fine: an older snapshot must not be reported as a damaged one
+    # An older snapshot is not a damaged one. A lost history table also passes the probe: count the rows first.
+    if drift_only and admin.session_row_counts() is not None:
         print(f"✗ {db_path} opens, but its schema is older than this build (not damaged): {reason}")
     else:
         print(f"✗ {db_path} does not open cleanly: {reason}")

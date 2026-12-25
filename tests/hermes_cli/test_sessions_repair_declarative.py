@@ -166,3 +166,19 @@ def test_check_only_does_not_call_an_older_schema_damaged_on_either_surface(tmp_
     for text in (cli, console):
         assert 'not damaged' in text
         assert 'does not open cleanly' not in text
+
+
+def test_lost_history_table_is_not_called_an_older_schema(tmp_path, monkeypatch, capsys):
+    from hermes_cli.console_engine import HermesConsoleEngine
+
+    path = _legacy_store(tmp_path, monkeypatch)
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute('DROP TABLE messages')
+        conn.commit()
+    sessions_cmd._cmd_repair(SimpleNamespace(check_only=True))
+    cli = capsys.readouterr().out
+    console = HermesConsoleEngine().execute('sessions repair --check-only', confirmed=True).output
+
+    for text in (cli, console):
+        assert 'not damaged' not in text
+        assert 'does not open cleanly' in text
