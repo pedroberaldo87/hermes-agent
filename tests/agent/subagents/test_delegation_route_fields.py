@@ -198,22 +198,19 @@ def test_an_inherited_fast_tier_is_reported_as_what_ran():
 
 def test_child_model_reasoning_override_beats_delegation_effort(monkeypatch):
     """#155866: the child model's own override outranks delegation.reasoning_effort, not a route's effort."""
-    from types import SimpleNamespace
+    from agent.delegation_registry import get_active_provider
 
-    from agent.subagents.config import _resolve_child_runtime
+    overrides = {LOCAL["model"]: "high", _parent().model: "low"}
+    monkeypatch.setattr("agent.subagents.config.load_config_readonly",
+                        lambda: {"agent": {"reasoning_overrides": overrides}})
+    default = get_active_provider({})
 
-    monkeypatch.setattr("hermes_cli.config.load_config_readonly",
-                        lambda: {"agent": {"reasoning_overrides": {"child-model": "high"}}})
-    parent = SimpleNamespace(model="parent-model", provider="anthropic", base_url="https://api.anthropic.com",
-                             api_mode="anthropic_messages", reasoning_config={"enabled": True, "effort": "low"})
+    def effort(routes, cfg, provider=default):
+        _, (child,), _ = _spawn(routes, cfg=cfg, provider=provider)
+        return child["reasoning_config"]["effort"]
 
-    def effort(model, route_effort=None):
-        runtime = _resolve_child_runtime(
-            parent, {"reasoning_effort": "medium"}, "k", model=model, override_provider=None, override_base_url=None,
-            override_api_key=None, override_api_mode=None, override_acp_command=None, override_acp_args=None,
-            override_reasoning_effort=route_effort)
-        return runtime["reasoning_config"]["effort"]
-
-    assert effort("child-model") == "high"
-    assert effort("other-model") == "medium"
-    assert effort("child-model", route_effort="minimal") == "minimal"
+    section = {**LOCAL, "reasoning_effort": "xhigh"}
+    assert effort([None], section) == "high"
+    assert effort([None], {**section, "model": "no-override"}) == "xhigh"
+    assert effort([None], {}) == "medium"  # the parent's model, no delegation effort: the session's level
+    assert effort([{**LOCAL, "reasoning_effort": "minimal"}], section, provider=None) == "minimal"

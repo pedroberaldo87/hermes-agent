@@ -7,7 +7,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Dict, Iterator, List, NamedTuple, Optional
 from utils import base_url_hostname, is_truthy_value, same_base_url_origin
-from hermes_cli.config import resolve_turn_limit
+from hermes_cli.config import load_config_readonly, resolve_turn_limit
+from hermes_constants import resolve_per_model_reasoning_effort
 from hermes_cli.config_read_errors import FailedConfigRead, _backups_dir_display
 from hermes_cli.fallback_config import scoped_fallback_chain
 
@@ -673,8 +674,6 @@ def _child_reasoning(parent_agent, delegation_cfg: dict, route_effort: Any, mode
         delegation_effort = (delegation_cfg or {}).get("reasoning_effort")
         configured = bool(delegation_effort) or delegation_effort is False
         if model and (configured or model != getattr(parent_agent, "model", None)):
-            from hermes_cli.config import load_config_readonly
-            from hermes_constants import resolve_per_model_reasoning_effort
             per_model = resolve_per_model_reasoning_effort(
                 model, (load_config_readonly().get("agent") or {}).get("reasoning_overrides"))
             if per_model is not None:

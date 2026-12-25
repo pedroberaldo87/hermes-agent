@@ -33,8 +33,9 @@ class DefaultDelegationProvider(DelegationProvider):
 
     def route_task(self, task: Mapping[str, Any], config: Mapping[str, Any]) -> dict[str, Any]:
         # The delegation section has no speed tier and no persona: those belong to named routes, so a stray key
-        # there never caps or briefs every subagent.
-        return {k: v for k, v in config.items() if k not in _NAMED_ROUTE_ONLY}
+        # there never caps or briefs every subagent. Its reasoning_effort is not a route's own choice either: core
+        # reads it from the section, below the child model's agent.reasoning_overrides entry.
+        return {k: v for k, v in config.items() if k not in _NAMED_ROUTE_ONLY and k != "reasoning_effort"}
 
 
 def register(ctx) -> None:
