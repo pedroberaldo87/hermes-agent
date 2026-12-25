@@ -343,7 +343,8 @@ def _warn_unloadable_provider(path: Path, name: str, result: ProvisionResult, so
     from tui_gateway.launch_profile_policy import profile_config_scope
     with profile_config_scope(path):
         model = load_config_readonly().get("model")  # effective: ``${VAR}`` expanded; may be a bare string
-        provider = str(model.get("provider") or "") if isinstance(model, dict) else ""
+        # Trimmed and lowercased, as ``resolve_provider`` reads it: ids are typed by hand too.
+        provider = str(model.get("provider") or "").strip().lower() if isinstance(model, dict) else ""
         if not provider or get_provider_profile(provider) is not None:
             return
     with profile_config_scope(source or get_hermes_home()):

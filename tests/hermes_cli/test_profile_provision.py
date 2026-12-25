@@ -367,7 +367,8 @@ def test_validating_in_another_home_runs_under_multiplex_semantics(launch, monke
     assert (seen, is_multiplex_active()) == ([False, True], False)
 
 
-def test_a_launch_only_provider_plugin_is_warned_about(launch):
+@pytest.mark.parametrize("typed", ["launch-only", "Launch-Only"])
+def test_a_launch_only_provider_plugin_is_warned_about(launch, typed):
     """Provider plugins load per profile, so the inherited model would fail with "Unknown provider"."""
     plugin = launch / "plugins" / "model-providers" / "launch-only"
     plugin.mkdir(parents=True)
@@ -376,7 +377,7 @@ def test_a_launch_only_provider_plugin_is_warned_about(launch):
         "from providers.base import ProviderProfile\n"
         "register_provider(ProviderProfile(name='launch-only', base_url='https://launch-only.invalid/v1'))\n",
         encoding="utf-8")
-    (launch / "config.yaml").write_text("model:\n  default: m\n  provider: launch-only\n")
+    (launch / "config.yaml").write_text(f"model:\n  default: m\n  provider: {typed}\n")
     result = provision_profile(ProfileCreateRequest(name="work"))
     assert any("launch-only" in warning for warning in result.warnings)
 
