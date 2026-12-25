@@ -897,15 +897,17 @@ compression:
 # =============================================================================
 # What happens when the agent proposes a command flagged as dangerous.
 #   mode: "smart"  (default) an auxiliary model judges it and may APPROVE it without asking you.
-#                  Unless auxiliary.approval names another model, that is the SAME main model
-#                  that proposed the command.
+#                  Unless auxiliary.approval names another provider or model, that is the SAME
+#                  main model that proposed the command.
 #         "manual" asks you, no model decides. A pattern you already allowed for the
 #                  session or always is not asked again.
 #         "off"    never ask, in cron, single-query and unattended runs too.
-# cron_mode / single_query_mode / unattended_mode apply where nobody can answer: "deny" or "approve".
+# cron_mode (cron jobs), single_query_mode (hermes chat -q) and unattended_mode (webhook/API sessions
+# and turns Hermes starts itself) decide where nobody can answer: "deny" or "approve".
+# hermes -z, --yolo and the bare hermes-agent runner run flagged commands without asking, in every mode.
 # timeout is how many seconds a prompt waits for your answer.
 # Isolated backends (Docker without host mounts, Modal, Daytona, ...) skip the dangerous-command check in
-# every mode: nothing is asked or judged there, and only approvals.deny rules still block.
+# every mode; approvals.deny rules and any approvals.tools policy still apply there.
 #
 # approvals:
 #   mode: "smart"
@@ -921,9 +923,9 @@ compression:
 # browser screenshot analysis, web page summarization, TTS audio-tag insertion,
 # and context compression.
 #
-# By default these run on your main provider and model (image tasks use another configured
-# provider when the main one cannot see images).  You do NOT need to change anything
-# here for normal usage.
+# By default these run on your main provider and model (image tasks may use a dedicated vision
+# model, or another configured provider when the main one cannot see images).  You do NOT need
+# to change anything here for normal usage.
 #
 # WARNING: Overriding these with providers other than OpenRouter or Nous Portal
 # is EXPERIMENTAL and may not work.  Not all models/providers support vision,
@@ -936,7 +938,7 @@ compression:
 #
 # Provider options:
 #   "auto"       - The main provider and model (default); other providers are tried only when
-#                  no main provider is usable (image tasks: see above)
+#                  the main one is unavailable or a call to it fails (image tasks: see above)
 #   "openrouter" - Force OpenRouter (requires OPENROUTER_API_KEY)
 #   "nous"       - Force Nous Portal (requires: hermes auth add nous)
 #   "gemini"      - Force Google AI Studio direct (requires: GOOGLE_API_KEY or GEMINI_API_KEY)
