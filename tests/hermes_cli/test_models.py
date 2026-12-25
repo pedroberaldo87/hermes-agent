@@ -1524,3 +1524,10 @@ def test_fingerprint_ignores_routine_auth_store_writes(tmp_path, monkeypatch):
 
     store["credential_pool"]["openrouter"][0]["access_token"] = "k2"
     assert fingerprint() != before
+
+    # ``round_robin`` saves the pool in a new order on every pick.
+    (tmp_path / "config.yaml").write_text("credential_pool_strategies:\n  openrouter: round_robin\n", encoding="utf-8")
+    store["credential_pool"]["openrouter"].append({"id": "2", "access_token": "k3"})
+    rotating = fingerprint()
+    store["credential_pool"]["openrouter"].reverse()
+    assert fingerprint() == rotating

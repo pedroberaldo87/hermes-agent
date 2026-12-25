@@ -29,7 +29,8 @@ if TYPE_CHECKING:
 
 from agent.proxy_bypass import is_loopback_host
 from agent.bedrock_service_tiers import BEDROCK_ULTRAFAST_ROUTES, bedrock_fast_mode_overrides
-from hermes_cli.models_process_fingerprint import drop_outdated_catalog_memo, plugin_settings_identity, process_catalog_identity
+from hermes_cli.models_process_fingerprint import (
+    append_auth_store_identity, drop_outdated_catalog_memo, plugin_settings_identity, process_catalog_identity)
 from hermes_cli.route_identity import normalize_route_base_url
 from hermes_cli.urllib_security import open_credentialed_url
 from hermes_cli.version_info import hermes_user_agent
@@ -1831,24 +1832,6 @@ def _provider_models_cache_path() -> Path:
     return get_hermes_home() / "provider_models_cache.json"
 
 
-def _auth_store_catalog_part(provider: str, path) -> str | None:
-    """*provider*'s own credentials in ``auth.json``, or ``None`` when the file cannot be read that way.
-
-    The store also carries ``updated_at``, other providers' tokens and pool bookkeeping (status,
-    request counts); hashing the whole file discarded every cached catalog on each routine write.
-    """
-    try:
-        store = json.loads(path.read_text(encoding="utf-8"))
-        state = (store.get("providers") or {}).get(provider) or {}
-        pool = (store.get("credential_pool") or {}).get(provider) or []
-        # ``secret_fingerprint`` is all a borrowed (secret-manager, CLI) entry keeps of its secret.
-        identity = ("id", "auth_type", "source", "access_token", "secret_fingerprint", "base_url")
-        credentials = [{key: entry.get(key) for key in identity} for entry in pool]
-        return "auth=" + json.dumps([state, credentials], sort_keys=True, default=str)
-    except (OSError, ValueError, AttributeError, TypeError):
-        return None
-
-
 def _credential_fingerprint(provider: str) -> str:
     """Short hash of the credentials and plugin settings ``provider_model_ids(provider)`` would see right now.
 
@@ -1932,14 +1915,7 @@ def _credential_fingerprint(provider: str) -> str:
             _mtime_part(path, path)
     else:
         try:
-            from hermes_constants import get_hermes_home
-            auth_path = get_hermes_home() / "auth.json"
-            auth_part = _auth_store_catalog_part(provider, auth_path)
-            if auth_part is None:
-                _mtime_part("auth.json", auth_path)
-            else:
-                parts.append(auth_part)
-            _mtime_part("credentials.json", get_hermes_home() / "credentials.json")
+            append_auth_store_identity(parts, provider, _mtime_part)
         except Exception:
             pass
         from providers import list_providers

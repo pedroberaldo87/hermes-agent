@@ -1,4 +1,5 @@
-"""Catalog-cache identity of external-process and plugin providers (``hermes_cli.models._credential_fingerprint``)."""
+"""Parts of the catalog-cache identity (``hermes_cli.models._credential_fingerprint``): external-process
+providers, plugin settings and the Hermes credential files."""
 
 from __future__ import annotations
 
@@ -6,7 +7,8 @@ import hashlib
 import json
 import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,42 @@ def process_catalog_identity(provider: str) -> tuple[Any | None, list[str]]:
     _, binary = external_process_command_and_path(profile)
     parts.append(f"binary={os.path.realpath(binary) if binary else ''}")
     return profile, parts
+
+
+def append_auth_store_identity(parts: list[str], provider: str, mtime_part: Callable[[str, Any], None]) -> None:
+    """Add the identity of ``auth.json`` and ``credentials.json`` to *parts*.
+
+    ``auth.json`` also carries ``updated_at``, other providers' tokens and pool bookkeeping, so only
+    *provider*'s own credentials are read from it; a file that cannot be read that way is digested whole.
+    """
+    from hermes_constants import get_hermes_home
+
+    auth_path = get_hermes_home() / "auth.json"
+    auth_part = _auth_store_catalog_part(provider, auth_path)
+    if auth_part is None:
+        mtime_part("auth.json", auth_path)
+    else:
+        parts.append(auth_part)
+    mtime_part("credentials.json", get_hermes_home() / "credentials.json")
+
+
+def _auth_store_catalog_part(provider: str, path: Path) -> str | None:
+    """*provider*'s own credentials in ``auth.json``, or ``None`` when the file cannot be read that way."""
+    from agent.credential_pool import STRATEGY_ROUND_ROBIN, get_pool_strategy
+
+    try:
+        store = json.loads(path.read_text(encoding="utf-8"))
+        state = (store.get("providers") or {}).get(provider) or {}
+        pool = (store.get("credential_pool") or {}).get(provider) or []
+        # ``secret_fingerprint`` is all a borrowed (secret-manager, CLI) entry keeps of its secret.
+        identity = ("id", "auth_type", "source", "access_token", "secret_fingerprint", "base_url")
+        credentials = [{key: entry.get(key) for key in identity} for entry in pool]
+        # ``round_robin`` saves a new order on every pick; elsewhere the order says which login is used.
+        if get_pool_strategy(provider) == STRATEGY_ROUND_ROBIN:
+            credentials.sort(key=lambda entry: str(entry["id"]))
+        return "auth=" + json.dumps([state, credentials], sort_keys=True, default=str)
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
 
 
 def plugin_settings_identity(provider: str) -> list[str]:
