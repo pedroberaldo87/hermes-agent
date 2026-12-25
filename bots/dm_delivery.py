@@ -648,8 +648,9 @@ def runner_python() -> str:
     """The interpreter the terminal's shell starts ``runner_script()`` with. In a Microsoft Store
     install that shell runs outside the app package and cannot start the packaged Python (exit
     126), so this is PM's verified copy of it outside the package."""
+    # health: allow PLC0415 -- this module runs directly as the DM runner; top-level imports stay stdlib-only
     from pm.package import InstallError
-    from pm.user_facing import applies, in_package, writable_copy
+    from pm.user_facing import applies, in_package, writable_copy  # health: allow PLC0415 -- same as above
 
     try:
         location = writable_copy("python") if applies() and in_package() else None
@@ -657,9 +658,9 @@ def runner_python() -> str:
         logger.warning("Cannot prepare Python outside WindowsApps for the DM runner: %s", exc)
         location = None
     if location is not None:
-        from pm.filesystem import native
-        from pm.registry import get_package
-        from pm.store import current_target
+        from pm.filesystem import native  # health: allow PLC0415 -- stdlib-only at import, as above
+        from pm.registry import get_package  # health: allow PLC0415 -- stdlib-only at import, as above
+        from pm.store import current_target  # health: allow PLC0415 -- stdlib-only at import, as above
 
         facts, store = location
         binary = get_package("python").binary(store.entry(facts.get("python")["entry"]), current_target())
