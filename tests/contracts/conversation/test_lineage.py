@@ -645,6 +645,17 @@ def test_publish_child_continues_the_parents_whole_tool_pin(backend, scope_a):
     assert (store_a.sessions.get(SessionId("cp-pin-bare-c"))).tool_pin is None
 
 
+def test_publish_child_of_a_hidden_chat_is_hidden_unless_it_is_a_branch(backend, scope_a):
+    store_a = backend.open(scope_a)
+    for parent, child, config, hidden in (("cp-hid-p", "cp-hid-c", {}, True),
+                                          ("cp-hid-bp", "cp-hid-b", {"_branched_from": "cp-hid-bp"}, False)):
+        _parent_with_history(backend, scope_a, parent)
+        assert store_a.sessions.set_hidden(SessionId(parent), True) is True
+        _publish(backend, scope_a, parent, _child(child, model_config=config), [_msg("s")])
+        # CONTRACT: hidden is conversation state: a continuation keeps it, a branch starts visible.
+        assert store_a.sessions.get(SessionId(child)).hidden is hidden
+
+
 def test_publish_clones_the_foreign_tail_after_the_watermark_up_to_the_ceiling(backend, scope_a):
     store_a = backend.open(scope_a)
     ids = _parent_with_history(backend, scope_a, "cp-wm", n=2)
