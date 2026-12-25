@@ -23,7 +23,8 @@ import {
   shouldAutoDrain,
   simulateComposerQueueReloadForTests,
   unparkQueuedPrompts,
-  updateQueuedPrompt
+  updateQueuedPrompt,
+  writeSessionQueue
 } from './composer-queue'
 
 const SESSION_KEY = 'session-abc'
@@ -272,7 +273,8 @@ describe('parked queue sessions', () => {
 
   it('drops a server-marked card only when told the backend cannot withdraw it', () => {
     const owned = { attachments: [], id: 'adm-1', queuedAt: 0, serverStatus: 'queued', text: 'next' }
-    $queuedPromptsBySession.set({ 'owner-stale': [owned] })
+    // Seed through storage: a removal reads the persisted queue, not the atom.
+    writeSessionQueue('owner-stale', [owned])
 
     expect(removeQueuedPrompt('owner-stale', 'adm-1')).toBe(false)
     expect(removeQueuedPrompt('owner-stale', 'adm-1', { includeServerOwned: true })).toBe(true)
