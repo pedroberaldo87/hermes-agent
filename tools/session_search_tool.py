@@ -703,9 +703,7 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
 
     # See #19434.
     if not raw_results and not title_result:
-        if (retried := _retry_trimmed()) is not None:
-            return retried
-        return _discover_payload(persistence, query, detail, [], message=(
+        return _retry_trimmed() or _discover_payload(persistence, query, detail, [], message=(
             "No matching sessions found. FTS5 ANDs all terms by default — "
             "broaden with OR (`alpha OR beta`), exact-match with quoted "
             "phrases, exclude with NOT, or prefix-match with `deploy*`."),
@@ -788,7 +786,7 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
         entry["link"] = _session_link(entry["session_id"], link_profile)
     return _discover_payload(persistence, query, detail, results, sessions_searched=len(seen_sessions),
         **({"relaxed_from": relaxed_from, "message": (
-            "No session matched the query as written; showing matches for a shortened form of it."
+            "No other session matched the query as written; showing matches for a shortened form of it."
             if cjk_trims else "No other session matched every term; showing sessions that match any term.")}
            if relaxed_from is not None else {}),
         **({"hidden_same_lineage": {"count": hidden_rows, "sessions": list(hidden_sessions.values()),
