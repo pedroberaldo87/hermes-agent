@@ -272,12 +272,15 @@ def _committed_arrival_context(payload, retained):
 
 
 def connector_scoped_request_id(store, *, principal_id, session_id, request_id, payload):
-    """Provider message ids are counted per bot/account, so after a credential swap the new one reuses
-    ids the old one already admitted. Such a reuse (another connector, another message) takes its own
-    identity; everything else keeps the bare id, so committed rows still reconcile their redeliveries."""
+    """Telegram counts message ids per bot, so after a token swap the new bot reuses ids the old one
+    already admitted. Such a reuse (another connector, another message) takes its own identity;
+    everything else keeps the bare id, so committed rows still reconcile their redeliveries.
+    Telegram only: adapters that stamp local arrival time would have a redelivery after a credential
+    rotation read as another message here, and run it twice."""
     envelope = payload.get('native_text_v1', {})
-    connector = envelope.get('provenance', {}).get('connector')
-    if connector is None:
+    provenance = envelope.get('provenance', {})
+    connector = provenance.get('connector')
+    if connector is None or provenance.get('platform') != 'telegram':
         return request_id
     row = store.admissions.find(principal_id=principal_id, session_id=session_id, request_id=request_id)
     if row is None:
