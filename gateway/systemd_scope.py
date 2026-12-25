@@ -36,6 +36,8 @@ _SYSTEMD_SCOPE_PROBE_LOCK = threading.Lock()
 _SYSTEMD_SCOPE_PROBED_AT = 0.0
 # Why the last probe failed, for the warning/refusal an operator actually reads ("" after a success).
 _SYSTEMD_SCOPE_PROBE_ERROR = ""
+# Tail kept of that failure: stored errors are cut at 500 characters, and it rides at the end.
+_PROBE_ERROR_CHARS = 140
 # Both verdicts expire: the user bus can vanish after a True (session logout without linger,
 # #110803) and reappear after a False (linger enabled later, #104893).
 _SYSTEMD_SCOPE_PROBE_TTL_SECONDS = 60.0
@@ -277,10 +279,10 @@ def _systemd_run_user_scope_available() -> bool:
                                         "instead of the command that used it up")
                     if not available:
                         stderr = (result.stderr or b"").decode("utf-8", "replace").strip()
-                        error = f"rc={result.returncode}: {stderr[-300:]}"
+                        error = f"rc={result.returncode}: {stderr[-_PROBE_ERROR_CHARS:]}"
                         logger.debug("systemd-run --user --scope probe failed (%s)", error)
             except Exception as exc:
-                error = f"{type(exc).__name__}: {str(exc)[-300:]}"
+                error = f"{type(exc).__name__}: {str(exc)[-_PROBE_ERROR_CHARS:]}"
                 logger.debug("systemd-run --user --scope probe error: %s", error)
         _SYSTEMD_SCOPE_PROBE_ERROR = error
         _SYSTEMD_SCOPE_AVAILABLE = available

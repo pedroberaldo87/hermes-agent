@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from agent.secret_scope import reset_secret_scope, set_secret_scope
+from cron.scheduler_failure_copy import classify_cron_failure_reason
 from gateway import systemd_scope
 
 GIB = 1024**3
@@ -102,9 +103,14 @@ def test_scope_refusal_carries_the_probe_failure(monkeypatch):
     monkeypatch.setattr(systemd_scope, "systemd_user_bus_env", lambda base_env=None: {})
     monkeypatch.setattr(systemd_scope.os, "getuid", lambda: 1000, raising=False)
     monkeypatch.setattr(shutil, "which", lambda name, *a, **k: "/usr/bin/systemd-run" if name == "systemd-run" else None)
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
-        a, 1, b"", b"Failed to start transient scope unit: Permission denied"))
+    stderr = b"noise " * 100 + b"\nFailed to connect to user bus: Connection refused"
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, b"", stderr))
     monkeypatch.setenv("INVOCATION_ID", "test")
 
-    with pytest.raises(systemd_scope.RestartSafeScopeUnavailable, match="rc=1: Failed to start transient scope unit"):
+    with pytest.raises(systemd_scope.RestartSafeScopeUnavailable, match="Probe failed with rc=1: ") as refused:
         systemd_scope.restart_safe_gateway_child_argv(["true"], unit_suffix="t", require_restart_safe_scope=True)
+
+    # Cron stores this text cut at 500 characters and classifies it for its chat notice.
+    stored = f"Restart-safe cron worker dispatch failed: {refused.value}"
+    assert stored.endswith("Connection refused") and len(stored) <= 500
+    assert classify_cron_failure_reason(stored) == "unknown"

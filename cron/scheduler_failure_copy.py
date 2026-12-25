@@ -32,6 +32,10 @@ def classify_cron_failure_reason(text: str) -> str:
     ``ReadTimeout:``-style type prefix."""
     from agent.error_classifier import classify_api_error
 
+    # A refused restart-safe spawn never reached a model: the probe stderr it carries may say
+    # "connection refused" or "timed out" about the user bus.
+    if "cannot create restart-safe systemd scope" in text:
+        return "unknown"
     status = _HTTP_STATUS_IN_TEXT.search(text)
     type_name = _LEADING_EXC_TYPE.match(text)
     exc_cls = type(type_name.group(1), (Exception,), {}) if type_name else Exception
