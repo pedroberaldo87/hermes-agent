@@ -130,6 +130,10 @@ and it works on headless servers with no desktop browser at all.
 4. A system `chromium` / `chromium-browser` on `PATH` (Android/Termux, and
    platforms the package manager has no Chromium build for).
 
+On NixOS (`/etc/NIXOS` exists), a system `chromium` / `chromium-browser` on
+`PATH` comes right after `browser.executable_path`, ahead of the packaged build,
+which cannot run there.
+
 If none is found, the browser tool reports a clear hint instead of failing
 silently. If you installed with `--skip-browser` / `-SkipBrowser`, or the
 download failed, install it with:

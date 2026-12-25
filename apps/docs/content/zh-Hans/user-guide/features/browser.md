@@ -81,6 +81,8 @@ print(js("[...document.querySelectorAll('article h2 a')].slice(0, 10).map(a => a
 3. 官方 Docker 镜像中的 `/etc/hermes/chromium-executable-path`。
 4. `PATH` 上的系统 `chromium` / `chromium-browser`（Android/Termux，以及包管理器没有 Chromium 构建的平台）。
 
+在 NixOS 上（存在 `/etc/NIXOS`），`PATH` 上的系统 `chromium` / `chromium-browser` 紧随 `browser.executable_path` 之后，优先于打包版本，因为打包版本无法在该系统上运行。
+
 如果都找不到，浏览器工具会给出明确提示，而不是静默失败。如果您安装时使用了 `--skip-browser` / `-SkipBrowser`，或下载失败，可以这样安装：
 
 ```bash

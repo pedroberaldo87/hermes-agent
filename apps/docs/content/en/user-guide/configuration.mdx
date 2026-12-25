@@ -3285,8 +3285,10 @@ browser:
 `browser.executable_path` → the Chromium installed by Hermes's package manager
 (`hermes pm install chromium`) → `/etc/hermes/chromium-executable-path` (official
 Docker image) → a system `chromium` / `chromium-browser` on `PATH` (Termux and
-platforms without a packaged build). With none, the browser tool reports a hint
-instead of failing silently.
+platforms without a packaged build). On NixOS, the system `chromium` on `PATH`
+comes right after `browser.executable_path`, because the packaged build cannot
+run there. With none, the browser tool reports a hint instead of failing
+silently.
 
 **Turning browsing off.** There is no browser config switch: disable the `browser`
 toolset with `hermes tools` (or `hermes tools disable browser [--platform NAME]`).
