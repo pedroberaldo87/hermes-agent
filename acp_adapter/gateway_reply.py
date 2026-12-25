@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from typing import Any
 
 import acp
 from acp.schema import TextContentBlock, UserMessageChunk
@@ -20,6 +21,10 @@ def _text(payload):
 
 
 class GatewayReplyMixin:
+    # Set by ``GatewayACPAgent.__init__`` / ``on_connect``.
+    _conn: Any
+    _own_inputs: dict[str, None]
+
     async def _project_tool(self, kind, sid, editor_id, aid, payload):
         """``tool.start`` / ``tool.complete`` as ACP tool-call updates (#134889 ACP-15)."""
         from acp_adapter.tools import build_tool_complete, build_tool_start, coerce_tool_args
