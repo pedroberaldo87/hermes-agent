@@ -5,6 +5,7 @@ import * as React from 'react'
 
 import { usePopoverPortalContainer } from '@/components/ui/dialog-portal-context'
 import { useI18n } from '@/i18n'
+import { browserUiScale } from '@/lib/browser-zoom'
 import { type InputModality, lastInputModality } from '@/lib/input-modality'
 import { useKeybindHint } from '@/lib/keybinds/use-keybind-hint'
 import { cn } from '@/lib/utils'
@@ -380,6 +381,16 @@ function isEllipsisClipped(el: HTMLElement): boolean {
   const range = document.createRange()
   range.selectNodeContents(el)
 
+  // A child taken out of flow (an `sr-only` status) is not part of the
+  // ellipsized line, yet a range still measures its text: stop before it.
+  const outOfFlow = Array.from(el.children).find(child =>
+    ['absolute', 'fixed'].includes(window.getComputedStyle(child).position)
+  )
+
+  if (outOfFlow) {
+    range.setEndBefore(outOfFlow)
+  }
+
   // Absent without a layout engine.
   const textWidth = range.getBoundingClientRect?.().width ?? 0
 
@@ -388,7 +399,10 @@ function isEllipsisClipped(el: HTMLElement): boolean {
     0
   )
 
-  return textWidth - (el.getBoundingClientRect().width - inset) > 0.1
+  // Under the web app's CSS zoom the rects are zoomed; computed lengths are not.
+  const box = el.getBoundingClientRect()
+
+  return textWidth - (box.width - inset * browserUiScale(el, box)) > 0.1
 }
 
 /**

@@ -160,7 +160,56 @@ describe('OverflowTip dismissal', () => {
 })
 
 describe('OverflowTip sub-pixel ellipsis', () => {
-  afterEach(() => vi.restoreAllMocks())
+  const nativeRangeRect = Range.prototype.getBoundingClientRect
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    Range.prototype.getBoundingClientRect = nativeRangeRect
+    document.documentElement.style.removeProperty('--browser-ui-scale')
+  })
+
+  /** A fitting chip reading "East": 10px per character, 8px padding each side,
+   *  drawn at `scale`. The range is as wide as the text it actually selects. */
+  function focusFittingChip({ scale, status }: { scale: number; status?: string }) {
+    Range.prototype.getBoundingClientRect = function () {
+      return { width: this.toString().length * 10 * scale } as DOMRect
+    }
+
+    document.documentElement.style.setProperty('--browser-ui-scale', String(scale))
+
+    render(
+      <button data-testid="row">
+        <OverflowTip label="East">
+          <span data-testid="title" style={{ paddingLeft: 8, paddingRight: 8, textOverflow: 'ellipsis' }}>
+            East
+            {status && <span style={{ position: 'absolute' }}>{status}</span>}
+          </span>
+        </OverflowTip>
+      </button>
+    )
+
+    const title = screen.getByTestId('title')
+    const row = screen.getByTestId('row')
+
+    measure(title, { clientWidth: 56, scrollWidth: 56 })
+    vi.spyOn(title, 'getBoundingClientRect').mockReturnValue({ width: 56 * scale } as DOMRect)
+    stubFocusVisible(row, true)
+    fireEvent.keyDown(title, { key: 'Tab' })
+
+    act(() => row.focus())
+  }
+
+  it('ignores screen-reader text that sits outside the ellipsized line', () => {
+    focusFittingChip({ scale: 1, status: 'Connected' })
+
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('stays closed on a fitting chip under web app zoom', () => {
+    focusFittingChip({ scale: 0.8 })
+
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
 
   it('opens for an ellipsized label clipped by less than the rounding slack', () => {
     render(<Harness label={TITLE} />)
