@@ -91,6 +91,22 @@ class TestBuildJobPromptContextFrom:
         assert f"Output from job '{job_a['id']}' (saved " in prompt
         assert "days ago)" in prompt
 
+    def test_output_date_uses_the_job_zone(self):
+        from cron.scheduler_prompt import _output_age_label
+
+        label = _output_age_label(0.0, {"timezone": "Asia/Tokyo"})
+        assert label.startswith("(saved 1970-01-01 09:00 JST, ")
+
+    def test_output_date_survives_an_undecodable_zone_name(self, monkeypatch):
+        from datetime import datetime, timedelta, timezone
+        from cron import scheduler_prompt
+
+        zone = timezone(timedelta(hours=1), "heure d'\udce9t\udce9")
+        monkeypatch.setattr(scheduler_prompt, "_hermes_now", lambda: datetime.now(zone))
+        label = scheduler_prompt._output_age_label(0.0, {})
+        assert label.startswith("(saved 1970-01-01 01:00 heure d'")
+        label.encode("utf-8")
+
     def test_uses_most_recent_output(self, cron_env):
         from cron.jobs import create_job, OUTPUT_DIR
         from cron.scheduler import _build_job_prompt

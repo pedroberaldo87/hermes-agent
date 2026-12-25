@@ -48,14 +48,20 @@ def _prepend_context_block(prompt: str, heading: str, intro: str, body: str) -> 
     return f"## {heading}\n{intro}\n\n```\n{body}\n```\n\n{prompt}"
 
 
-def _output_age_label(mtime: float) -> str:
+def _output_age_label(mtime: float, job: dict) -> str:
     """``(saved <local time>, N days ago)``: an injected output can be weeks old when the
-    runs since were silent, and the agent cannot tell old news from today's without it."""
+    runs since were silent, and the agent cannot tell old news from today's without it.
+    Stated in the same zone as the run time line: the job's pin, else the configured one."""
+    from cron.jobs_time import zone_for_job
+    from hermes_time import safe_strftime
     now = _hermes_now()
+    pinned = zone_for_job(job)
+    if pinned is not None:
+        now = now.astimezone(pinned)
     saved = datetime.fromtimestamp(mtime, tz=now.tzinfo)
     days = (now.date() - saved.date()).days
     age = "today" if days <= 0 else "1 day ago" if days == 1 else f"{days} days ago"
-    return f"(saved {saved:%Y-%m-%d %H:%M %Z}, {age})"
+    return f"(saved {safe_strftime(saved, '%Y-%m-%d %H:%M %Z')}, {age})"
 
 
 def _job_skill_names(job: dict) -> list[str]:
@@ -230,7 +236,7 @@ def _inject_context_from(job: dict, prompt: str) -> tuple[str, bool]:
             if not latest_output:
                 continue  # silent skip — no archive with a usable answer
             latest_output = _clip_to_context_budget(latest_output, output_file, limit)
-            saved = _output_age_label(output_file.stat().st_mtime)
+            saved = _output_age_label(output_file.stat().st_mtime, job)
             if is_self:
                 from cron.delivery_outcome import previous_output_delivery_note
                 intro = f"{_SELF_CONTEXT_INTRO} {previous_output_delivery_note(job)}".rstrip()
