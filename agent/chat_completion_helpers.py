@@ -35,7 +35,7 @@ from agent.sdk_transform_bypass import bypass_chat_sdk_request_transform
 from agent.errors import EmptyStreamError
 from agent.chat_completion_local import _streams_llamacpp, stale_giveup
 from agent.chat_completion_headers import _chat_completion_capturing_headers
-from agent.chat_completion_stream_monitor import ProbeReceiptKey, ReceiptKey, StreamingWaitMonitor, StreamLifetimeExceeded
+from agent.chat_completion_stream_monitor import ProbeReceiptKey, ReceiptKey, StreamingWaitMonitor, StreamLifetimeExceeded, _is_statusless_stream_cut, _stamp_stream_progress
 from agent.transports.chat_completions import is_router_timeout_shim, router_timeout_shim_may_follow
 from agent.fast_mode import effective_request_overrides
 from agent.reasoning_effort import clamp_config_to_levels
@@ -275,33 +275,6 @@ def _is_provider_stream_empty_frame_error(exc: BaseException) -> bool:
     body = getattr(exc, "body", None)
     error_obj = body.get("error") if isinstance(body, dict) else None
     return isinstance(error_obj, dict) and error_obj.get("code") == PROVIDER_STREAM_EMPTY_FRAME_ERROR_CODE
-
-
-def _is_empty_keepalive_chunk(chunk: Any) -> bool:
-    """A chat chunk that carries nothing: every delta field empty, no finish reason, no usage.
-
-    Proxies send these to hold the socket open. They must not restart the stale timer, the same
-    as SSE comment keepalives, which never produce a chunk at all."""
-    choices = getattr(chunk, "choices", None)
-    if not isinstance(choices, list) or not choices or getattr(chunk, "usage", None):
-        return False
-    for choice in choices:
-        if getattr(choice, "finish_reason", None):
-            return False
-        delta = getattr(choice, "delta", None)
-        dump = getattr(delta, "model_dump", None)
-        fields = dump() if callable(dump) else getattr(delta, "__dict__", None)
-        if not isinstance(fields, dict) or any(value not in (None, "", [], {}) for value in fields.values()):
-            return False
-    return True
-
-
-def _is_statusless_stream_cut(exc: BaseException) -> bool:
-    """An error finish reason with no HTTP status and no provider error code: the stream was cut."""
-    if not isinstance(exc, ProviderStreamError) or exc.status_code is not None:
-        return False
-    error_obj = exc.body.get("error") if isinstance(exc.body, dict) else None
-    return isinstance(error_obj, dict) and error_obj.get("code") == "provider_stream_error"
 
 
 def _iter_provider_stream_chunks(stream, *, response: Any = None):
@@ -2808,9 +2781,7 @@ class _StreamingCall(StreamingWaitMonitor):
 
     def _count_chunk(self, diag, chunk) -> None:
         """Stamp liveness for a real chunk; diagnostics are best-effort."""
-        now = time.time()
-        if not _is_empty_keepalive_chunk(chunk):
-            self.last_chunk_time["t"] = now
+        now = _stamp_stream_progress(self.last_chunk_time, chunk)
         self.agent._touch_activity("receiving stream response")
         with contextlib.suppress(Exception):
             diag["chunks"] = int(diag.get("chunks", 0)) + 1
@@ -2971,8 +2942,7 @@ class _StreamingCall(StreamingWaitMonitor):
             return False
         # Stamp BEFORE Relay processes the chunk so the watchdog can't cancel
         # a live stream mid-interceptor.
-        if not _is_empty_keepalive_chunk(chunk):
-            self.last_chunk_time["t"] = time.time()
+        _stamp_stream_progress(self.last_chunk_time, chunk)
         return True
 
     def _writer_still_current(self, label: str) -> bool:
@@ -3566,8 +3536,7 @@ class _StreamingCall(StreamingWaitMonitor):
         _is_stream_parse_err = self.agent._is_provider_stream_parse_error(e)
         _is_empty_stream = isinstance(e, EmptyStreamError)
         _is_sse_conn_err = not _is_timeout and not _is_conn_err and _is_sse_connection_error(e)
-        _is_transient = (_is_timeout or _is_conn_err or _is_sse_conn_err or _is_stream_parse_err
-                         or _is_statusless_stream_cut(e))
+        _is_transient = _is_timeout or _is_conn_err or _is_sse_conn_err or _is_stream_parse_err or _is_statusless_stream_cut(e)
 
         if not self.deltas_were_sent["yes"] and not getattr(self.agent, "_stream_options_unsupported", False) and _rejects_stream_options(e):
             # Nothing streamed yet: drop the usage extension on this route and re-open.

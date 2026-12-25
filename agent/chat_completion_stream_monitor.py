@@ -46,6 +46,41 @@ def _cch():
     return chat_completion_helpers
 
 
+def _is_empty_keepalive_chunk(chunk: Any) -> bool:
+    """A chat chunk that carries nothing: every delta field empty, no finish reason, no usage.
+
+    Proxies send these to hold the socket open. They must not restart the stale timer, the same
+    as SSE comment keepalives, which never produce a chunk at all."""
+    choices = getattr(chunk, "choices", None)
+    if not isinstance(choices, list) or not choices or getattr(chunk, "usage", None):
+        return False
+    for choice in choices:
+        if getattr(choice, "finish_reason", None):
+            return False
+        delta = getattr(choice, "delta", None)
+        dump = getattr(delta, "model_dump", None)
+        fields = dump() if callable(dump) else getattr(delta, "__dict__", None)
+        if not isinstance(fields, dict) or any(value not in (None, "", [], {}) for value in fields.values()):
+            return False
+    return True
+
+
+def _stamp_stream_progress(last_chunk_time: dict, chunk: Any) -> float:
+    """Restart the stale timer unless ``chunk`` is an empty keepalive; return the arrival time."""
+    now = time.time()
+    if not _is_empty_keepalive_chunk(chunk):
+        last_chunk_time["t"] = now
+    return now
+
+
+def _is_statusless_stream_cut(exc: BaseException) -> bool:
+    """An error finish reason with no HTTP status and no provider error code: the stream was cut."""
+    if not isinstance(exc, _cch().ProviderStreamError) or exc.status_code is not None:
+        return False
+    error_obj = exc.body.get("error") if isinstance(exc.body, dict) else None
+    return isinstance(error_obj, dict) and error_obj.get("code") == "provider_stream_error"
+
+
 class StreamingWaitMonitor:
     # Request state the host (``_StreamingCall``) owns and the monitor's kill/abort paths read.
     agent: Any
