@@ -1217,7 +1217,7 @@ def _(rid, params: dict) -> dict:
         if err is not None:
             return err
         argv = [
-            "pdftoppm", "-png", "-scale-to", str(_PDF_ATTACH_MAX_EDGE_PX),
+            "pdftoppm", "-png", "-scale-to", str(_PDF_ATTACH_MAX_EDGE_PX),  # ty: ignore[unresolved-reference]  # bound by method_ctx
             "-f", str(first_page), "-l", str(last_page),
             str(pdf_path), str(td_path / "page")]
         from hermes_cli._subprocess_compat import windows_hide_flags
