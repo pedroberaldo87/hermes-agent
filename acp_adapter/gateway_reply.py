@@ -97,11 +97,11 @@ class GatewayReplyMixin:
         """The post-turn (or ``/refine``) self-improvement summary, as its own message: it lands after the
         turn settled, possibly while the next reply streams, so it never takes that reply's ``messageId``."""
         text = _text(payload).strip()
-        if not text or not self._conn:
+        if not text or not self._conn:  # ty: ignore[missing-attribute]  # GatewayACPAgent mixin
             return
         update = acp.update_agent_message_text(text + "\n")
         update.message_id = str(uuid.uuid4())
-        await self._conn.session_update(session_id=editor_id, update=update)
+        await self._conn.session_update(session_id=editor_id, update=update)  # ty: ignore[missing-attribute]  # GatewayACPAgent mixin
 
     def _close_segment(self, aid):
         streamed = self._streamed.pop(aid, "")
