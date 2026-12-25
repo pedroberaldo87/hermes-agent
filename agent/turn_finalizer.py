@@ -62,6 +62,7 @@ def _record_kanban_budget_exhausted(
         from hermes_cli import kanban_db as _kb
         from hermes_cli import kanban_db_connect as _kbc
         from hermes_cli import kanban_db_dispatch as _kbd
+        run_fence: dict[str, Any] = {"expected_run_id": int(run_id)} if run_id.isdigit() else {}
         _conn = _kbc.connect()
         try:
             _kbd._record_task_failure(
@@ -75,7 +76,7 @@ def _record_kanban_budget_exhausted(
                 release_claim=True,
                 end_run=True,
                 event_payload_extra={"budget_used": api_call_count, "budget_max": max_iterations},
-                **({"expected_run_id": int(run_id)} if run_id.isdigit() else {}),
+                **run_fence,
             )
         finally:
             with suppress(Exception):

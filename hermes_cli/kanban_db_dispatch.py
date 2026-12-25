@@ -1515,21 +1515,6 @@ def adopt_worker_pid(conn: sqlite3.Connection, task_id: str, run_id: int, pid: i
     return True
 
 
-def _clear_failure_counter(conn: sqlite3.Connection, task_id: str) -> None:
-    """Reset the unified consecutive-failures counter.
-
-    Called from ``complete_task`` on success. NOT called on spawn success: a
-    spawn proves the worker could start, not that the run will succeed, so
-    timeouts and crashes must accumulate across spawn boundaries.
-    """
-    with _kb.write_txn(conn):
-        conn.execute(
-            "UPDATE tasks SET consecutive_failures = 0, "
-            "last_failure_error = NULL WHERE id = ?",
-            (task_id,),
-        )
-
-
 def _profile_exists_fn() -> Optional[Callable[[str], bool]]:
     """``profile_exists_here``; ``None`` when unimportable and no allowlist is set (callers then trust the assignee).
 

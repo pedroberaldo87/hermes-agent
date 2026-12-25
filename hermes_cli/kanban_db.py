@@ -4126,11 +4126,11 @@ from hermes_cli.kanban_db_workspace import (
     _scratch_workspace,
 )
 from hermes_cli.kanban_db_schedule import schedule_task, wake_due_scheduled
+from hermes_cli.kanban_db_respawn_guard import _clear_failure_counter
 from hermes_cli.kanban_db_dispatch import (
     DEFAULT_FAILURE_LIMIT,
     DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
     DispatchResult,
-    _clear_failure_counter,
     _defer_reclaim_for_live_worker,
     _pid_alive,
     _record_task_failure,

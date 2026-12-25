@@ -1,5 +1,5 @@
 """Respawn guard: the per-card decision whether a ready/review task may be
-re-spawned on this tick.
+re-spawned on this tick. Also resets a card's failure counter on success.
 
 Split out of ``hermes_cli.kanban_db_dispatch``; origin-resident helpers are
 reached late-bound via ``_kb`` (import-cycle breaking) so monkeypatching
@@ -213,6 +213,21 @@ def _is_handoff_event(kind: str, payload: Optional[str]) -> bool:
         return False
     to = data.get("assignee")
     return bool(to) and "from" in data and data["from"] != to
+
+
+def _clear_failure_counter(conn: sqlite3.Connection, task_id: str) -> None:
+    """Reset the unified consecutive-failures counter.
+
+    Called from ``complete_task`` on success. NOT called on spawn success: a
+    spawn proves the worker could start, not that the run will succeed, so
+    timeouts and crashes must accumulate across spawn boundaries.
+    """
+    with _kb.write_txn(conn):
+        conn.execute(
+            "UPDATE tasks SET consecutive_failures = 0, "
+            "last_failure_error = NULL WHERE id = ?",
+            (task_id,),
+        )
 
 
 from hermes_cli import kanban_db as _kb
