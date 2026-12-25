@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from agent.deadline import poll_until
+from browser import session_cloud
 from hermes_constants import get_hermes_home
 from terminal_backends import streams
 
@@ -158,9 +159,7 @@ def chromium_executable(env: Any) -> Optional[str]:
     """Path of the Chromium the agent's browser uses inside ``env`` (the dock's Browser icon must run the same
     binary): ``browser.executable_path`` when the sandbox can run it, else Playwright's, else None. Cached on
     the env per configured path."""
-    from browser.session_cloud import executable_path
-
-    explicit = executable_path()
+    explicit = session_cloud.executable_path()
     cached = getattr(env, "_bd_chromium", None)
     if cached and cached[0] == explicit:
         return cached[1]
