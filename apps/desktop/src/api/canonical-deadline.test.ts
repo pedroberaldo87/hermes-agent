@@ -125,6 +125,27 @@ test('a prerequisite attachment resolves the launch profile alias before prepari
   }
 })
 
+test('a branch stays committed when the connection changes during its follow-up resume', async () => {
+  vi.spyOn(JsonRpcGatewayClient.prototype, 'connect').mockResolvedValue()
+  const client = new HermesGateway()
+  vi.spyOn(JsonRpcGatewayClient.prototype, 'request').mockImplementation(async (method, params) => {
+    if (method === 'session.mutate') {
+      return { session_id: 's', revision: 2, operation: 'branch', branched_session_id: 'child', copied_messages: 0 } as never
+    }
+
+    if ((params as Record<string, unknown>).session_id === 'child') {
+      client.close()
+      throw new Error('socket closed')
+    }
+
+    return { session_id: 's', revision: 1, execution_generation: 2, messages: [], info: {} } as never
+  })
+  await client.connect('ws://localhost/api/ws?native_dial=fixture&ticket=fixture')
+  await client.request('session.resume', { session_id: 's' })
+
+  await expect(client.request('session.branch', { session_id: 's' })).resolves.toMatchObject({ session_id: 'child' })
+})
+
 test('a zero timeout is no deadline on the canonical socket: the request is sent and waits (F3)', async () => {
   // onboarding.state passes 0 (NO_DEADLINE): the shared channel arms no timer for 0.
   // The canonical wrapper used to read 0 as an already-spent deadline and throw before sending, so the

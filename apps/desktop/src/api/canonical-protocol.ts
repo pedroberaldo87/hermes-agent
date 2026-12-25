@@ -288,7 +288,7 @@ function refusalData(error: unknown): { reason?: unknown; revision?: unknown; ex
 
 // Desktop methods that become `session.mutate` once prepareMutation chose an operation.
 const POLICY_EDIT_METHODS = new Set(['slash.exec', 'config.set', 'session.workspace.move', 'session.cwd.set'])
-const BRANCH_METHODS = new Set(['session.branch', 'session.branch_stored', 'session.branch_whole'])
+export const BRANCH_METHODS = new Set(['session.branch', 'session.branch_stored', 'session.branch_whole'])
 // Value-setting mutations: re-applying one is harmless, so a later acknowledged edit retires it.
 const VALUE_OPERATIONS = new Set(['rename', 'archive', 'model', 'reasoning', 'workspace'])
 // `session.model`: a whole canonical model selection (model / provider / reasoning) plus the owner's

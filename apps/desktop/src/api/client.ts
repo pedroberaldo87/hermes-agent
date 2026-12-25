@@ -25,6 +25,7 @@ import { $connectionsRegistry } from '@/store/connection-registry-state'
 import { deviceDeclaration, registerDeviceDeclarer } from '@/store/user-device'
 
 import {
+  BRANCH_METHODS,
   CanonicalDesktopProtocol,
   canonicalProfile,
   canonicalPromptParams,
@@ -944,7 +945,11 @@ export class HermesGateway extends JsonRpcGatewayClient {
         followUp
       )) as T
 
-      this.requireConnectionGeneration(generation)
+      // A branch is committed before its follow-up resume: a connection change during that resume must
+      // not report it failed, or a retry creates a second child.
+      if (!BRANCH_METHODS.has(method)) {
+        this.requireConnectionGeneration(generation)
+      }
 
       if (method === 'session.resume') {
         this.rememberResumedOwner(params, settled as { session_id?: unknown })
