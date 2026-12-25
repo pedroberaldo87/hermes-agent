@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import os
+import shlex
 import sys
 import threading
 import time
@@ -884,7 +885,7 @@ def locate_skill(name: str, local_category_name: Optional[str], roots):
         if name in list_archived_skill_names():
             return _fail(
                 f"Skill '{name}' is archived, so it cannot be loaded.", available_skills=available,
-                hint=f"It was retired, not deleted: `hermes curator restore {name}` brings it back."), None, None
+                hint=f"It was retired, not deleted: `hermes curator restore {shlex.quote(name)}` brings it back."), None, None
         return _fail(f"Skill '{name}' not found.", available_skills=available,
                      hint="Use skills_list to see all available skills"), None, None
     return None, skill_dir, skill_md
