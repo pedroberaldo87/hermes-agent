@@ -36,10 +36,12 @@ async def complete_path(connection, ref, params):
     from tui_gateway import server
 
     def listing():
-        from gateway.run import _profile_runtime_scope
+        from agent.runtime_scope import bind_profile_scope
         from gateway.session_context_refs import _inbound_cwd
         from terminal_backends.terminal_scope import terminal_env
-        with _profile_runtime_scope(Path(authority.profile_id)):
+        # Carries the launch profile's env-only TERMINAL_* (systemd, Docker), so an ssh backend set there
+        # never reads as local.
+        with bind_profile_scope(Path(authority.profile_id)):
             if policy is not None:
                 root = policy.cwd
             elif terminal_uses_host_cwd({name: terminal_env(name) for name in (

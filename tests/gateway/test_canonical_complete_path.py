@@ -83,3 +83,11 @@ async def test_complete_path_roots_a_session_without_a_policy_in_the_terminal_cw
     reply = await call({'word': '@file:', 'session_id': 's'})
 
     assert '@file:project-notes.md' in [item['text'] for item in reply['result']['items']]
+
+    # The launch profile's backend may be set only in the process env (systemd, Docker): still remote.
+    monkeypatch.setattr('agent.runtime_scope.is_process_home', lambda path: True)
+    monkeypatch.setattr('tui_gateway.launch_profile_policy.launch_secret_scope', lambda path: {})
+    monkeypatch.setattr('tui_gateway.launch_profile_policy.launch_terminal_env', lambda: {'TERMINAL_ENV': 'ssh'})
+    (tmp_path / 'home' / 'config.yaml').write_text(
+        json.dumps({'terminal': {'cwd': '~/project'}}), encoding='utf-8')
+    assert (await call({'word': '@file:', 'session_id': 's'}))['result'] == {'items': []}
