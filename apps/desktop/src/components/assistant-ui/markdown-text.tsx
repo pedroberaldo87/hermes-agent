@@ -242,8 +242,13 @@ function trackedLinkPreview({ children, className, props, target, text }: Tracke
   return null
 }
 
+// Set for text a plugin draws (a group room, a kanban card): no session view wraps
+// it, so the one in context is the main chat, which did not write that text.
+const OutsideTranscriptContext = createContext(false)
+
 function TranscriptSessionRefLink({ value }: { value: string }) {
-  const sourceStoredId = useStore(useSessionView().$transcriptStoredId)
+  const viewStoredId = useStore(useSessionView().$transcriptStoredId)
+  const sourceStoredId = useContext(OutsideTranscriptContext) ? null : viewStoredId
 
   return <SessionRefLink sourceStoredId={sourceStoredId} value={value} />
 }
@@ -904,13 +909,15 @@ export function MessageTextContent({
   text
 }: Pick<MarkdownTextSurfaceProps, 'decorateText' | 'previewOnly'> & { media?: boolean; text: string }) {
   return (
-    <MarkdownTextContent
-      decorateText={decorateText}
-      disableArtifacts
-      isRunning={false}
-      previewOnly={previewOnly}
-      text={media ? renderMediaTags(text) : text}
-    />
+    <OutsideTranscriptContext.Provider value={true}>
+      <MarkdownTextContent
+        decorateText={decorateText}
+        disableArtifacts
+        isRunning={false}
+        previewOnly={previewOnly}
+        text={media ? renderMediaTags(text) : text}
+      />
+    </OutsideTranscriptContext.Provider>
   )
 }
 

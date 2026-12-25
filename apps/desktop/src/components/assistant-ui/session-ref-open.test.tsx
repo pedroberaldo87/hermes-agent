@@ -1,11 +1,15 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { createClientSessionState } from '@/lib/chat-runtime'
 import { __resetSessionLinkTitleCache } from '@/lib/session-link-title'
 import { $previewTabs, closeRightRail } from '@/store/preview'
+import { $sessions, setActiveSessionId } from '@/store/session'
+import { dropSessionState, publishSessionState } from '@/store/session-states'
+import { makeSessionInfo } from '@/test/session-info'
 
 import { DirectiveContent } from './directive-content'
-import { MarkdownTextContent } from './markdown-text'
+import { MarkdownTextContent, MessageTextContent } from './markdown-text'
 
 const openSession = vi.fn()
 
@@ -42,6 +46,41 @@ describe('session refs open the session', () => {
 
     expect(chip.tagName).toBe('BUTTON')
     fireEvent.click(chip)
+
+    await vi.waitFor(() => expect(openSession).toHaveBeenCalledWith('20260101_abc123', expect.any(Function), 'tab'))
+  })
+})
+
+describe('a session link and the chat in the main pane', () => {
+  beforeEach(() => {
+    $sessions.set([makeSessionInfo({ connection_id: 'gw-a', id: 'main-chat', profile: 'default' })])
+    setActiveSessionId('rt-main')
+    publishSessionState('rt-main', createClientSessionState('main-chat'))
+  })
+
+  afterEach(() => {
+    dropSessionState('rt-main')
+    setActiveSessionId(null)
+    $sessions.set([])
+  })
+
+  it('opens a transcript link on the gateway of the chat it is written in', async () => {
+    render(<MarkdownTextContent isRunning={false} text="Picked up in @session:work/20260101_abc123 last night." />)
+
+    fireEvent.click(await screen.findByTitle('work/20260101_abc123'))
+
+    await vi.waitFor(() =>
+      expect(openSession).toHaveBeenCalledWith('20260101_abc123', expect.any(Function), 'tab', {
+        ownerRoute: { connectionId: 'gw-a', profile: 'work' },
+        workspaceMode: 'sessions'
+      })
+    )
+  })
+
+  it('does not credit the main chat with a link a plugin draws', async () => {
+    render(<MessageTextContent media={false} text="Picked up in @session:work/20260101_abc123 last night." />)
+
+    fireEvent.click(await screen.findByTitle('work/20260101_abc123'))
 
     await vi.waitFor(() => expect(openSession).toHaveBeenCalledWith('20260101_abc123', expect.any(Function), 'tab'))
   })
