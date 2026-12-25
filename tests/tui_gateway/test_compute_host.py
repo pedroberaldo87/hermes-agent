@@ -165,3 +165,26 @@ def test_compute_host_starts_mcp_discovery_before_building_the_agent(monkeypatch
         host.close()
 
     assert events == ["discovery", "build"]
+
+
+def test_compute_host_refuses_a_profile_run_elsewhere_before_mcp_discovery(monkeypatch, tmp_path):
+    import types
+
+    from hermes_cli import profiles_run_elsewhere as pre
+    from tui_gateway import entry
+
+    home = tmp_path / "profiles" / "ops"
+    home.mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    pre.mark_profile_run_elsewhere("ops", "sandbox-plugin", root=tmp_path)
+    events: list[str] = []
+    monkeypatch.setattr(entry, "ensure_mcp_discovery_started", lambda: events.append("discovery"))
+    server = types.SimpleNamespace(_sessions={}, _make_agent=lambda *_a, **_k: events.append("build"))
+    host = compute_host.ComputeHost(stdout=io.StringIO(), heartbeat_secs=0)
+    try:
+        with pytest.raises(pre.ProfileRunsElsewhere):
+            host._build_server_session(server, {}, "s1")
+    finally:
+        host.close()
+
+    assert events == []

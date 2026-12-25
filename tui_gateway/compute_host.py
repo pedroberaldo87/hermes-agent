@@ -373,6 +373,9 @@ class ComputeHost:
                 session_db = open_persistence(profile_scope(home=Path(profile_home)), eager=True)
                 owns_db = True
                 persistence = server._persistence_beside(session_db)
+            # As the in-process build: refuse before the profile's MCP servers are started.
+            from hermes_cli.profiles_run_elsewhere import require_home_runs_here
+            require_home_runs_here(profile_home or None)
             # This process never ran a gateway entrypoint: without this, ``_make_agent`` has no
             # discovery to wait on. Inside the profile scope, so it reads that profile's servers.
             try:
