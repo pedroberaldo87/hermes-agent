@@ -2009,7 +2009,11 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 await asyncio.sleep(next_interval)
                 if self._teardown_started or self.has_fatal_error:
                     return
-                # Wedged-recovery watchdog (#66377): a hung recovery task gates every other path, so force retryable-fatal.
+                # A recovery task hung on an unbounded await gates every other recovery path forever
+                # (alive but deaf): force retryable-fatal so the reconnector rebuilds the adapter.
+                # Independent wedged-recovery watchdog (#66377): if the tracked recovery task has hung (any
+                # await no local bound covers), every other recovery path is gated behind it and returns
+                # early forever — the gateway stays alive but deaf.
                 recovery_task = self._polling_error_task
                 if recovery_task is not None and not recovery_task.done():
                     now = time.monotonic()
@@ -2038,17 +2042,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 # No get_me() ⇒ not a live polling client (torn down / test double): exit, don't spin.
                 if not callable(getattr(bot, "get_me", None)):
                     return
-                # A running recovery owns polling: skip the probes so none can hold up the watchdog. Stays below
-                # the exit above, so a loop with no live client still ends while a recovery runs.
-                if self._recovery_in_flight():
-                    self._polling_not_running_count = 0
-                    next_interval = HEARTBEAT_INTERVAL
-                    continue
-                # Thread deadline: wait_for keeps waiting on a probe that absorbs cancellation.
-                await _await_with_thread_deadline(bot.get_me(), PROBE_TIMEOUT, label="heartbeat get_me", dump_on_blocked_loop=False)
-                # get_me() refreshes PTB's cached bot user: adopt a BotFather rename before routing on it.
-                self._bot_identity_checked_at = time.monotonic()
-                self._note_bot_username(getattr(bot, "username", None))
+                await self._heartbeat_get_me(bot, PROBE_TIMEOUT)
                 # get_me() OK proves only the send path; a wedged long-poll shows as server-side queue.
                 # get_me() succeeded — the general/send request path is healthy. That does NOT prove the
                 # getUpdates consumer is alive: PTB can report updater.running=True while the long-poll task

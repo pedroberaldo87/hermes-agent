@@ -3,6 +3,7 @@ general request path stays healthy is only visible through ``getWebhookInfo.pend
 
 import asyncio
 import logging
+import time
 
 logger = logging.getLogger("plugins.platforms.telegram.adapter")
 
@@ -11,6 +12,22 @@ class TelegramPendingProbeMixin:
     """Stuck-consumer probe for ``TelegramAdapter``'s polling heartbeat, plus the conflict quiet window."""
 
     _polling_conflict_quiet_banked = 0.0  # healthy polling seconds proven in earlier generations since the last 409
+
+    async def _heartbeat_get_me(self, bot, probe_timeout: float) -> None:
+        """The heartbeat's ``get_me()`` connectivity probe; raises ``TimeoutError`` for the loop to handle.
+
+        Skipped while a recovery task runs, so no probe holds up the wedged-recovery watchdog; the other
+        heartbeat checks already stand down in that state."""
+        if self._recovery_in_flight():
+            return
+        from plugins.platforms.telegram.adapter import _await_with_thread_deadline
+
+        # Thread deadline: wait_for keeps waiting on a probe that absorbs cancellation.
+        await _await_with_thread_deadline(
+            bot.get_me(), probe_timeout, label="heartbeat get_me", dump_on_blocked_loop=False)
+        # get_me() refreshes PTB's cached bot user: adopt a BotFather rename before routing on it.
+        self._bot_identity_checked_at = time.monotonic()
+        self._note_bot_username(getattr(bot, "username", None))
 
     async def _probe_pending_updates(self, bot, probe_timeout: float) -> bool:
         """Detect a wedged or stopped getUpdates consumer via pending_update_count.
