@@ -13,7 +13,7 @@ REFERENCES = Path(__file__).resolve().parents[2] / "skills/creative/ascii-video/
 
 def test_render_batch_returns_the_segment_it_wrote(tmp_path):
     text = (REFERENCES / "architecture.md").read_text(encoding="utf-8")
-    [block] = [b for b in re.findall(r"^```python\n(.*?)^```", text, re.M | re.S)
+    [block] = [b for b in re.findall(r"^```python\n(.*?)^```", text, re.MULTILINE | re.DOTALL)
                if "def render_batch(" in b]
     encoder = SimpleNamespace(stdin=io.BytesIO(), wait=lambda: 0, returncode=0)
     namespace = {
@@ -29,7 +29,7 @@ def test_render_batch_returns_the_segment_it_wrote(tmp_path):
 
 def test_parallel_example_gives_each_batch_its_own_absolute_segment(tmp_path, monkeypatch):
     text = (REFERENCES / "optimization.md").read_text(encoding="utf-8")
-    [block] = [b for b in re.findall(r"^```python\n(.*?)^```", text, re.M | re.S)
+    [block] = [b for b in re.findall(r"^```python\n(.*?)^```", text, re.MULTILINE | re.DOTALL)
                if "pool.starmap(render_batch" in b]
 
     class InlinePool:
