@@ -10,7 +10,6 @@ import logging
 from typing import TYPE_CHECKING
 import asyncio
 import dataclasses
-import inspect
 import json
 import os
 import queue
@@ -41,8 +40,7 @@ from gateway.session import (
     SessionSource, _session_key_namespace, build_channel_continuity_note, build_session_context,
 )
 from gateway.session_transcript import TranscriptReadError
-from gateway.platforms.base_post_delivery import delivery_verdict
-from gateway.run_turn_bubble_cleanup import register_bubble_cleanup, settle_turn_senders
+from gateway.run_turn_bubble_cleanup import register_bubble_cleanup, run_handoff_post_delivery, settle_turn_senders
 from gateway.turn_context import TurnContext
 from gateway.turn_setup_io import read_display_settings
 from gateway.turn_lease import DEFAULT_LEASE_WAIT, TurnLeaseTimeoutError
@@ -1549,12 +1547,7 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
                     result["media_already_delivered"] = _deliver_media
         # Release deferred bg-review notifications: pop (no double-fire in base.py's finally) and call.
         _bg_cb = self._pop_post_delivery_callback(adapter, session_key, turn_ctx.run_generation)
-        if callable(_bg_cb):
-            with delivery_verdict() as verdict, suppress(Exception):
-                verdict.incomplete = not _text_delivered
-                _bg_result = _bg_cb()
-                if inspect.isawaitable(_bg_result):
-                    await _bg_result
+        await run_handoff_post_delivery(_bg_cb, text_delivered=_text_delivered)
 
     async def _run_agent_queued_followup(
         self, turn_ctx: TurnContext, adapter: Any, pending: Optional[str], pending_event: Any,

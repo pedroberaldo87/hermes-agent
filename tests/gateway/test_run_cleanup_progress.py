@@ -430,6 +430,22 @@ async def test_cleanup_follows_the_reply_delivery_verdict(sent, final_id, delete
 
 
 @pytest.mark.asyncio
+async def test_a_partial_or_replaced_delivery_is_incomplete_although_it_reports_success():
+    """A post that lost chunks, and a failure notice posted in place of a file."""
+    from gateway.platforms.base import SendResult
+    from gateway.platforms.base_post_delivery import delivery_verdict
+
+    with delivery_verdict() as verdict:
+        verdict.record(SendResult(success=True, message_id="9", raw_response={"warnings": ["chunk lost"]}))
+    assert verdict.incomplete
+
+    adapter = CleanupCaptureAdapter()
+    with delivery_verdict() as verdict:
+        await adapter.send_document("-1001", "/report.pdf")  # no native upload: the base notice
+    assert verdict.incomplete
+
+
+@pytest.mark.asyncio
 async def test_an_attachment_dropped_in_staging_marks_the_delivery_incomplete():
     """A file dropped before upload has no send result, yet the reply did not fully arrive."""
     from gateway.platforms.base import MessageEvent, _ExtractedResponse

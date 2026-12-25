@@ -6,8 +6,11 @@ session authority's drain, which settles every turn no adapter task brackets (``
 import asyncio
 import contextlib
 import inspect
+import logging
 from contextvars import ContextVar
-from typing import Any, Iterator
+from typing import Any, Awaitable, Callable, Iterator
+
+logger = logging.getLogger("gateway.platforms.base")
 
 
 class DeliveryVerdict:
@@ -24,8 +27,11 @@ class DeliveryVerdict:
             self.incomplete = True
             return
         raw = getattr(result, "raw_response", None)
+        raw = raw if isinstance(raw, dict) else {}
+        if raw.get("warnings") or raw.get("partial_overflow"):
+            self.incomplete = True  # "success" with part of the text lost (a Discord forum post's chunks)
         ids = [getattr(result, "message_id", None), *(getattr(result, "continuation_message_ids", None) or ()),
-               *((raw.get("message_ids") or ()) if isinstance(raw, dict) else ())]
+               *(raw.get("message_ids") or ())]
         self.final_ids.update(str(mid) for mid in ids if mid)
 
 
@@ -67,6 +73,20 @@ def turn_run_generation(event: Any) -> int | None:
     while one adapter task holds the guard shares."""
     generation = getattr(event, "_hermes_run_generation", None)
     return generation if isinstance(generation, int) and not isinstance(generation, bool) else None
+
+
+def chain_post_delivery_callbacks(*callbacks: Callable) -> Callable[[], Awaitable[None]]:
+    """Async wrapper running ``callbacks`` in order with per-callback exception isolation;
+    async so coroutines returned by async hooks are awaited, not dropped."""
+    async def _chained() -> None:
+        for _cb in callbacks:
+            try:
+                _result = _cb()
+                if inspect.isawaitable(_result):
+                    await _result
+            except Exception:
+                logger.debug("Post-delivery callback failed", exc_info=True)
+    return _chained
 
 
 async def run_post_delivery_callback(callback: Any, timeout: float) -> None:

@@ -433,7 +433,8 @@ from gateway.platforms.helpers import (
     fence_state_after, reply_file_off, try_reply_file, typing_metadata_for_turn, sender_may_see_activity, typing_pause_key,
     typing_refresh_wanted, hash_for_log)
 from gateway.platforms.base_post_delivery import (
-    begin_delivery_verdict, current_delivery_verdict, run_post_delivery_callback, turn_run_generation)
+    begin_delivery_verdict, chain_post_delivery_callbacks, current_delivery_verdict, run_post_delivery_callback,
+    turn_run_generation, withhold_current_delivery)
 from gateway.platforms.base_delivery_ledger import (
     finalize_final_obligation, ledger_attempted, ledger_bracket, record_final_obligation, send_ledgered_final)
 from gateway.platforms.base_exec_approval import (  # approval_kind(_scope) / is_schedule_kind / ea_key / ea_t / code_fence: published to adapters
@@ -2872,6 +2873,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         byte-identical). When hidden, preserve the media failure even if the independent
         caption itself was delivered.
         """
+        withhold_current_delivery()  # the attachment did not arrive, even when this notice does
         result = await self.emit_warning(chat_id, f"{caption}\n{notice}" if caption else notice,
                                          reply_to=reply_to, metadata=shown_metadata)
         if result is not None:
@@ -3231,23 +3233,9 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
             # Same-or-newer generation: chain so both fire in registration order.
             if callable(existing_cb) and (
                 existing_gen is None or generation is None or int(existing_gen) == int(generation)):
-                callback = self._chain_callbacks(existing_cb, callback)
+                callback = chain_post_delivery_callbacks(existing_cb, callback)
         self._post_delivery_callbacks[session_key] = (
             callback if generation is None else (int(generation), callback))
-
-    @staticmethod
-    def _chain_callbacks(*callbacks: Callable) -> Callable[[], Awaitable[None]]:
-        """Async wrapper running ``callbacks`` in order with per-callback exception isolation;
-        async so coroutines returned by async hooks are awaited, not dropped."""
-        async def _chained() -> None:
-            for _cb in callbacks:
-                try:
-                    _result = _cb()
-                    if inspect.isawaitable(_result):
-                        await _result
-                except Exception:
-                    logger.debug("Post-delivery callback failed", exc_info=True)
-        return _chained
 
     def pop_post_delivery_callback(
         self, session_key: str, *, generation: int | None = None) -> Callable | None:
@@ -4258,7 +4246,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
             if response and interrupt_event.is_set() and session_key in self._pending_messages:
                 logger.info("[%s] Suppressing stale response for interrupted session %s", self.name,
                             session_key)
-                response = None
+                response, verdict.incomplete = None, True  # dropped unsent
             voice_only = event.voice_reply_consumed and not event.voice_text_mirror  # attachments only
             if not response:
                 logger.debug("[%s] Handler returned empty/None response for %s", self.name, event.source.chat_id)
@@ -4327,7 +4315,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
             raise
         except BaseException as e:
             if closing_turn(e, owner):  # Off-thread context resets can mask GeneratorExit. Never load plugins here.
-                abandoned = True
+                abandoned = verdict.incomplete = True
                 turn_context.run(abandon_processing, self, event)
                 raise GeneratorExit from e
             verdict.incomplete = True

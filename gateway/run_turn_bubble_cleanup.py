@@ -1,10 +1,12 @@
 """Deletion of a turn's temporary progress bubbles (``display.platforms.<p>.cleanup_progress``)."""
 
 import asyncio
+import contextlib
+import inspect
 import logging
 from typing import Any
 
-from gateway.platforms.base_post_delivery import current_delivery_verdict
+from gateway.platforms.base_post_delivery import current_delivery_verdict, delivery_verdict
 from gateway.turn_context import TurnContext
 
 logger = logging.getLogger("gateway.run")
@@ -33,6 +35,17 @@ async def settle_turn_senders(*tasks: Any) -> None:
     for task in done:
         if not task.cancelled() and task.exception() is not None:
             logger.debug("Bubble sender failed at handoff", exc_info=task.exception())
+
+
+async def run_handoff_post_delivery(callback: Any, *, text_delivered: bool) -> None:
+    """Run the post-delivery callback a queued follow-up's handoff popped (a no-op when None), under
+    the verdict of the first response it just sent."""
+    if callable(callback):
+        with delivery_verdict() as verdict, contextlib.suppress(Exception):
+            verdict.incomplete = not text_delivered
+            result = callback()
+            if inspect.isawaitable(result):
+                await result
 
 
 def register_bubble_cleanup(response: Any, turn_ctx: TurnContext) -> None:
