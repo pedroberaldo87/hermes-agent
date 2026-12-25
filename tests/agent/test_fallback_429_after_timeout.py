@@ -158,27 +158,31 @@ class TestFallbackChainResetOnTransportRecovery:
 # Defensive: pure-timeout cycle without 429 still works
 
 
-def test_auto_vision_route_stays_auto_for_the_recovery_ladder(monkeypatch):
+def test_rate_limited_auto_vision_walks_fallback_providers_that_see_images(monkeypatch):
     from agent import auxiliary_client as aux
 
-    monkeypatch.setattr(aux, "resolve_vision_provider_client",
-                        lambda **kw: ("openrouter", object(), "some-model"))
+    class RateLimited(Exception):
+        status_code = 429
 
-    route = aux._resolve_call_client(
-        "vision", provider=None, model=None, base_url=None, api_key=None, resolved_provider="auto",
-        resolved_model=None, resolved_base_url=None, resolved_api_key=None, resolved_api_mode=None,
-        main_runtime=None, async_mode=False)
+    primary, backup = MagicMock(), MagicMock()
+    primary.base_url = backup.base_url = "https://openrouter.ai/api/v1"
+    primary.chat.completions.create.side_effect = RateLimited("Rate limit exceeded")
+    backup.chat.completions.create.return_value = "answered by fallback"
+    # The main model is declared text-only; that says nothing about the fallback entries.
+    config = {
+        "model": {"supports_vision": False},
+        "fallback_providers": [{"provider": "openrouter", "model": "text-only"},
+                               {"provider": "openrouter", "model": "sees-images"}],
+        "providers": {"openrouter": {"models": {"text-only": {"supports_vision": False},
+                                                "sees-images": {"supports_vision": True}}}},
+    }
+    tried = []
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly", lambda: config)
+    monkeypatch.setattr(aux, "resolve_vision_provider_client", lambda **kw: ("openrouter", primary, "some-model"))
+    monkeypatch.setattr(aux, "_resolve_fallback_entry",
+                        lambda entry: tried.append(entry["model"]) or (backup, entry["model"]))
+    monkeypatch.setattr(aux, "_validate_llm_response", lambda resp, _task, **_kw: resp)
+    monkeypatch.setattr("agent.auxiliary_rate_limit_backoff.rate_limit_wait", lambda exc, attempt: None)
 
-    assert route.resolved_provider == "auto"
-    assert route.effective_provider == "openrouter"
-
-
-def test_vision_skips_main_fallback_entries_without_image_input(monkeypatch):
-    from agent import auxiliary_client as aux
-
-    chain = [{"provider": "openrouter", "model": "text-only"}, {"provider": "openrouter", "model": "sees-images"}]
-    monkeypatch.setattr("hermes_cli.config.load_config_readonly", lambda: {"fallback_providers": chain})
-    monkeypatch.setattr(aux, "_main_model_supports_vision", lambda provider, model: model != "text-only")
-    monkeypatch.setattr(aux, "_resolve_fallback_entry", lambda entry: (object(), entry["model"]))
-
-    assert aux._try_main_fallback_chain("vision", "auto")[1] == "sees-images"
+    assert aux.call_llm(task="vision", messages=[{"role": "user", "content": "hi"}]) == "answered by fallback"
+    assert tried == ["sees-images"]

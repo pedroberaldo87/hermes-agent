@@ -501,11 +501,15 @@ def _lookup_supports_vision(
     return None
 
 
-def _main_model_supports_vision(provider: str, model: Optional[str]) -> bool:
-    """True when ``provider``/``model`` is known to accept image input; unknown capability → True (attempt the call)."""
+def _main_model_supports_vision(provider: str, model: Optional[str], *, fallback_entry: bool = False) -> bool:
+    """True when ``provider``/``model`` is known to accept image input; unknown capability → True (attempt the call).
+    ``fallback_entry``: the ``model:`` block (``supports_vision`` included) describes the main model, so skip it."""
     try:
         from hermes_cli.config import load_config_readonly
-        supports = _lookup_supports_vision(provider, model or "", load_config_readonly())
+        cfg = load_config_readonly()
+        if fallback_entry:
+            cfg = {key: value for key, value in cfg.items() if key != "model"}
+        supports = _lookup_supports_vision(provider, model or "", cfg)
     except Exception:  # health: allow BLE001 -- a failed capability lookup means "unknown": attempt the call
         return True
     return True if supports is None else bool(supports)

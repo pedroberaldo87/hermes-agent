@@ -4244,7 +4244,8 @@ def _try_main_fallback_chain(
             tried.append(f"{label} (skipped)")
             continue
         if task == "vision" and (
-                fb_norm in _PROVIDERS_WITHOUT_VISION or not _main_model_supports_vision(fb_provider, fb_model)):
+                fb_norm in _PROVIDERS_WITHOUT_VISION
+                or not _main_model_supports_vision(fb_provider, fb_model, fallback_entry=True)):
             # Same gate as the main-agent net (#108349): an image sent to a text-only model is a sure 400.
             tried.append(f"{label} (no image input)")
             continue
@@ -7098,6 +7099,7 @@ class _ResolvedAuxRoute(NamedTuple):
     final_model: Optional[str]
     resolved_provider: str
     effective_provider: str
+    auto_vision: bool = False
 
 
 def _resolve_call_client(
@@ -7108,7 +7110,7 @@ def _resolve_call_client(
 ) -> _ResolvedAuxRoute:
     """Resolve the client for one aux call: vision chain, or cached text client with the
     explicit-provider fallback_chain / auto-chain rescue; RuntimeError when nothing is configured."""
-    effective_provider = resolved_provider
+    effective_provider, auto_vision = resolved_provider, False
     if task == "vision":
         effective_provider, client, final_model = resolve_vision_provider_client(
             provider=resolved_provider if resolved_provider != "auto" else provider,
@@ -7121,8 +7123,8 @@ def _resolve_call_client(
             effective_provider, client, final_model = resolve_vision_provider_client(
                 provider="auto", model=resolved_model, async_mode=async_mode,
                 main_runtime=main_runtime)
-        # "auto" stays "auto", as on the text path: the recovery ladder reads it to walk fallback_providers.
-        if client is not None and resolved_provider != "auto":
+        auto_vision = resolved_provider == "auto"  # the fallback rung walks fallback_providers for it
+        if client is not None:
             resolved_provider = effective_provider or resolved_provider
     else:
         client, final_model = _get_cached_client(
@@ -7158,7 +7160,7 @@ def _resolve_call_client(
     if client is None:
         raise AuxiliaryClientUnavailable(f"No LLM provider configured for task={task} "
                                          f"provider={resolved_provider}. Run: hermes setup")
-    return _ResolvedAuxRoute(client, final_model, resolved_provider, effective_provider)
+    return _ResolvedAuxRoute(client, final_model, resolved_provider, effective_provider, auto_vision)
 
 
 class _PreparedAuxRequest(NamedTuple):
@@ -7174,6 +7176,7 @@ class _PreparedAuxRequest(NamedTuple):
     effective_timeout: float
     effective_extra_body: dict[str, Any]
     base_info: str
+    auto_vision: bool = False
 
 
 def _prepare_aux_request(
@@ -7193,7 +7196,7 @@ def _prepare_aux_request(
         resolved_api_mode = api_mode
     effective_extra_body = _get_task_extra_body(task)
     effective_extra_body.update(extra_body or {})
-    client, final_model, resolved_provider, effective_provider = _resolve_call_client(
+    client, final_model, resolved_provider, effective_provider, auto_vision = _resolve_call_client(
         task, provider=provider, model=model, base_url=base_url, api_key=api_key,
         resolved_provider=resolved_provider, resolved_model=resolved_model,
         resolved_base_url=resolved_base_url, resolved_api_key=resolved_api_key,
@@ -7236,7 +7239,7 @@ def _prepare_aux_request(
     return _PreparedAuxRequest(
         client, final_model, kwargs, resolved_provider, request_provider, resolved_model,
         resolved_base_url, resolved_api_key, resolved_api_mode, effective_timeout,
-        effective_extra_body, base_info)
+        effective_extra_body, base_info, auto_vision)
 
 
 def _outcome(call: Callable[..., Any], *args: Any, **kwargs: Any) -> tuple[Any, Optional[Exception]]:
@@ -7320,6 +7323,7 @@ class _LadderRoute(NamedTuple):
     main_runtime: Optional[dict[str, Any]]
     route_info: Optional[dict[str, str]]
     timeout: Optional[float]
+    auto_vision: bool = False
 
 
 def _without_temperature(kwargs: dict) -> Optional[dict]:
@@ -7570,13 +7574,13 @@ def _next_fallback_after_quarantine(
 
 
 def _ladder_provider_fallback(failure: aux_errors.Failure, route: _LadderRoute, *, rung_spent: bool = False):
-    """Last rung: other providers (per-task chain; then auto: main fallback chain + discovery
-    chain, explicit: main-agent-model net). Returns the response or None.
+    """Last rung: other providers (per-task chain; then auto: main fallback chain + discovery chain,
+    explicit: main-agent-model net; auto vision: main fallback chain + that net). Returns the response or None.
     Every fallback label except auth bypasses the explicit-provider gate: the provider cannot serve
     this request regardless of user intent. An auth error from an explicit provider may only use the
     task's own configured fallback_chain; it never implies an unconfigured provider hop."""
     task, tag, resolved_provider, first_err = route.task, route.tag, route.resolved_provider, failure.error
-    is_auto = resolved_provider in {"auto", "", None}
+    is_auto = route.auto_vision or resolved_provider in {"auto", "", None}
     reason = aux_errors.fallback_label(failure, rung_spent=rung_spent)
     is_capacity_error = reason not in (None, aux_errors.AUTH_ERROR)
     task_chain = _get_auxiliary_task_config(task).get("fallback_chain") if task else None
@@ -7623,11 +7627,11 @@ def _ladder_provider_fallback(failure: aux_errors.Failure, route: _LadderRoute, 
         fb_client, fb_model, fb_label = _try_main_fallback_chain(
             task, resolved_provider or "auto", reason=reason, failed_model=_chain_failed_model,
             failed_base_url=route.base_info, failure_scope=_chain_failure_scope)
-        if fb_client is None:
+        if fb_client is None and not route.auto_vision:  # discovery picks text backends, not for images
             fb_client, fb_model, fb_label = _try_payment_fallback(
                 resolved_provider, task, reason=reason, failed_base_url=route.base_info,
                 failure_scope=_chain_failure_scope, main_runtime=route.main_runtime)
-    elif fb_client is None and not explicit_auth_with_task_chain:
+    if fb_client is None and is_capacity_error and (route.auto_vision or not is_auto):
         fb_client, fb_model, fb_label = _try_main_agent_model_fallback(
             resolved_provider, task, reason=reason, failed_model=_chain_failed_model,
             failed_base_url=route.base_info, failure_scope=_chain_failure_scope)
@@ -7667,7 +7671,7 @@ def _aux_recovery_ladder(
     async_mode: bool, base_info: str, resolved_provider: str, resolved_model: Optional[str],
     resolved_base_url: Optional[str], resolved_api_key: Optional[str],
     resolved_api_mode: Optional[str], final_model: Optional[str], max_tokens: Optional[int],
-    main_runtime: Optional[dict[str, Any]], route_info: Optional[dict[str, str]],
+    main_runtime: Optional[dict[str, Any]], route_info: Optional[dict[str, str]], auto_vision: bool = False,
 ):
     """Ordered recovery rungs after the primary request failed (generator): parameter
     strips → Nous heal/refresh → credential refresh/pool rotation → provider fallback.
@@ -7677,7 +7681,7 @@ def _aux_recovery_ladder(
     route = _LadderRoute(
         client, task, tag, async_mode, base_info, resolved_provider, resolved_model,
         resolved_base_url, resolved_api_key, resolved_api_mode, final_model, main_runtime, route_info,
-        kwargs.get("timeout"))
+        kwargs.get("timeout"), auto_vision)
     resp, first_err, kwargs, repairs = yield from _ladder_parameter_rungs(
         _failure(route, first_err), route, kwargs, max_tokens)
     if first_err is None:
@@ -7888,7 +7892,7 @@ def _start_recovery_ladder(
         resolved_model=req.resolved_model, resolved_base_url=req.resolved_base_url,
         resolved_api_key=req.resolved_api_key, resolved_api_mode=req.resolved_api_mode,
         final_model=req.final_model, max_tokens=retry_kwargs["max_tokens"],
-        main_runtime=retry_kwargs["main_runtime"], route_info=route_info)
+        main_runtime=retry_kwargs["main_runtime"], route_info=route_info, auto_vision=req.auto_vision)
 
 
 def _call_llm_impl(
