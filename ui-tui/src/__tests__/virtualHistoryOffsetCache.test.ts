@@ -68,6 +68,7 @@ function Harness({
   expose,
   height = 10,
   generation = 0,
+  hidden = false,
   initialHeights,
   items,
   maxMounted = 16
@@ -76,6 +77,7 @@ function Harness({
   expose: React.MutableRefObject<Exposed | null>
   height?: number
   generation?: number
+  hidden?: boolean
   initialHeights?: ReadonlyMap<string, number>
   items: readonly Item[]
   maxMounted?: number
@@ -94,6 +96,10 @@ function Harness({
   useLayoutEffect(() => {
     expose.current = { scroll: scrollRef.current, virtualHistory }
   })
+
+  if (hidden) {
+    return React.createElement(Box)
+  }
 
   return React.createElement(
     ScrollBox,
@@ -134,16 +140,38 @@ describe('useVirtualHistory offset cache reuse', () => {
     expect([...cache]).toEqual([['active', 3]])
   })
 
-  it('changes the snapshot key while a pending scroll drains toward an unchanged target', () => {
-    const at = (top: number, pending: number) =>
-      virtualHistorySnapshotKey({
-        getPendingDelta: () => pending,
-        getScrollTop: () => top,
-        getViewportHeight: () => 20,
-        isSticky: () => false
-      } as ScrollBoxHandle)
+  it('follows scrolls on a ScrollBox that was remounted under the hook', async () => {
+    const items = Array.from({ length: 100 }, (_, index) => ({ height: 1, key: `item-${index}` }))
+    const expose = { current: null as Exposed | null }
+    const streams = makeStreams()
 
-    expect(at(200, -180)).not.toBe(at(120, -100))
+    const instance = renderSync(React.createElement(Harness, { expose, items }), {
+      patchConsole: false,
+      stderr: streams.stderr,
+      stdin: streams.stdin,
+      stdout: streams.stdout
+    })
+
+    try {
+      await delay(20)
+      const first = expose.current!.scroll
+
+      instance.rerender(React.createElement(Harness, { expose, hidden: true, items }))
+      await delay(20)
+      instance.rerender(React.createElement(Harness, { expose, items }))
+      await delay(40)
+
+      const scroll = expose.current!.scroll!
+
+      expect(scroll).not.toBe(first)
+      scroll.scrollTo(0)
+      await delay(80)
+
+      expect(viewportIsMounted(items, expose.current!.virtualHistory, scroll)).toBe(true)
+    } finally {
+      instance.unmount()
+      instance.cleanup()
+    }
   })
 
   it('includes viewport height in the external-store snapshot key', () => {

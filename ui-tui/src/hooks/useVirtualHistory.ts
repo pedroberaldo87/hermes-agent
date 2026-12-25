@@ -91,15 +91,12 @@ export const virtualHistorySnapshotKey = (s?: ScrollBoxHandle | null): string =>
     return 'none'
   }
 
-  const top = safeUnsignedGeometry(s.getScrollTop())
-  const target = safeUnsignedGeometry(top + safeSignedGeometry(s.getPendingDelta()))
+  const target = safeUnsignedGeometry(safeUnsignedGeometry(s.getScrollTop()) + safeSignedGeometry(s.getPendingDelta()))
 
   const bin = Math.floor(target / QUANTUM)
   const viewportHeight = safeUnsignedGeometry(s.getViewportHeight())
 
-  // The renderer drains pendingDelta into scrollTop without moving the target. A large scroll can
-  // leave the mounted range short of it, so progress of scrollTop itself must also re-render.
-  return `${s.isSticky() ? ~bin : bin}:${Math.floor(top / QUANTUM)}:${viewportHeight}`
+  return `${s.isSticky() ? ~bin : bin}:${viewportHeight}`
 }
 
 const upperBound = (arr: ArrayLike<number>, target: number, length = arr.length) => {
@@ -189,7 +186,7 @@ export function useVirtualHistory(
     version: -1
   })
 
-  const [hasScrollRef, setHasScrollRef] = useState(false)
+  const [scrollHandle, setScrollHandle] = useState<ScrollBoxHandle | null>(null)
   // Height cache writes happen in layout effects; bump once so offsets and
   // clamp bounds rebuild without waiting for the next scroll/input event.
   const [measuredHeightVersion, bumpMeasuredHeightVersion] = useState(0)
@@ -251,18 +248,19 @@ export function useVirtualHistory(
     freezeRenders.current = FREEZE_RENDERS
   }
 
+  // The ScrollBox can be replaced while this hook stays mounted (/agents and
+  // /journey unmount the transcript), so check the ref after every commit.
   useLayoutEffect(() => {
-    setHasScrollRef(Boolean(scrollRef.current))
-  }, [scrollRef])
+    if (scrollRef.current !== scrollHandle) {
+      setScrollHandle(scrollRef.current)
+    }
+  })
 
   // Quantized snapshot: same-bin scrolls (most wheel ticks) produce the same
   // key → React.Object.is short-circuits the commit entirely. The key includes
   // sticky state, target scroll position, and viewport height so resize-only
   // changes still recompute the mounted transcript window.
-  const subscribe = useCallback(
-    (cb: () => void) => (hasScrollRef ? scrollRef.current?.subscribe(cb) : null) ?? NOOP,
-    [hasScrollRef, scrollRef]
-  )
+  const subscribe = useCallback((cb: () => void) => scrollHandle?.subscribe(cb) ?? NOOP, [scrollHandle])
 
   useSyncExternalStore(
     subscribe,
