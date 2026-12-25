@@ -339,6 +339,27 @@ class TestResetAwareRestoreGate:
         agent = _make_agent(fallback_model=self.FB)
         _activate_fallback(agent)
         agent._rate_limited_until = deadline_clock() + 3 * 86400
+        agent._credential_pool = _FakePool("openrouter")
+
+        pool = CredentialPool("custom", [
+            _entry("custom", "weekly", STATUS_EXHAUSTED, reset_at=time.time() + 3 * 86400, error_code=429),
+            _entry("custom", "fresh", STATUS_OK),
+        ])
+        with patch("agent.custom_entry_pool.load_runtime_pool", return_value=pool), \
+                patch("agent.custom_entry_pool.pool_matches_runtime",
+                      side_effect=lambda p, *a: getattr(p, "provider", None) == "custom"), \
+                patch.object(agent, "_swap_credential") as swap, \
+                patch("agent.process_bootstrap.OpenAI", return_value=MagicMock()):
+            assert agent._restore_primary_runtime() is True
+        assert agent._fallback_activated is False
+        assert swap.call_args.args[0].id == "fresh"
+
+    def test_fallback_without_a_pool_keeps_the_cooldown(self):
+        """With no pool attached the restore could not switch keys: it would retry the benched one."""
+        agent = _make_agent(fallback_model=self.FB)
+        _activate_fallback(agent)
+        agent._rate_limited_until = deadline_clock() + 3 * 86400
+        agent._credential_pool = None
 
         pool = CredentialPool("custom", [
             _entry("custom", "weekly", STATUS_EXHAUSTED, reset_at=time.time() + 3 * 86400, error_code=429),
@@ -346,15 +367,15 @@ class TestResetAwareRestoreGate:
         ])
         with patch("agent.custom_entry_pool.load_runtime_pool", return_value=pool), \
                 patch("agent.custom_entry_pool.pool_matches_runtime", side_effect=lambda p, *a: p is pool), \
-                patch.object(agent, "_swap_credential"), \
                 patch("agent.process_bootstrap.OpenAI", return_value=MagicMock()):
-            assert agent._restore_primary_runtime() is True
-        assert agent._fallback_activated is False
+            assert agent._restore_primary_runtime() is False
+        assert agent._fallback_activated is True
 
     def test_elapsed_exhaustion_does_not_lift_the_cooldown(self):
         agent = _make_agent(fallback_model=self.FB)
         _activate_fallback(agent)
         agent._rate_limited_until = deadline_clock() + 3 * 86400
+        agent._credential_pool = _FakePool("openrouter")
 
         pool = CredentialPool("custom", [
             _entry("custom", "failing", STATUS_OK),

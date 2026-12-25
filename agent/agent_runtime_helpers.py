@@ -955,6 +955,10 @@ def _primary_sibling_credential_ready(agent, primary_model, matches_primary, loa
     required: with nothing benched, the pool recorded no limit and the session cooldown is the only guard.
     Reads the store at most once per interval; fails closed.
     """
+    # The restore rebinds only a pool that is attached. After a fallback that left none, it would retry the
+    # snapshot key, which may be the benched one, on every check.
+    if getattr(agent, "_credential_pool", None) is None:
+        return False
     now = time.monotonic()
     if now - getattr(agent, "_primary_sibling_checked_at", float("-inf")) < _PRIMARY_SIBLING_CHECK_INTERVAL_S:
         return False
