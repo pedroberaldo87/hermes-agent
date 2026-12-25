@@ -478,6 +478,17 @@ class TestSkillViewArchived:
 
         assert "hermes curator restore 'Old Skill'" in result["hint"]
 
+    def test_restore_command_names_the_active_profile(self, tmp_path, monkeypatch):
+        (tmp_path / ".archive" / "old-skill").mkdir(parents=True)
+        monkeypatch.setattr("tools.skill_usage._archive_dir", lambda: tmp_path / ".archive")
+        profile_home = tmp_path / "profiles" / "work"
+        profile_home.mkdir(parents=True)
+        monkeypatch.setenv("HERMES_HOME", str(profile_home))
+        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+            result = json.loads(skill_view("old-skill"))
+
+        assert "hermes -p work curator restore old-skill" in result["hint"]
+
 
 class TestSkillViewSecureSetupOnLoad:
     def test_requests_missing_required_env_and_continues(self, tmp_path, monkeypatch):

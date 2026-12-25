@@ -18,7 +18,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Dict, List, Optional, Tuple
 
-from hermes_constants import get_hermes_home
+from hermes_constants import get_hermes_home, profile_cli_selector
 from tools.registry import registry, tool_error
 from hermes_cli.config import cfg_get
 from agent.skill_utils import (
@@ -885,7 +885,7 @@ def locate_skill(name: str, local_category_name: Optional[str], roots):
         if name in list_archived_skill_names():
             return _fail(
                 f"Skill '{name}' is archived, so it cannot be loaded.", available_skills=available,
-                hint=f"It was retired, not deleted: `hermes curator restore {shlex.quote(name)}` brings it back."), None, None
+                hint=f"It was retired, not deleted: `hermes {profile_cli_selector()}curator restore {shlex.quote(name)}` brings it back."), None, None
         return _fail(f"Skill '{name}' not found.", available_skills=available,
                      hint="Use skills_list to see all available skills"), None, None
     return None, skill_dir, skill_md
