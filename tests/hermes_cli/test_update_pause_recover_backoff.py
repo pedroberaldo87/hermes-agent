@@ -68,6 +68,7 @@ time.sleep(120)
 """
 
 
+@pytest.mark.spawns_gateway_lookalike  # its own stub, which reads as a gateway and is reaped here
 def test_recovery_leaves_an_already_running_profile_gateway_alone(tmp_path, monkeypatch):
     """Regression for #175686: a relaunch runs ``gateway run --replace``, ending the running one."""
     import hermes_cli.update_cmd_windows as w
