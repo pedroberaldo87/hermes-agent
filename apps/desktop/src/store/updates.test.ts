@@ -843,6 +843,33 @@ describe('applyEverythingUpdate', () => {
     expect($backendUpdateApply.get().stage).toBe('idle')
   })
 
+  it('remembers a lost run across a client update that cannot relaunch the app', async () => {
+    setRemote(true)
+    updateHermesSpy.mockRejectedValueOnce(new Error('timed out'))
+    checkClientMock.mockResolvedValueOnce(status({ behind: 4, updateAvailable: true }))
+    applyClientMock.mockResolvedValue({ ok: true })
+
+    await applyEverythingUpdate()
+    await applyEverythingUpdate()
+
+    expect(applyClientMock).toHaveBeenCalledTimes(1)
+    expect(updateHermesSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('files a lost run under the backend it started on, not the one in front when it failed', async () => {
+    setRemote(true)
+    updateHermesSpy.mockImplementationOnce(async () => {
+      setRemote(false)
+      throw new Error('timed out')
+    })
+
+    await applyEverythingUpdate()
+    setRemote(true)
+    await applyEverythingUpdate()
+
+    expect(updateHermesSpy).toHaveBeenCalledTimes(1)
+  })
+
   it('repeats a backend update that the backend itself reported as failed', async () => {
     setRemote(true)
     getActionStatusSpy.mockResolvedValue({ lines: [], running: false, exit_code: 1 })

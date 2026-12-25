@@ -193,7 +193,7 @@ export const resetUpdateApplyState = (target?: UpdateTarget) => {
 
   // A full reset forgets the lost run too; dismissing one target's view does not.
   if (!target) {
-    unconfirmedBackendUpdateScope = null
+    unconfirmedBackendUpdateScopes.clear()
   }
 }
 
@@ -985,7 +985,9 @@ export async function applyUpdates(opts: DesktopUpdateApplyOptions = {}): Promis
         // the overlay and let the user know the new version loads next launch
         // rather than stranding them on an un-closeable spinner.
         setUpdateOverlayOpen(false)
-        resetUpdateApplyState()
+        // Per target: a full reset would also forget a lost backend run.
+        resetUpdateApplyState('client')
+        resetUpdateApplyState('backend')
 
         if (result.updateAvailable === false) {
           return result
@@ -1189,9 +1191,9 @@ let backendUpdateInFlight: Promise<DesktopUpdateApplyResult> | null = null
 let backendUpdateOwner: ResolvedOwner | null = null
 let backendUpdateMeta: { connectionId: string | null; ownerMode: BackendUpdateOwnerMode } | null = null
 let backendUpdateCancelWake: (() => void) | null = null
-/** Backend whose last run the app lost track of. Outlives the dismissed error view.
+/** Backends whose last run the app lost track of. Outlives the dismissed error view.
  *  A failure the backend itself reported is not recorded: a re-run finishes it. */
-let unconfirmedBackendUpdateScope: string | null = null
+const unconfirmedBackendUpdateScopes = new Set<string>()
 
 const CANCELLED_RESULT: DesktopUpdateApplyResult = { ok: false, error: 'cancelled', message: 'Backend update cancelled.' }
 
@@ -1234,6 +1236,8 @@ interface BackendFollowContext {
   owner: ResolvedOwner
   previousVersion?: string
   requestedTargetSha?: string
+  /** Status scope of the backend the run started on; the window may move on. */
+  scopeKey: string
 }
 
 async function resolveFinishedBackendPoll(
@@ -1321,7 +1325,7 @@ async function followBackendUpdate(
   let reconnecting = false
   let observedCancel = isBackendCancelPendingExit(ctx.actionId)
 
-  unconfirmedBackendUpdateScope = null
+  unconfirmedBackendUpdateScopes.delete(ctx.scopeKey)
 
   while (Date.now() < deadline) {
     await waitForBackendPollTick(BACKEND_ACTION_POLL_MS)
@@ -1374,7 +1378,7 @@ async function followBackendUpdate(
   if (hasObservedBackendCancel(observedCancel, ctx.actionId)) { return finishObservedBackendCancel() }
 
   if (last?.exit_code == null) {
-    unconfirmedBackendUpdateScope = backendStatusScopeKey()
+    unconfirmedBackendUpdateScopes.add(ctx.scopeKey)
   }
 
   return failBackendApply(
@@ -1397,6 +1401,7 @@ async function runBackendUpdate(
   options?: ApplyBackendUpdateOptions
 ): Promise<DesktopUpdateApplyResult> {
   const cancelGen = backendWaitCancelGeneration()
+  const scopeKey = backendStatusScopeKey()
   dismissNotification(UPDATE_TOAST_ID)
   clearBackendUpdatePreflight()
   setBackendUpdateWaitOwner(owner, ownerMode)
@@ -1450,7 +1455,8 @@ async function runBackendUpdate(
         name: started.name,
         owner,
         previousVersion,
-        requestedTargetSha
+        requestedTargetSha,
+        scopeKey
       },
       cancelGen
     )
@@ -1460,7 +1466,7 @@ async function runBackendUpdate(
     }
 
     const message = error instanceof Error ? error.message : String(error)
-    unconfirmedBackendUpdateScope = backendStatusScopeKey()
+    unconfirmedBackendUpdateScopes.add(scopeKey)
     $backendUpdateApply.set({
       ...$backendUpdateApply.get(),
       applying: false,
@@ -1625,7 +1631,8 @@ export async function reattachRunningBackendUpdate(): Promise<boolean> {
       actionId: status.action_id,
       applyStartedAtMs: Date.now(),
       name: status.name || 'hermes-update',
-      owner
+      owner,
+      scopeKey: requestKey
     }).finally(() => {
       releaseBackendUpdateInFlight(run)
     })
@@ -1727,7 +1734,7 @@ export function applyEverythingUpdate(options?: ApplyEverythingOptions): Promise
 async function failedBackendIsNowCurrent(): Promise<boolean> {
   const requestKey = backendStatusScopeKey()
 
-  if (unconfirmedBackendUpdateScope !== requestKey) {
+  if (!unconfirmedBackendUpdateScopes.has(requestKey)) {
     return false
   }
 
