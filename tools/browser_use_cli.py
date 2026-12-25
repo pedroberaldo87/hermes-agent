@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional
 from urllib.parse import urlsplit
 
+from bots.desktop import runtime as desktop_runtime
 from hermes_cli import browser_connect
 from hermes_cli.process_identity import (
     own_process_groups, register_child, release_process_group_once_empty, spawn_env, spawned_by_this_process)
@@ -1165,7 +1166,6 @@ def browser_exec(code: str, session: str = "", timeout_s: int = _DEFAULT_TIMEOUT
             owning = schedule(lambda: _own_harness_daemon_until_owned(env), _OWN_DURING_CALL_S)
             stamping = None
             if bot_desktop_browser:  # a long call is still use: the idle stop must not take its screen
-                from bots.desktop import runtime as desktop_runtime
                 stamping = schedule(desktop_runtime.touch_activity, _DESKTOP_STAMP_S)
             try:
                 return {"proc": _run_cli_killing_process_group(cmd, code, env, timeout)}
