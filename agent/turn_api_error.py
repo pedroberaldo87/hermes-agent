@@ -349,7 +349,7 @@ def settle_unrecovered_error(
     # identical resend cannot heal it.
     thinking_spent = (
         classified.reason == FailoverReason.thinking_signature
-        and getattr(_retry, "thinking_sig_retry_visit", None) == route_visit(agent)
+        and _retry.thinking_sig_retry_visit == route_visit(agent)
     )
     _hook_declines_fallback = bool((getattr(classified, "error_context", None) or {}).get("hook_declines_fallback"))
     is_client_error = (
