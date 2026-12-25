@@ -2834,8 +2834,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 rebuild_app = True
                 # A short RetryAfter is Telegram naming the wait: sleep it out here. Failing the whole
                 # connect only brings the same initialize() calls back on the next reconnect cycle.
-                flood = getattr(init_err, "retry_after", None)
-                flood = float(getattr(flood, "total_seconds", lambda: flood)()) if flood is not None else None
+                flood: Any = getattr(init_err, "retry_after", None)  # int, or timedelta on newer PTB
+                flood = flood.total_seconds() if hasattr(flood, "total_seconds") else flood
                 retryable = (flood <= _CONNECT_FLOOD_WAIT_CAP if flood is not None
                              else isinstance(init_err, OSError) or self._looks_like_network_error(init_err))
                 if not retryable or _attempt >= _max_connect - 1:
