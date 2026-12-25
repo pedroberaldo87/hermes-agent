@@ -273,3 +273,22 @@ def test_cloud_upload_file_sends_the_local_bytes_not_the_local_path(tmp_path):
     assert b"".join(base64.b64decode(part) for part in sent) == source.read_bytes()
     assert calls[-1][1]["arguments"][0]["value"] == [{"name": "resume.txt", "chunks": 2, "type": "text/plain"}]
     assert "DOM.setFileInputFiles" not in [method for method, _p in calls]
+
+
+def test_cloud_upload_file_leaves_a_file_only_the_browser_has_to_the_harness(tmp_path):
+    """A download made by the cloud browser is on its disk, not ours: the harness can still name it."""
+    from tools import browser_use_shot as shot
+
+    seen = []
+
+    def harness(selector, path):
+        seen.append((selector, path))
+    harness.__module__ = "browser_harness.helpers"
+    helpers = SimpleNamespace(cdp=None, upload_file=harness, capture_screenshot=None, new_tab=None,
+                              current_tab=None)
+
+    shot.install(helpers, activate=shot.ACTIVATE_ALWAYS)
+    remote_only = str(tmp_path / "downloaded-in-the-browser.pdf")
+    helpers.upload_file("#f", remote_only)
+
+    assert seen == [("#f", remote_only)]

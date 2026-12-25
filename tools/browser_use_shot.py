@@ -141,6 +141,9 @@ def make_upload_file(upload_file: Callable[..., Any], cdp: Callable[..., Any],
             return upload_file(selector, path)
         # DOM.setFileInputFiles names files on the browser's own disk, which does not hold ours.
         paths = [os.fspath(p) for p in (path if isinstance(path, (list, tuple)) else [path])]
+        # No file of ours under any of these names: they mean files the browser downloaded to its own disk.
+        if not any(os.path.exists(p) for p in paths):
+            return upload_file(selector, path)
         if sum(os.path.getsize(p) for p in paths) > _UPLOAD_MAX_BYTES:
             raise RuntimeError(f"upload_file: a cloud browser takes at most {_UPLOAD_MAX_BYTES >> 20} MB per call")
         root = cdp("DOM.getDocument", depth=-1)["root"]["nodeId"]
