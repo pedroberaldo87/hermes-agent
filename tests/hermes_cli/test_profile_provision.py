@@ -382,6 +382,25 @@ def test_a_launch_only_provider_plugin_is_warned_about(launch, typed):
     assert any("launch-only" in warning for warning in result.warnings)
 
 
+@pytest.mark.parametrize("installs_allowed", [True, False])
+def test_a_provider_the_first_chat_installs_is_warned_about_only_when_it_cannot(launch, monkeypatch, installs_allowed):
+    """Copilot left core: a profile that selects it gets the plugin on first use, unless installs are off."""
+    from hermes_cli import default_plugins
+
+    monkeypatch.setattr(default_plugins, "ensure_defaults", lambda **kwargs: (0, {}))
+    monkeypatch.setattr("pm.install.lazy_installs_allowed", lambda: installs_allowed)
+    plugin = launch / "plugins" / "model-providers" / "copilot"
+    plugin.mkdir(parents=True)
+    (plugin / "__init__.py").write_text(
+        "from providers import register_provider\n"
+        "from providers.base import ProviderProfile\n"
+        "register_provider(ProviderProfile(name='copilot', base_url='https://copilot.invalid/v1'))\n",
+        encoding="utf-8")
+    (launch / "config.yaml").write_text("model:\n  default: m\n  provider: copilot\n")
+    result = provision_profile(ProfileCreateRequest(name="work"))
+    assert any("model provider 'copilot'" in warning for warning in result.warnings) is not installs_allowed
+
+
 def test_a_bare_string_model_does_not_break_the_provider_check(launch):
     (launch / "config.yaml").write_text("model: m\n")
     result = provision_profile(ProfileCreateRequest(name="work"))

@@ -338,7 +338,9 @@ def _warn_unloadable_provider(path: Path, name: str, result: ProvisionResult, so
     """Warn when the model written into *path* names a plugin provider only *source* (default: the
     launch profile) can load: provider plugins are discovered per profile."""
     from hermes_cli.config import load_config_readonly
+    from hermes_cli.left_core_migration import provider_left_core
     from hermes_constants import get_hermes_home
+    from pm.install import lazy_installs_allowed
     from providers import get_provider_profile, provider_source
     from tui_gateway.launch_profile_policy import profile_config_scope
     with profile_config_scope(path):
@@ -347,6 +349,8 @@ def _warn_unloadable_provider(path: Path, name: str, result: ProvisionResult, so
         provider = str(model.get("provider") or "").strip().lower() if isinstance(model, dict) else ""
         if not provider or get_provider_profile(provider) is not None:
             return
+        if provider_left_core(provider) and lazy_installs_allowed():
+            return  # Copilot, Gemini: the first chat installs the plugin here (``recover_for_provider``)
     with profile_config_scope(source or get_hermes_home()):
         if get_provider_profile(provider) is None or provider_source(provider) != "user":
             return  # not a plugin of that home (a named custom endpoint, ``auto``, ...)
