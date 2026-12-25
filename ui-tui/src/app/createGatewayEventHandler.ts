@@ -17,7 +17,6 @@ import type { UsageLimit } from '@hermes/shared/plan-usage'
 import { STARTUP_IMAGE, STARTUP_QUERY } from '../config/env.js'
 import { STREAM_BATCH_MS } from '../config/timing.js'
 import { buildSetupRequiredSections, setupRequiredTitle } from '../content/setup.js'
-import { toTranscriptMessages } from '../domain/messages.js'
 import { mergeUsage, usageFromTick } from '../domain/usage.js'
 import { t } from '../i18n/runtime.js'
 import { billingDialogCopy, usageLimitDialog } from '../lib/billingDialog.js'
@@ -46,8 +45,6 @@ import { reportGatewayStartTimeout } from './gatewayStartTimeout.js'
 import type { GatewayEventHandlerContext, NoticeLevel } from './interfaces.js'
 import { applyControlSnapshot } from './loopStatus.js'
 import { getOverlayState, patchOverlayState, SENSITIVE_PROMPTS } from './overlayStore.js'
-import { takePastes } from './pasteStore.js'
-import { markBubbleShown, newlyStartedRows } from './pendingBubbles.js'
 import { flashGoodVibes, flashPet } from './petFlashStore.js'
 import { notePromptSuggestionFrame } from './promptSuggestionStore.js'
 import { createProviderAuthHealthHandler } from './providerAuthHealth.js'
@@ -59,6 +56,7 @@ import {
   switchCanonicalModel
 } from './slash/canonicalSessionControls.js'
 import { loadSlashCatalog, refreshSlashCatalogOnSkillsChange } from './slashCatalog.js'
+import { paintStartedRows } from './startedRows.js'
 import { reportStartupLatency } from './startupLatency.js'
 import { markNextSubmitVoice } from './submissionCore.js'
 import { captureDestination, isCurrentDestination } from './submissionDestination.js'
@@ -702,24 +700,7 @@ function applySessionInfo(payload: unknown, { appendMessage, setHistoryItems, se
 
   let info: SessionInfo = { ...current, ...incoming }
 
-  // A busy-time admission painted no bubble at submit; paint it when the
-  // authority starts it, so it lands after the previous assistant reply.
-  for (const started of newlyStartedRows(current?.pending_submissions, incoming.pending_submissions)) {
-    markBubbleShown(started.input_id)
-
-    // Not typed by a person: paint it as a resumed transcript would (a notice line, or nothing).
-    if (started.display_kind) {
-      toTranscriptMessages([{ role: 'user', text: started.user, display_kind: started.display_kind }]).forEach(msg =>
-        appendMessage(msg)
-      )
-
-      continue
-    }
-
-    // Submitted here: show it as it was typed, chips and their sections.
-    const pastes = started.user ? takePastes(started.user) : undefined
-    appendMessage({ role: 'user', text: pastes?.display ?? started.user, ...(pastes && { pastes: pastes.pastes }) })
-  }
+  paintStartedRows(current?.pending_submissions, incoming.pending_submissions, appendMessage)
 
   // A replayed snapshot can be the only terminal signal after reconnect.
   // Missing running on older gateways must not clear a live turn.
