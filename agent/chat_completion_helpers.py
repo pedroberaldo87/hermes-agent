@@ -33,6 +33,7 @@ from agent.error_classifier import (
     _extract_status_code)
 from agent.sdk_transform_bypass import bypass_chat_sdk_request_transform
 from agent.errors import EmptyStreamError
+from agent.fallback_cooldown import benched_past_retry_wait
 from agent.chat_completion_local import _streams_llamacpp, stale_giveup
 from agent.chat_completion_headers import _chat_completion_capturing_headers
 from agent.chat_completion_stream_monitor import ProbeReceiptKey, ReceiptKey, StreamingWaitMonitor, StreamLifetimeExceeded
@@ -1873,8 +1874,7 @@ def _log_fallback_activated(agent, reason, old_model, old_provider, fb_model, fb
 def _candidate_pool_exhausted(agent, fb_provider: str, fb_model: str) -> bool:
     """True when every credential the candidate would use sits in an exhaustion cooldown longer
     than the retry loop's longest wait (the 600s Retry-After cap): switching to it only fails the
-    turn the same way the primary just did (#89401). A short throttle still gets its chance.
-    A long cooldown is re-checked first: a Codex quota window can reopen early (#159972)."""
+    turn the same way the primary just did (#89401). A short throttle still gets its chance."""
     pool = getattr(agent, "_credential_pool", None)
     if pool is None or (getattr(pool, "provider", "") or "").strip().lower() != fb_provider:
         try:
@@ -1884,10 +1884,7 @@ def _candidate_pool_exhausted(agent, fb_provider: str, fb_model: str) -> bool:
             return False
     if pool is None or not pool.has_credentials() or pool.has_available(model=fb_model):
         return False
-    until = pool.next_available_at(model=fb_model)
-    if until is not None and until - time.time() <= 600:
-        return False
-    return not pool.lift_reopened_cooldowns(model=fb_model)
+    return benched_past_retry_wait(pool, fb_model)
 
 
 def _should_skip_fallback_candidate(agent, fb: dict, fb_key: tuple, fb_provider: str, fb_model: str, unavailable: set) -> bool:

@@ -29,6 +29,15 @@ def _fallback_chain_exhausted(agent, reason: FailoverReason | None) -> bool:
     return False
 
 
+def benched_past_retry_wait(pool, model: str) -> bool:
+    """True when a pool with no available entry for ``model`` stays benched past the 600s wait.
+    A long cooldown is re-checked first: a Codex quota window can reopen early (#159972)."""
+    until = pool.next_available_at(model=model)
+    if until is not None and until - time.time() <= 600:
+        return False
+    return not pool.lift_reopened_cooldowns(model=model)
+
+
 def _provider_reset_delay(reset_at) -> float | None:
     """Seconds until the provider-declared reset, or None when missing/invalid/expired."""
     from agent.credential_pool import _parse_absolute_timestamp
