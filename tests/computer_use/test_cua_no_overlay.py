@@ -228,21 +228,23 @@ class TestEmbeddedDaemonOverlayFlag:
         assert "--no-overlay" in command
 
 
-def test_session_start_hides_the_cursor_with_only_the_accepted_arguments():
-    from tools.computer_use.cua_backend import CuaDriverBackend
-
-    backend = object.__new__(CuaDriverBackend)
+def _session_start_calls(backend_cls, cfg):
+    """The driver calls a session start makes, as ``{tool: arguments}``."""
+    backend = object.__new__(backend_cls)
     backend._session_id = "hermes-test"
     backend._session = MagicMock(_started=True)
     backend._session.call_tool.return_value = {"data": {}, "isError": False}
     backend._session.supports_input_property.return_value = False
     backend._snapshot_tokens, backend._invalidated_indices, backend._write_only_indices = {}, set(), set()
-
-    cfg = {"computer_use": {"no_overlay": True, "max_image_dimension": 0}}
     with patch("hermes_cli.config.load_config", return_value=cfg):
         backend._declare_session()
+    return {c.args[0]: c.args[1] for c in backend._session.call_tool.call_args_list}
 
-    sent = {c.args[0]: c.args[1] for c in backend._session.call_tool.call_args_list}
+
+def test_session_start_hides_the_cursor_with_only_the_accepted_arguments():
+    from tools.computer_use.cua_backend import CuaDriverBackend
+
+    sent = _session_start_calls(CuaDriverBackend, {"computer_use": {"no_overlay": True}})
     assert sent["set_agent_cursor_enabled"] == {"enabled": False, "session": "hermes-test"}
 
 
@@ -251,5 +253,6 @@ def test_a_lent_computer_hides_the_cursor_only_when_configured():
 
     # The host's auto-detection must not decide for the computer being driven.
     for cfg, expected in (({}, False), ({"computer_use": {"no_overlay": True}}, True)):
-        with patch("hermes_cli.config.load_config", return_value=cfg), patch("sys.platform", "darwin"):
-            assert DeviceCuaBackend._overlay_off_wanted(None) is expected
+        with patch("sys.platform", "darwin"):
+            sent = _session_start_calls(DeviceCuaBackend, cfg)
+        assert ("set_agent_cursor_enabled" in sent) is expected
