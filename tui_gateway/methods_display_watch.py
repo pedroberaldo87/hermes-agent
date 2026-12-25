@@ -97,7 +97,7 @@ def _poll_runtime_files() -> None:
             if first:  # seeding: display.status carries the current state
                 continue
             # A sandbox-hosted screen is read through the terminal backend: resolve it from THIS profile.
-            with _session_profile_runtime_scope({"profile_home": None if home == Path(_hermes_home) else str(home)},
+            with _session_profile_runtime_scope({"profile_home": None if home == Path(_hermes_home) else str(home)},  # ty: ignore[unresolved-reference]  # bound by method_ctx
                                                 hydrate_secrets=False):
                 payload = _display_snapshot()
         finally:
@@ -124,7 +124,7 @@ def _poll_idle_screens() -> None:
         try:
             # Without the profile's terminal policy a sandbox lookup falls back to the process env, which
             # holds the launch profile's volumes (#161409).
-            with _session_profile_runtime_scope({"profile_home": None if home == Path(_hermes_home) else str(home)},
+            with _session_profile_runtime_scope({"profile_home": None if home == Path(_hermes_home) else str(home)},  # ty: ignore[unresolved-reference]  # bound by method_ctx
                                                 hydrate_secrets=False):
                 _bd_runtime.stop_if_idle()
         finally:
