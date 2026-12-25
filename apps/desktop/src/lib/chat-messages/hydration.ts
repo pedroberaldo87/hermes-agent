@@ -51,6 +51,7 @@ const CONTEXT_REF_RE = /@(file|folder|url|image|tool|terminal):(?:"[^"\n]+"|'[^'
 // Native ingress persists the image-routing hints followed by one placeholder
 // per flattened image part. Recognize that suffix only, not quoted caption prose.
 const PERSISTED_IMAGE_SUFFIX_RE = /\n\n((?:\[Image attached(?: at)?: [^\n]+\]\n)+)((?:\[screenshot\](?:\n|$))+)$/
+const PERSISTED_IMAGE_REF_TAIL_RE = /(?:\n@image:[^\n]+)+(?:\n\[screenshot\])*\s*$/
 
 function persistedImageRefs(text: string) {
   const suffix = PERSISTED_IMAGE_SUFFIX_RE.exec(text)
@@ -231,8 +232,11 @@ function displayContentForMessage(role: SessionMessage['role'], content: unknown
 
   if (!marker || marker.index === undefined) {
     const unwarned = textContent.replace(CONTEXT_WARNINGS_MARKER_RE, '')
+    // The desktop's gateway stores `@image:` lines instead of the hint suffix. With a context block
+    // the ref hoist below rescues them; on this path nothing else does.
+    const images = imageSuffix || (PERSISTED_IMAGE_REF_TAIL_RE.exec(textContent)?.[0] ?? '')
 
-    return (unwarned === textContent ? textContent : unwarned.trim() + imageSuffix).trim()
+    return (unwarned === textContent ? textContent : unwarned.trim() + images).trim()
   }
 
   const visibleText = textContent.slice(0, marker.index).replace(CONTEXT_WARNINGS_MARKER_RE, '').trim()

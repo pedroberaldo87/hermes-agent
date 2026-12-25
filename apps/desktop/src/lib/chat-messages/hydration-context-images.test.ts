@@ -42,4 +42,21 @@ describe('toChatMessages with images and an @url context block', () => {
     expect(message.attachmentRefs).toEqual(['@image:/tmp/a.png'])
     expect(text).toBe('Compare this with @url:https://example.com')
   })
+
+  it('keeps the `@image:` lines the desktop gateway stores after a warning', () => {
+    const content = [
+      'Compare this with @url:https://example.com',
+      '',
+      '--- Context Warnings ---',
+      '- @url:https://example.com: no content extracted',
+      '@image:/tmp/a.png',
+      '[screenshot]'
+    ].join('\n')
+
+    const [message] = toChatMessages([{ content, role: 'user', timestamp: 100 }] as never)
+    const text = message.parts.map(part => ('text' in part ? part.text : '')).join('')
+
+    expect(message.attachmentRefs).toEqual(['@image:/tmp/a.png'])
+    expect(text.trim()).toBe('Compare this with @url:https://example.com')
+  })
 })
