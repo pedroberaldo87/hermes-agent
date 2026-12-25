@@ -33,10 +33,8 @@ async def test_stream_disconnect_before_any_text_closes_the_stored_turn():
     stream_q.put_nowait(("__tool_started__", {
         "tool_call_id": "call_1", "name": "terminal", "arguments": {"command": "sleep 20"}}))
 
-    async def _agent_coro():
-        await asyncio.sleep(10)
-
-    agent_task = asyncio.ensure_future(_agent_coro())
+    release = asyncio.Event()  # the agent is still busy in its tool when the client leaves
+    agent_task = asyncio.ensure_future(release.wait())
     response_id = f"resp_{uuid.uuid4().hex[:28]}"
 
     with patch.object(api_mod.web, "StreamResponse", return_value=_DisconnectingStreamResponse()):
@@ -55,6 +53,7 @@ async def test_stream_disconnect_before_any_text_closes_the_stored_turn():
             store=True,
             session_id=None,
         )
+    release.set()
 
     history = adapter._response_store.get(response_id)["conversation_history"]
     assert [m["role"] for m in history] == ["user", "assistant"]
