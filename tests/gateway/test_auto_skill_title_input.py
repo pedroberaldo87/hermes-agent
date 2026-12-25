@@ -108,7 +108,7 @@ async def test_gateway_titles_original_request_without_changing_model_input(tmp_
     try:
         with pytest.raises(_TurnObserved):
             await runner._handle_message_with_agent(event, source, entry.session_key, 1)
-        assert len(title_inputs) == 1
+        assert title_inputs == [f'[Replying to: "{quote}"]\n\n{typed}' if quote else typed]
         assert title_requests == [titled]
         # Both independent per-turn carriers must survive the gateway/facade/loop
         # handoff: title text must not displace upstream memory author attribution.
