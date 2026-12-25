@@ -573,8 +573,8 @@ def execute(frame, channel, controls_in=None):
                 # execution (agent/runtime_session_child.py) and retires with it.
                 enabled_toolsets=list(policy.toolsets), max_iterations=policy.max_turns,
                 reasoning_config=policy.reasoning_config,
-                # ``tool`` / ``oneshot`` / ``gui`` are storage labels, not agent platforms (session_policy.SURFACES).
-                platform=policy.platform if policy.source in ('tool', 'oneshot', 'gui') else policy.source,
+                # ``tool`` / ``oneshot`` are storage labels for a CLI-surface agent (session_policy.SURFACES).
+                platform=policy.platform if policy.source in ('tool', 'oneshot') else policy.source,
                 gateway_session_key=frame['route'], user_id=frame['user_id'], chat_id=frame['chat_id'],
                 skip_context_files=policy.ignore_rules, load_soul_identity=not policy.ignore_rules,
                 skip_memory=policy.ignore_rules, skip_background_review=True, quiet_mode=True,

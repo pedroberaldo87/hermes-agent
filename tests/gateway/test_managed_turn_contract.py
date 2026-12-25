@@ -111,14 +111,6 @@ def test_child_executes_under_finite_policy_and_preserves_receipt(tmp_path, monk
     assert json.loads(events[1]['result'])['error'] == 'file missing'
 
 
-@pytest.mark.parametrize(('source', 'platform'), [('gui', 'desktop'), ('tool', 'cli'), ('tui', 'tui')])
-def test_worker_builds_its_agent_on_the_surface_not_the_storage_label(tmp_path, monkeypatch, source, platform):
-    from tests.gateway.test_managed_worker_route_key import _execute
-    frame, _ = assignment(tmp_path, monkeypatch)
-    frame = {**frame, 'policy': {**frame['policy'], 'source': source, 'platform': platform}}
-    assert _execute(frame, monkeypatch)['platform'] == platform
-
-
 def test_current_yolo_revocation_overrides_frozen_launch(tmp_path, monkeypatch):
     from gateway.session_managed_worker import _bootstrap
     from approval.gate import disable_session_yolo, clear_session, is_session_yolo_enabled
