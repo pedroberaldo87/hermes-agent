@@ -663,7 +663,7 @@ def resolve_or_defer_to_caller(resolve, **kwargs):
         current = api_execution.get()
         options = current['settings'] if current else {}
         named = options.get('requested_provider') or (options.get('route') or {}).get('provider')
-        if not named or not any(is_rate_limited_auth_error(error) for error in (exc, exc.__cause__) if error):
+        if not named or not any(is_rate_limited_auth_error(error) for error in (exc, exc.__cause__) if isinstance(error, Exception)):
             raise
         return _resolve_gateway_model(), {}, exc
 
