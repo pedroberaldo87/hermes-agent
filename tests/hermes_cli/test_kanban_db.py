@@ -2013,3 +2013,19 @@ def test_summary_only_completion_records_a_result_and_archived_cards_accept_a_ba
         assert kb.archive_task(conn, task_id)
         assert kb.edit_task(conn, task_id, result="backfilled reason")
         assert kb.get_task(conn, task_id).result == "backfilled reason"
+
+
+def test_reopening_drops_a_copied_result_but_keeps_an_explicit_one(kanban_home):
+    with kbc.connect() as conn:
+        parent = kb.create_task(conn, title="parent")
+        copied = kb.create_task(conn, title="copied", parents=[parent])
+        explicit = kb.create_task(conn, title="explicit", parents=[parent])
+        assert kb.complete_task(conn, parent, result="done")
+        assert kb.complete_task(conn, copied, summary="first attempt")
+        assert kb.complete_task(conn, explicit, summary="notes", result="written by hand")
+        assert kb.get_task(conn, copied).result == "first attempt"
+
+        kb.invalidate_descendants_for_parent_reopen(conn, parent, author="operator")
+
+        assert kb.get_task(conn, copied).result is None
+        assert kb.get_task(conn, explicit).result == "written by hand"

@@ -3586,6 +3586,20 @@ def reopen_review_task(conn: sqlite3.Connection, task_id: str) -> bool:
         return True
 
 
+def _drop_copied_result(conn: sqlite3.Connection, task_id: str) -> None:
+    """A result copied from the summary belongs to that completion: clear it when the card is
+    reopened, so it cannot satisfy the empty-completion gate (which would then store NULL) on the
+    next run. A ``result`` the caller wrote, at completion or by backfill, is kept. Runs inside
+    the caller's txn."""
+    row = conn.execute(
+        "SELECT payload FROM task_events WHERE task_id = ? AND (kind = 'completed' "
+        "OR (kind = 'edited' AND payload LIKE '%\"result_len\"%')) ORDER BY id DESC LIMIT 1",
+        (task_id,),
+    ).fetchone()
+    if _json_dict(_row_get(row, "payload")).get("result_from_summary"):
+        conn.execute("UPDATE tasks SET result = NULL WHERE id = ?", (task_id,))
+
+
 def invalidate_descendants_for_parent_reopen(
     conn: sqlite3.Connection, task_id: str, *, author: str,
 ) -> dict[str, Any]:
@@ -3648,6 +3662,8 @@ def invalidate_descendants_for_parent_reopen(
                 "claim_lock = NULL, claim_expires = NULL, worker_pid = NULL, worker_started_at = NULL, "
                 "current_run_id = NULL, consecutive_failures = 0 WHERE id = ?", (row["id"],),
             )
+            if previous_status == "done":
+                _drop_copied_result(conn, row["id"])
             entry = {
                 "id": row["id"], "prior_status": previous_status,
                 "new_status": "todo", "resume_status": resume_status,
