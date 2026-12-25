@@ -749,14 +749,16 @@ def _sessions_repair(_engine: HermesConsoleEngine, args: list[str]) -> int | Non
     if reason is None:
         print(f"{db_path} opens cleanly; no repair needed.")
         return
-    if drift_only and admin.session_row_counts() is not None:  # None: a history table is lost or unreadable
+    # None: a history table is lost or unreadable. drift_only already rules out AdminUnsupported.
+    if drift_only and admin.session_row_counts() is not None:  # ty: ignore[missing-union-attribute]
         print(f"{db_path} opens, but its schema is older than this build (not damaged): {reason}")
     else:
         print(f"{db_path} does not open cleanly: {reason}")
     if ns.check_only:
         return 1  # _capture_output turns a non-zero status into a ConsoleCommandError carrying the printed reason
     writer = open_store_admin(db_path, read_only=False)
-    repair = writer.repair_declarative_schema if drift_only else writer.repair_schema
+    # Same file and provider as `admin`, which answered the probe, so never AdminUnsupported here.
+    repair = writer.repair_declarative_schema if drift_only else writer.repair_schema  # ty: ignore[missing-union-attribute]
     report = repair(backup=not ns.no_backup)
     if not report.get("repaired"):
         raise ConsoleCommandError(f"Repair failed: {report.get('error')}")
