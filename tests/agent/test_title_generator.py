@@ -1019,3 +1019,21 @@ def test_derived_title_looks_past_the_gateway_reply_wrapper(typed, expected):
     opener = f'[Replying to your previous message: "Redesign the pet data backup"]\n\n{typed}'
 
     assert derive_title(opener) == expected
+
+
+def test_reply_quote_holding_the_closing_marker_is_not_read_as_typed_text():
+    quote = 'Use TAGS = ["a"]\n\nthen run the sync'
+    opener = f'[Replying to your previous message: "{quote}"]\n\ngo'
+
+    assert derive_title(opener) == 'Use TAGS = ["a"]'
+
+
+def test_derived_title_names_the_skill_command_sent_as_a_reply():
+    scaffold = (
+        '[IMPORTANT: The user has invoked the "work" skill, indicating they want you to follow its instructions. '
+        "The full skill content is loaded below.]\n\nDo the work.\n\n"
+        "The user has provided the following instruction alongside the skill invocation: fix the title leak"
+    )
+    opener = f'[Replying to your previous message: "Redesign the pet data backup"]\n\n{scaffold}'
+
+    assert derive_title(opener) == "/work — fix the title leak"

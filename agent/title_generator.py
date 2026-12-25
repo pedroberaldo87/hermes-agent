@@ -180,7 +180,7 @@ _REPLY_POINTER_RE = re.compile(
 )
 _CRON_HEADER_RE = re.compile(r"\A\s*\[Cron delivery: [^\n]*\]\n")
 # A reply this short ("go", "Do it.") names no topic; the quoted message does.
-_MIN_TOPIC_WORDS = 4
+MIN_TOPIC_WORDS = 4
 
 
 def _unwrap_gateway_opener(text: str) -> str:
@@ -188,9 +188,14 @@ def _unwrap_gateway_opener(text: str) -> str:
     match = _REPLY_POINTER_RE.match(text)
     if not match:
         return _CRON_HEADER_RE.sub("", text)
-    typed = text[match.end():].strip()
-    quoted = _CRON_HEADER_RE.sub("", match.group(1)).strip()
-    if quoted and len(typed.split()) < _MIN_TOPIC_WORDS:
+    quoted, typed = match.group(1), text[match.end():]
+    # A quoted code reply may itself hold '"]' and a blank line. A short reply cannot, so it follows the last one.
+    head, marker, tail = typed.rpartition('"]\n\n')
+    if marker and len(tail.split()) < MIN_TOPIC_WORDS:
+        quoted, typed = f"{quoted}{marker}{head}", tail
+    typed = typed.strip()
+    quoted = _CRON_HEADER_RE.sub("", quoted).strip()
+    if quoted and len(typed.split()) < MIN_TOPIC_WORDS:
         return f"{quoted}\n{typed}"
     return typed
 
@@ -346,13 +351,15 @@ def _summarize_user_message(user_message: str) -> str:
     """Text worth titling: describe a ``/skill`` invocation (it embeds the whole skill body), then strip wrappers."""
     if not user_message:
         return ""
+    # Unwrap first: a skill command sent as a reply carries the pointer in front of its scaffolding.
+    text = _unwrap_gateway_opener(user_message)
     described = None
     try:
         from session_rules.turns import describe_skill_invocation
-        described = describe_skill_invocation(user_message)
+        described = describe_skill_invocation(text)
     except Exception:
         logger.debug("Skill-scaffolding summary failed; titling raw", exc_info=True)
-    return strip_control_wrappers(_unwrap_gateway_opener(user_message) if described is None else described)
+    return strip_control_wrappers(text if described is None else described)
 
 
 def build_title_input(user_message: str, title_preview: str | None = None) -> str:
