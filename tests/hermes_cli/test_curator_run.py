@@ -33,7 +33,7 @@ def test_run_defaults_to_synchronous(monkeypatch, capsys):
 
 
 def test_dry_run_hint_does_not_promise_to_apply_the_report(monkeypatch, capsys):
-    import agent.curator as curator
+    from agent import curator
     import hermes_cli.curator as curator_cli
 
     monkeypatch.setattr(curator, "is_enabled", lambda: True)
