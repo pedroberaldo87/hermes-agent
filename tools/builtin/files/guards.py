@@ -295,8 +295,7 @@ def _request_protected_instruction_approval(reasons: list[str], task_id: str = "
 
     try:
         import approval.gate as _approval
-        from approval.context import (
-            _fire_approval_hook, _is_single_query_approval_context, get_current_session_key)
+        from approval.context import _fire_approval_hook, get_current_session_key
         from approval.gateway_wait import _await_gateway_decision
         from approval.prompt import prompt_dangerous_approval
     except Exception:
@@ -310,7 +309,7 @@ def _request_protected_instruction_approval(reasons: list[str], task_id: str = "
         return refusal
     # A finite turn (``chat -q`` / ``-z``) over the daemon has a notifier but nobody to answer: the
     # viewer detaches on the first prompt and the session stays wedged behind it. Fail closed here.
-    if _is_single_query_approval_context():
+    if _approval._is_single_query_approval_context():
         return blocked.format(why=_NO_HUMAN)
     notify_cb = _approval._gateway_notify_cb(session_key)
 
