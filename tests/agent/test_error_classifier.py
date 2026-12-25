@@ -213,6 +213,17 @@ class TestClassifyApiError:
         context = _pool_error_context(None, result, {})
         assert pool_failure_reason(result.reason, context, result.billing_unverified) == "rate_limit"
 
+    @pytest.mark.parametrize("feature", ["fast mode", "long context requests"])
+    def test_anthropic_429_feature_sold_on_usage_credits_does_not_condemn_the_model(self, feature):
+        message = f"Usage credits are required for {feature}."
+        e = MockAPIError(message, status_code=429, body={"type": "error", "error": {
+            "type": "rate_limit_error",
+            "message": message,
+            "details": {"error_code": "credits_required", "exhausted_included_allowance": False},
+        }})
+        result = classify_api_error(e, provider="anthropic", model="claude-opus-5")
+        assert result.reason == FailoverReason.rate_limit
+
     @pytest.mark.parametrize("spelling", [
         "resource exhausted",
         "RESOURCE_EXHAUSTED",
