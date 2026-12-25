@@ -45,8 +45,6 @@ def cmd_status(args: argparse.Namespace) -> int:
             if len(wd) > 60:
                 wd = "…" + wd[-59:]
             state = "live" if p.get("exists") else "orphan"
-            if p.get("skip_reason"):
-                state += f" (not snapshotted: {p['skip_reason']})"
             print(f"  {wd:<60}  {p.get('commits', 0):>7}  {_fmt_age(p.get('last_touch')):>12}  {state}")
 
     legacy = info.get("legacy_archives", [])

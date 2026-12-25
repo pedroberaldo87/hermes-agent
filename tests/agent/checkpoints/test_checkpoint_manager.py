@@ -720,7 +720,7 @@ class TestDirFileCount:
         assert _dir_file_count(work_dir) == 6
         assert mgr.ensure_checkpoint(work_dir, "before_edit") is False
 
-    def test_oversize_skip_is_warned_once_and_shown_in_status_until_it_clears(
+    def test_oversize_skip_is_warned_once_per_directory(
         self, mgr, work_dir, monkeypatch, caplog
     ):
         monkeypatch.setattr("agent.checkpoints.manager._MAX_FILES", 1)
@@ -730,12 +730,8 @@ class TestDirFileCount:
 
         warnings = [r for r in caplog.records if "Checkpoints disabled for" in r.getMessage()]
         assert len(warnings) == 1
-        assert store_status()["projects"][0]["skip_reason"] == "more than 1 files"
-
-        monkeypatch.setattr("agent.checkpoints.manager._MAX_FILES", 50)
-        mgr.new_turn()
-        assert mgr.ensure_checkpoint(str(work_dir), "before_edit") is True
-        assert store_status()["projects"][0]["skip_reason"] is None
+        assert warnings[0].levelname == "WARNING"
+        assert "more than 1 files" in warnings[0].getMessage()
 
 
 class TestSnapshotScopeGuards:

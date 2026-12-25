@@ -528,7 +528,6 @@ def store_status(checkpoint_base: Optional[Path] = None) -> dict:
                     "created_at": meta.get("created_at"),
                     "last_touch": meta.get("last_touch"),
                     "commits": commits,
-                    "skip_reason": meta.get("skip_reason"),
                 })
     out["project_count"] = len(out["projects"])
 

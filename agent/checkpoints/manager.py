@@ -755,22 +755,6 @@ def _touch_project(store: Path, working_dir: str) -> None:
         logger.debug("Could not update project metadata %s: %s", meta_path, exc)
 
 
-def _record_skip_reason(store: Path, working_dir: str, reason: Optional[str]) -> None:
-    """Keep (or with ``None`` drop) why this project is not being snapshotted."""
-    meta_path = _project_meta_path(store, _project_hash(working_dir))
-    try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
-        if not isinstance(meta, dict) or meta.get("skip_reason") == reason:
-            return
-        if reason is None:
-            del meta["skip_reason"]
-        else:
-            meta["skip_reason"] = reason
-        meta_path.write_text(json.dumps(meta), encoding="utf-8")
-    except (OSError, ValueError) as exc:
-        logger.debug("Could not update project metadata %s: %s", meta_path, exc)
-
-
 def _list_projects(store: Path) -> list[dict]:
     """Return all registered projects under the store."""
     projects_dir = store / _PROJECTS_DIRNAME
@@ -1566,9 +1550,8 @@ class CheckpointManager:
     # Internal
     # ------------------------------------------------------------------
 
-    def _note_oversize_skip(self, store: Path, working_dir: str) -> None:
-        """Record why ``working_dir`` gets no snapshot, and warn about it."""
-        _record_skip_reason(store, working_dir, f"more than {_MAX_FILES} files")
+    def _warn_oversize_skip(self, working_dir: str) -> None:
+        """Warn that ``working_dir`` is too large to be snapshotted."""
         # Once per directory per manager: ``_take`` runs again on every turn.
         if working_dir not in self._warned_oversize_dirs:
             self._warned_oversize_dirs.add(working_dir)
@@ -1590,9 +1573,8 @@ class CheckpointManager:
 
         # Quick size guard — don't try to snapshot enormous directories
         if _dir_file_count(working_dir) > _MAX_FILES:
-            self._note_oversize_skip(store, working_dir)
+            self._warn_oversize_skip(working_dir)
             return False
-        _record_skip_reason(store, working_dir, None)
 
         dir_hash = _project_hash(working_dir)
         index_file = _index_path(store, dir_hash)
