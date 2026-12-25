@@ -282,9 +282,9 @@ class SSHEnvironment(BaseEnvironment):
     def _ssh_remote_hashes(self, remote_paths: list[str]) -> dict[str, str]:
         """sha256 of each path that exists on the remote. Paths travel on stdin (no argv limit); a
         missing file, or a remote without ``sha256sum``, just yields no entry."""
-        result = subprocess.run(  # noqa: subprocess-stdin — input= gives the child its own pipe
+        result = subprocess.run(  # input= gives the child its own pipe; noqa: subprocess-stdin
             self._build_ssh_command() + ["xargs -0 sha256sum -- 2>/dev/null"], input="\0".join(remote_paths),
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
         hashes = {}
         for line in result.stdout.splitlines():
             digest, sep, path = line.partition("  ")

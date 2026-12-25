@@ -360,7 +360,7 @@ class FileSyncManager:
         try:
             remote = self._remote_hashes_fn(paths)
         except Exception as exc:
-            logger.debug("file_sync: remote hash listing failed, uploading everything: %s", exc)
+            logger.debug("file_sync: remote hash listing failed, uploading everything: %s", exc, exc_info=True)
             return
         self._pushed_hashes.update({p: remote[p] for p in paths if p in remote})
 
