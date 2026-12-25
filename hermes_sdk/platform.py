@@ -149,7 +149,7 @@ def strip_silence_marker(text: str) -> str:
     """Drop a silence marker on the last line of a real reply. A bare marker stays as it is."""
     from gateway.response_filters import strip_trailing_silence_marker
 
-    return str(strip_trailing_silence_marker(text))
+    return str(strip_trailing_silence_marker(text, leading=False))
 
 
 @record(frozen=True, slots=True, kw_only=True)
