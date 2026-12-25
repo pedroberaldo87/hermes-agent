@@ -446,6 +446,82 @@ async def test_an_attachment_dropped_in_staging_marks_the_delivery_incomplete():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("ends", ["cancelled", "uncommitted"])
+async def test_a_drain_turn_whose_reply_never_goes_out_keeps_its_bubbles(tmp_path, monkeypatch, ends):
+    """No adapter task awaits the turn, and it is cancelled or its settlement is lost."""
+    from gateway import run_turn_bubble_cleanup as cleanup, session_ingress, session_settlement_recovery
+    from gateway.config import GatewayConfig
+    from gateway.session import SessionStore
+    from gateway.session_authority import LiveSession, initialize_session_authority
+    from gateway.session_contract import SessionRef, Submission
+    from gateway.session_controls import AuthorityConnection
+    from tests.fixtures.storage_seed import seed_session
+    from tests.waiting import async_wait_until
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    store = SessionStore(tmp_path / "sessions", GatewayConfig())
+    adapter = CleanupCaptureAdapter()
+    source = SessionSource(platform=Platform.TELEGRAM, chat_id="-1001")
+    runner = SimpleNamespace(
+        _session_db=store.persistence, session_store=store, _draining=False, _handle_message=None,
+        _adapter_for_source=lambda _source: adapter)
+
+    async def execute(owner, ref, row):
+        cleanup.register_bubble_cleanup({"final_response": "done"}, SimpleNamespace(
+            _cleanup_adapter=adapter, _cleanup_msg_ids=["1", "2"], session_key="k", _cleanup_progress=True,
+            source=source, run_generation=None))
+        session_ingress._take_post_delivery(owner, row["admission_id"], SimpleNamespace(source=source), "k")
+        if ends == "cancelled":
+            raise asyncio.CancelledError
+        return "done"
+
+    async def lose_the_write(*_args):
+        raise OSError("settlement write failed")
+
+    monkeypatch.setattr("gateway.session_finite.execute_finite_admission", execute)
+    monkeypatch.setattr(session_settlement_recovery, "settle_with_retry", lose_the_write)
+    seed_session(store.persistence, "s", "telegram")
+    try:
+        authority = await initialize_session_authority(runner, profile_id="p", instance_id="owner-1")
+        authority.sessions["s"] = live = LiveSession(source, "s")
+        peer = SimpleNamespace(write=lambda _frame: True)
+        actor = AuthorityConnection(authority, peer, {"user_id": "human"}).actor
+        await authority.submit(actor, Submission("head", SessionRef("p", "s"), {"text": "HEAD"}, "queue"))
+        await async_wait_until(lambda: live.task is not None and live.task.done(), what="drain ended")
+        assert authority.post_delivery == {} and adapter._post_delivery_callbacks == {}  # the slot was fired
+        assert adapter.deleted == []
+    finally:
+        store.close_all_db_handles()
+
+
+@pytest.mark.asyncio
+async def test_a_pause_notice_sent_in_place_of_the_reply_is_an_incomplete_delivery():
+    """The adapter task awaiting a lost turn sends a notice, which must not clean up the turn's bubbles."""
+    from gateway.platforms.base import MessageEvent
+    from gateway.platforms.base_post_delivery import delivery_verdict
+    from gateway.session_contract import SessionRef
+    from gateway.session_ingress import admit_message
+    from persistence.core.errors import AuthorityRefusal
+
+    source = SessionSource(platform=Platform.TELEGRAM, chat_id="-1001")
+    refused = asyncio.get_running_loop().create_future()
+    refused.set_exception(AuthorityRefusal("unknown_execution"))
+
+    async def admit_native(_event):
+        return SimpleNamespace(admission_id="a", status="queued", ref=SessionRef("p", "s"))
+
+    started = SimpleNamespace(status="started", outcome=None)
+    authority = SimpleNamespace(
+        admit_native=admit_native, native_waiters=set(), waiters={"a": refused},
+        persistence=SimpleNamespace(admissions=SimpleNamespace(get=lambda **_kw: started)),
+        sessions={"s": SimpleNamespace(source=source, pause_notified=False, pause_notified_at=0.0)})
+    with delivery_verdict() as verdict:
+        notice = await admit_message(authority, MessageEvent(text="hi", source=source))
+    assert "/discard" in notice
+    assert verdict.incomplete
+
+
+@pytest.mark.asyncio
 async def test_hung_sender_delays_the_followup_by_at_most_the_cap(monkeypatch):
     """A sender whose cancel-time flush never returns holds the handoff for the cap, not forever."""
     from gateway import run_turn_bubble_cleanup as cleanup

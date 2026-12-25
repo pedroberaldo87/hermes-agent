@@ -115,6 +115,8 @@ async def admit_message(authority, event):
     try:
         return await asyncio.shield(waiter)
     except AuthorityRefusal as exc:
+        from gateway.platforms.base_post_delivery import withhold_current_delivery
+        withhold_current_delivery()  # what this task sends now is a notice, not the turn's reply
         row = admissions.get(admission_id=receipt.admission_id)
         if row is not None and row.status == 'terminal':
             # The drain refused this head (``_refuse_head``): cancelled, not saved behind a pause.
@@ -247,6 +249,16 @@ def _hand_back_post_delivery(authority, admission_id):
     if taken is not None:
         slots, route, entry = taken[:3]
         slots.setdefault(route, entry)
+
+
+def withhold_delivery(authority, admission_id):
+    """No reply goes out for this turn (cancelled, lost or discarded): the callbacks
+    ``fire_post_delivery`` runs next see an incomplete delivery. A native waiter's adapter task
+    keeps its own verdict (``admit_message``)."""
+    if admission_id in _registry(authority, 'post_delivery') and admission_id not in authority.native_waiters:
+        from gateway.platforms.base_post_delivery import DeliveryVerdict
+        verdict = _registry(authority, 'delivery_verdicts')[admission_id] = DeliveryVerdict()
+        verdict.incomplete = True
 
 
 async def fire_post_delivery(authority, admission_id):

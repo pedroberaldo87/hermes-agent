@@ -36,6 +36,12 @@ def current_delivery_verdict() -> DeliveryVerdict | None:
     return _delivery_verdict.get()
 
 
+def withhold_current_delivery() -> None:
+    """The current task will not deliver the turn's reply (it may still send a notice)."""
+    if (verdict := _delivery_verdict.get()) is not None:
+        verdict.incomplete = True
+
+
 def begin_delivery_verdict() -> DeliveryVerdict:
     """Start a verdict for a task that delivers one reply and then ends."""
     verdict = DeliveryVerdict()

@@ -434,7 +434,8 @@ async def settle_and_deliver(authority, live, ref, row, response, outcome):
                 # Uncommitted (unknown or discarded): the user is not told an answer the FIFO lost.
                 authority.pending_deliveries.pop(admission_id, None)
                 drop_producer_turn(authority, admission_id)
-                from gateway.session_ingress import fire_post_delivery
+                from gateway.session_ingress import fire_post_delivery, withhold_delivery
+                withhold_delivery(authority, admission_id)
                 await fire_post_delivery(authority, admission_id)
             from gateway.session_ingress import waiter_replies
             waiter_replies(authority).pop(admission_id, None)
@@ -512,7 +513,8 @@ async def run_claimed_admission(authority, ref, live, row, *, resume=None):
         authority.deferred_resets.pop(live.route, None)
         if isinstance(exc, ManagedWorkerHandedOff):
             raise  # The next owner will settle and deliver it.
-        from gateway.session_ingress import fire_post_delivery
+        from gateway.session_ingress import fire_post_delivery, withhold_delivery
+        withhold_delivery(authority, admission_id)
         await fire_post_delivery(authority, admission_id)  # cancelled mid-turn: as an adapter task's finally
         if isinstance(exc, ManagedExecutionUnknown):
             return live.rescan  # a wake since the pause (a /discard) found this drain still running
