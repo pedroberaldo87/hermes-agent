@@ -38,6 +38,7 @@ from gateway.relay.egress import (
     is_egress_decline,
     log_decline,
 )
+from gateway.relay.interrupt_inbound import RelayInterruptMixin
 from gateway.relay.media import RelayMediaClient
 from gateway.relay.transport import RelayCredentialsMissing, RelayTransport
 from datetime import UTC
@@ -117,7 +118,7 @@ def _profile_from_session_key(session_key: str) -> Optional[str]:
     return None if profile == "default" else profile
 
 
-class RelayAdapter(RelayAuthLifecycleMixin, RelayDiscordInteractionMixin, BasePlatformAdapter):
+class RelayAdapter(RelayAuthLifecycleMixin, RelayDiscordInteractionMixin, RelayInterruptMixin, BasePlatformAdapter):
     """Generic relay adapter advertising a connector-negotiated capability profile."""
 
     # The connector splits to max_message_length (never pre-truncate); its result cannot report a lost chunk.
@@ -1089,35 +1090,6 @@ class RelayAdapter(RelayAuthLifecycleMixin, RelayDiscordInteractionMixin, BasePl
         if per_platform is not None:
             return bool(getattr(per_platform, "supports_inchannel_continuable", False))
         return bool(self.supports_inchannel_continuable)
-
-    async def on_interrupt(self, session_key: str, chat_id: str) -> None:
-        """Bridge a connector-delivered /stop into the per-session interrupt path.
-
-        A running turn this adapter answers is stopped by the /stop core; the hard interrupt also ends
-        a foreground approval wait."""
-        runner = self.gateway_runner
-        state = runner._peek_session_state(session_key) if runner is not None and session_key else None
-        source = getattr(state.turn.event, "source", None) if state is not None and state.turn.agent else None
-        if source is None or runner._delivery_adapter_for(source) is not self:
-            await self.interrupt_session_activity(session_key, chat_id)
-            return
-
-        from gateway.session_authority import route_order
-        arrival = next(route_order)  # read order of this frame: input read after it stays queued
-
-        async def _stop() -> None:
-            from gateway.run import _INTERRUPT_REASON_STOP
-            with runner._profile_scope_for_source(source):
-                # As /stop: cancel the chat's queued input and stop the authority's claimed turn first.
-                await runner._hm_stop_owner_turn(session_key, arrival=arrival)
-                await runner._interrupt_and_clear_session(
-                    session_key, source, interrupt_reason=_INTERRUPT_REASON_STOP,
-                    invalidation_reason="relay_interrupt_inbound")
-
-        # Off the WS reader: the stop awaits sends whose results only that reader delivers.
-        task = asyncio.create_task(_stop())
-        self._background_tasks.add(task)
-        task.add_done_callback(self._background_tasks.discard)
 
     async def disconnect(self) -> None:
         # The runner wraps this call in wait_for(adapter disconnect budget). Monitor
