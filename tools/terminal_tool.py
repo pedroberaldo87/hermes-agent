@@ -51,8 +51,7 @@ from terminal_backends.lifecycle import (
 from terminal_backends.config import (
     _is_container_backend, _is_host_cwd, _is_mounted_host_cwd, _is_unusable_container_cwd,
     _is_windows_drive_path, _parse_env_var, _plugin_env_flag, _quiet, _safe_getcwd, _tenv, _tenv_bool,
-    _terminal_timeout,
-    _in_sandbox_home, coerce_ssh_remote_cwd, home_profile_name, profile_container_key,
+    _in_sandbox_home, coerce_ssh_remote_cwd, home_profile_name, profile_container_key, _terminal_timeout,
     translate_mounted_host_path,
 )
 from terminal_backends.docker_mount_guard import is_within_host_dir
