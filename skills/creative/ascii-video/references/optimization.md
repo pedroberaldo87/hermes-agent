@@ -478,6 +478,7 @@ noise = np.repeat(np.repeat(noise, 2, axis=0), 2, axis=1)[:H, :W]
 ### Worker Architecture
 
 ```python
+import os
 import tempfile
 
 hw = detect_hardware()
@@ -485,7 +486,8 @@ N_WORKERS = hw["workers"]
 
 # Batch splitting (for non-clip architectures)
 batch_size = (n_frames + N_WORKERS - 1) // N_WORKERS
-segments_dir = tempfile.mkdtemp(prefix="segments_", dir=workdir)  # fresh per run
+# Fresh per run. Absolute, because ffmpeg resolves concat entries from the list file's folder.
+segments_dir = tempfile.mkdtemp(prefix="segments_", dir=os.path.abspath(workdir))
 batches = [(i, start, min(start + batch_size, n_frames), features,
             os.path.join(segments_dir, f"seg_{i:06d}.mp4"))  # one file per batch
            for i, start in enumerate(range(0, n_frames, batch_size))]
