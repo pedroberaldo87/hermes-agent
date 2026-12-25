@@ -533,12 +533,14 @@ DANGEROUS_PATTERNS = [
     (r'\brm\s+-[^\s]*r', "recursive delete"),
     (r'\brm\s+--recursive\b', "recursive delete (long flag)"),
     # GNU rm permutes options, so flags may FOLLOW operands (`rm build/ -rf`). The operand run
-    # cannot cross a command separator (so `rm foo | grep -r` is not attributed to rm), a quote,
+    # cannot cross a command separator (so `rm foo | grep -r` is not attributed to rm), a stray quote,
     # or a bare ` -- ` end-of-options (after which `-rf` is a literal filename). The flag token
     # must follow whitespace so the `r` in long options like `--registry` does not count.
-    # A quoted operand is crossed whole. Its opening quote must follow whitespace, so the quote that
-    # CLOSES prose (`echo "rm"; ls "x" -r`) does not open a run across the separator.
-    (r'\brm\s+(?!--(?:\s|$))(?:(?!\s--(?:\s|$))(?:(?<=\s)(?:"(?:\\.|[^"\\\n])*"|\'[^\'\n]*\')|[^\n"\';|&]))*\s'
+    # A quoted operand is crossed whole. A quote glued to a word (`build/"a b"`) may instead be the one
+    # that CLOSES prose (`echo "rm me"; ls "x" -r`), so it counts as an opener only when text follows it
+    # at once and it holds no separator.
+    (r'\brm\s+(?!--(?:\s|$))(?:(?!\s--(?:\s|$))(?:(?<=\s)(?:"(?:\\.|[^"\\\n])*"|\'[^\'\n]*\')'
+     r'|(?<!\s)(?:"(?=\S)[^"\n;|&]*"|\'(?=\S)[^\'\n;|&]*\')|[^\n"\';|&]))*\s'
      r'(?:-[a-z]*r[a-z]*\b|--recursive\b)',
      # GNU rm permutes options, so a recursive flag group may legally FOLLOW the operands: `rm build/ -rf`,
      # `rm build/ -r -f`, and `rm build/ --recursive --force` are all equivalent to the flags-first

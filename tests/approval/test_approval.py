@@ -109,6 +109,19 @@ class TestDetectDangerousRm:
         for cmd in ('rm "a" -- -rf', 'rm "a -rf b"', 'echo "rm me"; ls "x" -r'):
             assert detect_dangerous_command(cmd)[0] is False, f"{cmd!r} is not a recursive delete"
 
+    def test_rm_flags_after_glued_quote_detected(self):
+        for cmd in (
+            'rm build/"a b" -rf',
+            "rm build/'a b' -rf",
+            'rm $HOME/"x y" -rf',
+            'rm ~/"My Docs" -rf',
+            'rm a"b" -rf',
+        ):
+            assert detect_dangerous_command(cmd)[0] is True, f"{cmd!r} should require approval"
+        # Here the glued quote closes prose, so it must not open an operand.
+        for cmd in ('git commit -m "rm old" -m "pass -r"', 'echo "rm me";ls "x" -r'):
+            assert detect_dangerous_command(cmd)[0] is False, f"{cmd!r} is not a recursive delete"
+
     @pytest.mark.platforms("linux")
     def test_nonrecursive_verification_artifact_cleanup_is_not_dangerous(self):
         with mock_patch("tempfile.gettempdir", return_value="/tmp"):
