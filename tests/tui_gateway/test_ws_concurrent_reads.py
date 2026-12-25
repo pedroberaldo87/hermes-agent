@@ -357,6 +357,20 @@ async def test_a_slow_setup_check_does_not_hold_the_next_prompt(rig, owner):
 
 
 @pytest.mark.asyncio
+async def test_a_malformed_session_id_is_answered_and_keeps_the_socket(rig, owner):
+    """An unhashable ``session_id`` goes in order to the handler; the dispatcher survives it."""
+    sock, _gates, log = rig
+    task = asyncio.create_task(ws_mod.handle_ws(sock))
+    try:
+        sock.inbound.put_nowait(rpc(1, "shell.exec", session_id=["live"]))
+        sock.inbound.put_nowait(rpc(2, "setup.status", session_id={"id": "live"}))
+        assert await settle(lambda: "done:1" in log and "done:2" in log), log
+    finally:
+        sock.inbound.put_nowait(None)
+        await asyncio.wait_for(task, timeout=5.0)
+
+
+@pytest.mark.asyncio
 async def test_a_queued_command_never_runs_once_a_reply_cannot_be_sent(rig, owner):
     """The first command's reply fails: the one queued behind it must not run for a dead link."""
     sock, gates, log = rig

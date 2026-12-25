@@ -116,12 +116,14 @@ _WS_DISPATCH_QUEUE_MAX = 256
 _WS_CONCURRENT_READ_METHODS = frozenset({"session.context_breakdown", "session.transcript", "session.account_usage"})
 # Desktop's post-create burst. These qualify only on the session authority, whose handlers were read
 # as pure projections (gateway/session_ancillary.py, session_config.py, session_discovery.py,
-# session_complete_path.py, session_active_list.py, session_readiness.py); the legacy handlers are a different
-# implementation and stay in order. A frame naming a session the authority has not restored yet
-# also stays in order: its first dispatch commits that session's compression catch-up
-# (``adopt_before_restore``). ``model.options`` qualifies unless ``refresh`` (re-probes providers and
-# busts their caches); a normal open reads the disk caches, and the pricing/usage prewarm it starts
-# runs in detached threads whichever lane started it.
+# session_complete_path.py, session_active_list.py); the legacy handlers are a different
+# implementation and stay in order. ``setup.status`` is here although not a pure one: checking the
+# active provider's login can refresh an OAuth token and save it (under the auth-store lock).
+# A frame naming a session the authority has not restored yet also stays in order: its first
+# dispatch commits that session's compression catch-up (``adopt_before_restore``).
+# ``model.options`` qualifies unless ``refresh`` (re-probes providers and busts their caches); a
+# normal open reads the disk caches, and the pricing/usage prewarm it starts runs in detached
+# threads whichever lane started it.
 _WS_OWNER_READ_METHODS = frozenset({
     "subagent.list", "process.list", "config.get", "commands.catalog", "complete.path", "session.active_list",
     "model.options", "setup.status",
@@ -792,6 +794,8 @@ class _WSDispatchLanes:
         sid = params.get("session_id")  # an owner read: only admitted with an authority
         if not sid:
             return True
+        if not isinstance(sid, str):
+            return False  # malformed (may be unhashable): in order, where the handler refuses it
         # Live on the authority dispatch routes it to: a sibling profile's when ``profile`` names one.
         target = connection.serving_connection(params)
         return target is not None and sid in getattr(target.authority, "sessions", {})
