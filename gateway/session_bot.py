@@ -447,7 +447,7 @@ def _admission_outcome(authority, admission_id, fallback=None):
         # never sees the marker as prose.
         from gateway.response_filters import is_intentional_silence_response, strip_trailing_silence_marker
         if status == 'settled':
-            reply = '' if is_intentional_silence_response(reply) else strip_trailing_silence_marker(reply)
+            reply = '' if is_intentional_silence_response(reply) else strip_trailing_silence_marker(reply, leading=True)
     elif fallback is not None and fallback.get('status') in {'settled', 'failed'}:
         status = fallback['status']
     return status, reply

@@ -154,14 +154,16 @@ def _without_leading_no_reply(text: str) -> str:
     return body if body and _strip_format_characters(first).strip() == "NO_REPLY" else text
 
 
-def strip_trailing_silence_marker(response: Any, *, leading: bool = True) -> Any:
-    """Drop a silence marker that closes a real reply on its own line, and (``leading``) a
-    ``NO_REPLY`` line that opens one.
+def strip_trailing_silence_marker(response: Any, *, leading: bool = False) -> Any:
+    """Drop a silence marker that closes a real reply on its own line.
 
     ``"Here is the answer.\\n\\nNO_REPLY"`` delivers ``"Here is the answer."``: the model
     answered, then also said it has nothing more to add, and the token is not meant for the
     reader. A bare marker is returned unchanged (that is the silence verdict, decided by
     :func:`is_intentional_silence_response`), and a marker inside a line is prose.
+
+    ``leading`` (the gateway's own delivery paths) also drops a ``NO_REPLY`` line that opens the
+    reply. Off by default: plugins call this helper for the closing line only.
     """
     if not isinstance(response, str):
         return response

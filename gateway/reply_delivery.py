@@ -41,7 +41,7 @@ async def settle_queued_local_reply(runner, context, result, text, original, can
     # handoff: if the follow-up is discarded, the opener still owns message.complete.
     if result.get('silence_turn_id') and not silent and not result.get('response_previewed'):
         if not is_intentional_silence_response(text):
-            context.queued_held_reply = strip_trailing_silence_marker(text)
+            context.queued_held_reply = strip_trailing_silence_marker(text, leading=True)
     if isinstance(original, dict):
         original['silenced'] = silent
         if silent:
@@ -49,7 +49,7 @@ async def settle_queued_local_reply(runner, context, result, text, original, can
         elif runner._silence_allowed_for_source(
             context.source, context.persist_user_display_kind, context.reply_expected, result,
         ):
-            original['final_response'] = strip_trailing_silence_marker(original.get('final_response'))
+            original['final_response'] = strip_trailing_silence_marker(original.get('final_response'), leading=True)
     return silent, text
 
 
@@ -68,7 +68,7 @@ def settle_managed_reply(store, result: dict, automation_kind: str | None, *, se
     """The managed sibling bypasses TurnRunner, but uses the same final marker policy."""
     from gateway.response_filters import strip_trailing_silence_marker
     silent = local_silence_verdict(result, automation_kind, None)
-    text = '' if silent else strip_trailing_silence_marker(result.get('final_response') or '')
+    text = '' if silent else strip_trailing_silence_marker(result.get('final_response') or '', leading=True)
     settle_local_reply(store, result, silent, session_id=session_id)
     result['final_response'] = text
     return text

@@ -447,7 +447,7 @@ def _peer_dm(args, message: str, peer_name: str, profile: str | None, base: str,
     # local `hermes chat -Q` transport (bots/dm_delivery.py) — this is the
     # 4th Bot Mode delivery door and was missing the same check.
     from gateway.response_filters import is_intentional_silence_response, strip_trailing_silence_marker
-    reply = "" if is_intentional_silence_response(reply) else strip_trailing_silence_marker(reply)
+    reply = "" if is_intentional_silence_response(reply) else strip_trailing_silence_marker(reply, leading=True)
     payload = {"peer": peer_name, "profile": profile,
                "session_id": result.get("session_id") or session_id, "reply": reply}
     return _emit(args, payload, [reply or "(no reply)"])

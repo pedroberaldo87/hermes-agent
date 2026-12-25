@@ -58,7 +58,7 @@ def _bot_mode_delivery_text(response: Any, *, successful: bool) -> Any:
     from gateway.response_filters import is_intentional_silence_response, strip_trailing_silence_marker
     if not successful:
         return response
-    return "" if is_intentional_silence_response(response) else strip_trailing_silence_marker(response)
+    return "" if is_intentional_silence_response(response) else strip_trailing_silence_marker(response, leading=True)
 
 
 def _is_bot_mode_session(session: dict) -> bool:

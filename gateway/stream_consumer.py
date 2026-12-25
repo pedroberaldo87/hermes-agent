@@ -640,7 +640,7 @@ class GatewayStreamConsumer(StreamTransportMixin, StreamFallbackMixin, StreamThi
                         return
                     # Drop a closing marker before any overflow split: cut off on its own, it
                     # would read as a bare marker the cleaner keeps. The transcript keeps it.
-                    self._accumulated = _strip_trailing_silence_marker(self._accumulated)
+                    self._accumulated = _strip_trailing_silence_marker(self._accumulated, leading=True)
 
                 if self._should_edit(tick) and (
                     self._accumulated or (self._use_native_streaming and self._tool_progress_active)
@@ -1187,4 +1187,4 @@ class GatewayStreamConsumer(StreamTransportMixin, StreamFallbackMixin, StreamThi
         """``_clean_for_display`` without the redaction: for per-tick checks and for frames
         already redacted incrementally (``_redact_settled_text``)."""
         return _strip_trailing_silence_marker(
-            strip_image_tags_for_display(_BasePlatformAdapter.strip_media_directives_for_display(text)))
+            strip_image_tags_for_display(_BasePlatformAdapter.strip_media_directives_for_display(text)), leading=True)

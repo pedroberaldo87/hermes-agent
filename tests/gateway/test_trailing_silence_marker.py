@@ -96,9 +96,28 @@ def test_an_opening_no_reply_line_is_dropped_on_both_delivery_paths():
     from gateway.response_filters import SilenceMarkerStreamHold, strip_trailing_silence_marker
 
     raw = f"NO_REPLY\n\n{ANSWER}"
-    assert strip_trailing_silence_marker(raw) == ANSWER
-    assert strip_trailing_silence_marker(raw, leading=False) == raw
-    assert strip_trailing_silence_marker("NO_REPLY") == "NO_REPLY"
     hold = SilenceMarkerStreamHold()
     shown = "".join(hold.feed(delta) for delta in ("NO", "_REPLY", "\n", "\n", ANSWER[:1], ANSWER[1:]))
     assert shown + hold.finish() == ANSWER
+    assert GatewayStreamConsumer._display_text(raw) == ANSWER
+    assert strip_trailing_silence_marker(raw, leading=True) == ANSWER
+    assert strip_trailing_silence_marker("NO_REPLY", leading=True) == "NO_REPLY"
+    assert strip_trailing_silence_marker(raw) == raw  # the plugin helper stays closing-only
+
+
+@pytest.mark.asyncio
+async def test_final_send_drops_an_opening_no_reply_line(monkeypatch, tmp_path):
+    from unittest.mock import AsyncMock
+
+    runner = _runner(monkeypatch, tmp_path)
+    raw = f"NO_REPLY\n\n{ANSWER}"
+    runner._run_agent = AsyncMock(return_value={
+        "final_response": raw,
+        "messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": raw}],
+        "tools": [], "history_offset": 0, "last_prompt_tokens": 0, "api_calls": 1, "failed": False,
+    })
+
+    response = await runner._handle_message_with_agent(
+        _event(), _source(), "agent:main:telegram:group:-1001:12345", 1)
+
+    assert response == ANSWER
