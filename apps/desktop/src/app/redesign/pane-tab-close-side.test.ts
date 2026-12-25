@@ -7,17 +7,17 @@ import { expect, it } from 'vitest'
 const css = readFileSync(resolve(__dirname, 'portal-shell.css'), 'utf8')
 
 function matchesSidePanelRule(active: string, tabs: string[]) {
-  const start = css.indexOf("[data-zone-pane='portal-overview'],")
+  const start = css.indexOf("[data-zone-pane='portal-overview'] > *,")
   const open = css.lastIndexOf(':is(', start)
-  const end = css.indexOf('> [data-panel-header] {', start)
-  const zone = `[data-tree-group]${css.slice(open, end).replace(/\/\*[\s\S]*?\*\//g, '')}`
+  const end = css.indexOf('{', start)
+  const strip = `[data-tree-group] > [data-panel-header]${css.slice(open, end).replace(/\/\*[\s\S]*?\*\//g, '')}`
 
   document.body.innerHTML = `
     <div data-tree-group="side" data-zone-pane="${active}">
       <div data-panel-header>${tabs.map(id => `<div data-tree-tab="${id}"></div>`).join('')}</div>
     </div>`
 
-  return document.querySelector('[data-tree-group]')!.matches(zone)
+  return document.querySelector('[data-panel-header]')!.matches(strip)
 }
 
 it('keeps the side-panel close placement when a plugin tab is the active one', () => {

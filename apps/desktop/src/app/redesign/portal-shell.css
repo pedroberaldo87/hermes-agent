@@ -1258,36 +1258,33 @@ html[data-hermes-desktop-host='browser']:root[data-shell='portal'] [data-slot='g
    that swaps cleanly over the leading tool icon so neighbor tabs never shift (Figma N · Spec).
    Overview is pinned (`data-pinned-tab`) so it never shows ×. */
 :root[data-shell='portal']
-  [data-tree-group]:is(
-    [data-zone-pane='portal-overview'],
-    [data-zone-pane^='preview-tile'],
-    [data-zone-pane^='plugin-workspace:hermes-bots:screen:'],
-    [data-zone-pane='files'],
-    [data-zone-pane='review'],
-    [data-zone-pane='terminal'],
+  [data-tree-group]
+  > [data-panel-header]:is(
+    [data-zone-pane='portal-overview'] > *,
+    [data-zone-pane^='preview-tile'] > *,
+    [data-zone-pane^='plugin-workspace:hermes-bots:screen:'] > *,
+    [data-zone-pane='files'] > *,
+    [data-zone-pane='review'] > *,
+    [data-zone-pane='terminal'] > *,
     /* `data-zone-pane` is only the ACTIVE pane. Match membership too, so activating a
        plugin tab in the strip does not flip every × to the other side. A chat strip
-       that also holds one of these tabs is not the side panel. */
+       that also holds one of these tabs is not the side panel. The `:has()` sits on
+       the strip: the zone is an ancestor of the composer editor. */
     :has(
-      > [data-panel-header]
-        :where(
-          [data-tree-tab='portal-overview'],
-          [data-tree-tab^='preview-tile'],
-          [data-tree-tab^='plugin-workspace:hermes-bots:screen:'],
-          [data-tree-tab='files'],
-          [data-tree-tab='review'],
-          [data-tree-tab='terminal']
-        )
+      :where(
+        [data-tree-tab='portal-overview'],
+        [data-tree-tab^='preview-tile'],
+        [data-tree-tab^='plugin-workspace:hermes-bots:screen:'],
+        [data-tree-tab='files'],
+        [data-tree-tab='review'],
+        [data-tree-tab='terminal']
+      )
     ):not(
       :where(
-        :has(
-          > [data-panel-header]
-            :is([data-tree-tab='workspace'], [data-tree-tab='sessions'], [data-tree-tab^='session-tile:'])
-        )
+        :has(:is([data-tree-tab='workspace'], [data-tree-tab='sessions'], [data-tree-tab^='session-tile:']))
       )
     )
-  )
-  > [data-panel-header] {
+  ) {
   & [data-slot='pane-tab'] {
     flex: 0 0 auto;
   }
