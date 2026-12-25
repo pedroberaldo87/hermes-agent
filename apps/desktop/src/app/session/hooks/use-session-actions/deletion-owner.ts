@@ -1,3 +1,4 @@
+import { jsonRpcErrorReason } from '@hermes/shared'
 import type { MutableRefObject } from 'react'
 
 import { getApiRequestProfile } from '@/api/client'
@@ -57,6 +58,7 @@ import { resumeRouteStillCurrent } from '../session-context-drift'
 import {
   dropListedSession,
   findListedSession,
+  isSessionGoneError,
   type ListedSessionSlice,
   listedSliceTarget,
   restoreListedSession
@@ -69,6 +71,12 @@ export function clearNotificationsForDeletion(): void {
   if (!$deleteKeepsNotifications.get()) {
     clearNotifications()
   }
+}
+
+/** A refused pre-delete interrupt that leaves no turn to stop: the runtime is gone, or it is
+ *  a read-only history mount. */
+export function leavesNoTurnToStop(error: unknown): boolean {
+  return isSessionGoneError(error) || jsonRpcErrorReason(error) === 'session_read_only'
 }
 
 type ListedSession = { session: SessionInfo; slice: ListedSessionSlice } | undefined

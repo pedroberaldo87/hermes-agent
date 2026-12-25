@@ -1,5 +1,5 @@
 // health: allow FILE_LINES -- #174420: replay-gap resume/recovery lives in this shared session-actions hook; splitting resumeSession's phases out is separate work
-import { jsonRpcErrorReason, mergeUsage, randomUuid } from '@hermes/shared'
+import { mergeUsage, randomUuid } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
 import { useCallback, useEffect, useRef } from 'react'
 
@@ -135,7 +135,7 @@ import { branchThroughRowId, noBranchText, selectMessageBranch } from './branch-
 import { branchCreateKey } from './branch-create-key'
 import type { SessionCreateOverrides } from './create-overrides'
 import { markSessionCreatedThisRun, sessionCreatedThisRun } from './created-this-run'
-import { clearNotificationsForDeletion, sessionDeletionPolicy } from './deletion-owner'
+import { clearNotificationsForDeletion, leavesNoTurnToStop, sessionDeletionPolicy } from './deletion-owner'
 import { captureDisplayHydration } from './display-hydration'
 import { paintFallbackRecovery, recoverFallbackInFlightTurn, shouldPaintSnapshot } from './fallback-journal-recovery'
 import { type FreshSessionDraftOptions, revealWorkspaceOnFreshDraft } from './fresh-draft-options'
@@ -2969,7 +2969,7 @@ export function useSessionActions({
             // history mount (it refuses every control, yet may be deleted). Any other
             // failure means deletion cannot safely continue: restore the live state and
             // let the outer rollback put the conversation back in the sidebar.
-            if (!isSessionGoneError(error) && jsonRpcErrorReason(error) !== 'session_read_only') {
+            if (!leavesNoTurnToStop(error)) {
               if (ownsRuntime(closingRuntimeId, storedSessionId)) {
                 updateSessionState(closingRuntimeId, state =>
                   previousInterruptState ? { ...state, ...previousInterruptState } : state
