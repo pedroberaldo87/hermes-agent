@@ -45,7 +45,7 @@ it('shows a live kanban worker on the card and drops it when the worker goes qui
   vi.useFakeTimers()
 
   try {
-    // Half a millisecond off, as real heartbeat stamps are: the timer must not give up if it fires early.
+    // Half a millisecond off, as real heartbeat stamps are. The roster never changes again.
     $lastRoster.set([
       { name: 'alpha', connectionId: 'remote', worker_session: { last_active: (Date.now() + 0.5) / 1000 } } as RosterRow
     ])

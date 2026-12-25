@@ -1,5 +1,5 @@
 import { useStore } from '@nanostores/react'
-import { type ReactNode, useEffect, useId, useState } from 'react'
+import { type ReactNode, useId, useLayoutEffect, useState } from 'react'
 
 import { AgentOrb } from '@/components/ui/agent-orb'
 import { Codicon } from '@/components/ui/codicon'
@@ -14,7 +14,7 @@ import { CANONICAL_CHAT_TITLE } from '@/plugins/hermes-bots/canonical-chat'
 import { $lastRoster, botRosterKey } from '@/plugins/hermes-bots/data'
 import { openRosterBot } from '@/plugins/hermes-bots/roster-actions'
 import { botWorkspaceOwnerKey } from '@/plugins/hermes-bots/routing'
-import { hydrateRosterBot, WORKER_ACTIVE_WINDOW_S, workerActiveAt } from '@/plugins/hermes-bots/row-helpers'
+import { hydrateRosterBot, WORKER_ACTIVE_WINDOW_S } from '@/plugins/hermes-bots/row-helpers'
 import { ID as BOT_MODE_ID } from '@/plugins/hermes-bots/shared'
 import { recordIaAction } from '@/store/ia-metrics'
 import { $focusedStoredSessionId } from '@/store/session-focus'
@@ -75,24 +75,31 @@ interface SimplifiedBotChatRowProps {
 }
 
 /** A kanban/tool worker never shows in the agent's chats, so the card draws it from the roster. */
-function useWorkerRollup(lastActive: number, working: boolean, slotKey: string): ReactNode {
+function useWorkerRollup(lastActive: number, enabled: boolean, slotKey: string): ReactNode {
   const { t } = useI18n()
-  const [expiryChecks, setExpiryChecks] = useState(0)
+  const [working, setWorking] = useState(false)
 
-  // An unchanged roster publishes nothing, so a worker that stopped has to age out on a timer.
-  // Timers drop fractions of a millisecond and can fire early, so each firing re-arms while still live.
-  useEffect(() => {
-    if (!working) {
-      return
+  // An unchanged roster publishes nothing, so a worker that stopped has to age out on a timer. The
+  // clock is read only here: a render-time answer can be memoized by the compiler and never age.
+  // Timers can fire early, so each firing re-arms while still live. Layout effect: set before paint.
+  useLayoutEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    const check = () => {
+      const left = (lastActive + WORKER_ACTIVE_WINDOW_S) * 1000 - Date.now()
+      const live = enabled && left > 0
+
+      setWorking(live)
+
+      if (live) {
+        timer = setTimeout(check, Math.ceil(left))
+      }
     }
 
-    const id = setTimeout(
-      () => setExpiryChecks(count => count + 1),
-      Math.max(0, Math.ceil((lastActive + WORKER_ACTIVE_WINDOW_S) * 1000 - Date.now()))
-    )
+    check()
 
-    return () => clearTimeout(id)
-  }, [expiryChecks, lastActive, working])
+    return () => clearTimeout(timer)
+  }, [enabled, lastActive])
 
   if (!working) {
     return null
@@ -141,11 +148,7 @@ export function SimplifiedBotChatRow({
   )
 
   const key = botRosterKey(bot)
-  const workerRollup = useWorkerRollup(
-    bot.worker_session?.last_active || 0,
-    appearance === 'card' && workerActiveAt(bot),
-    `worker:${key}`
-  )
+  const workerRollup = useWorkerRollup(bot.worker_session?.last_active || 0, appearance === 'card', `worker:${key}`)
 
   const subtitle = summary || workerRollup || restingSubtitle(appearance, count, bot.description, fallbackSummary)
   const loading = pending?.key === key
