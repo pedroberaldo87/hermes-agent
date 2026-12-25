@@ -149,7 +149,7 @@ def test_host_shutdown_is_read_from_the_systemd_manager_state():
 @pytest.mark.asyncio
 async def test_host_shutdown_bounds_the_cron_drain_without_dropping_it(monkeypatch):
     """Shipped defaults are a 0s chat drain and a 30s cron floor: a poweroff shortens the floor."""
-    monkeypatch.setattr("gateway.run_shutdown.host_is_shutting_down", lambda: True)
+    monkeypatch.setattr("gateway.restart.host_is_shutting_down", lambda: True)
     runner, _adapter = make_restart_runner()
     runner._stop_requested_by_signal = True
     runner._restart_drain_timeout = 0.0

@@ -1,12 +1,15 @@
 """Shared gateway restart constants and supervisor detection helpers."""
 
+import asyncio
 import importlib
+import logging
 import math
 import os
 import re
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
+from typing import Any
 
 from hermes_cli.config import DEFAULT_CONFIG
 # v0.23.6 processes cache hermes_constants at boot before GATEWAY_FATAL_CONFIG_EXIT_CODE moved there.
@@ -234,6 +237,27 @@ def effective_stop_drain_timeout(runner: object) -> float:
     if getattr(runner, "_host_shutting_down", False) is True:
         drain = min(drain, HOST_SHUTDOWN_DRAIN_CAP_S)
     return resolve_launchd_capped_drain(drain, getattr(runner, "_launchd_exit_timeout_s", None))
+
+
+def cap_cron_drain_for_host_shutdown(runner: object, cron_timeout: float) -> float:
+    """The cron/API drain floor takes the same bound as the chat drain while the host shuts down."""
+    if getattr(runner, "_host_shutting_down", False) is True:
+        return min(cron_timeout, HOST_SHUTDOWN_DRAIN_CAP_S)
+    return cron_timeout
+
+
+async def resolve_stop_drain_timeout(runner: Any, logger: logging.Logger) -> float:
+    """:func:`effective_stop_drain_timeout` for a stop that is starting: a signal-driven one first
+    asks, off the event loop, whether the host is shutting down."""
+    if getattr(runner, "_stop_requested_by_signal", False):
+        runner._host_shutting_down = await asyncio.to_thread(host_is_shutting_down)
+    timeout = effective_stop_drain_timeout(runner)
+    if getattr(runner, "_host_shutting_down", False) is True:
+        logger.warning(
+            "Host is shutting down: drain limited to %.0fs (configured %.0fs), cron drain to at most %.0fs",
+            timeout, runner._restart_drain_timeout, HOST_SHUTDOWN_DRAIN_CAP_S,
+        )
+    return timeout
 
 
 def effective_stop_watchdog_delay(runner: object, watchdog_delay: float) -> float:

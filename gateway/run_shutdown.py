@@ -23,8 +23,8 @@ from typing import Any, Callable, Dict, Optional
 from agent.i18n import t
 from gateway.config import PLATFORMS_WITHOUT_MESSAGING_INGRESS, Platform
 from gateway.restart import (
-    DEFAULT_GATEWAY_CRON_DRAIN_TIMEOUT, GATEWAY_SERVICE_RESTART_EXIT_CODE, HOST_SHUTDOWN_DRAIN_CAP_S,
-    effective_stop_drain_timeout, effective_stop_watchdog_delay, host_is_shutting_down, resolve_cron_drain_budget
+    DEFAULT_GATEWAY_CRON_DRAIN_TIMEOUT, GATEWAY_SERVICE_RESTART_EXIT_CODE, cap_cron_drain_for_host_shutdown,
+    effective_stop_drain_timeout, effective_stop_watchdog_delay, resolve_cron_drain_budget, resolve_stop_drain_timeout
 )
 from gateway.run_common import _UNSET
 from gateway.run_runtime import interrupt_side_agents, managed_turn_count, stop_managed_turns
@@ -1637,9 +1637,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
         _deferred_at_start = ctx.deferred_count()
         _deleg_at_start = _active_async_delegation_count()
         # Cron floor clamped to the watchdog leash; getattr-guard for bare shutdown-path doubles.
-        _cron_drain_cfg = getattr(self, "_cron_drain_timeout", DEFAULT_GATEWAY_CRON_DRAIN_TIMEOUT)
-        if getattr(self, "_host_shutting_down", False) is True:
-            _cron_drain_cfg = min(_cron_drain_cfg, HOST_SHUTDOWN_DRAIN_CAP_S)  # same bound as the chat drain
+        _cron_drain_cfg = cap_cron_drain_for_host_shutdown(self, getattr(self, "_cron_drain_timeout", DEFAULT_GATEWAY_CRON_DRAIN_TIMEOUT))
         # Under launchd the real leash is launchd's own exit timeout, not our watchdog
         # (drain + grace): a signal-driven stop that lets cron work push past it is SIGKILLed
         # before cleanup runs.
@@ -1988,15 +1986,8 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
             )
         with disarm_after_teardown(_watchdog_done, getattr(self, "_shutdown_event", None), owner=self):
             await GatewayRunner._stop_begin_teardown(self, ctx)
-            if getattr(self, "_stop_requested_by_signal", False):
-                self._host_shutting_down = await asyncio.to_thread(host_is_shutting_down)
-            timeout = effective_stop_drain_timeout(self)
-            if getattr(self, "_host_shutting_down", False) is True:
-                logger.warning(
-                    "Host is shutting down: drain limited to %.0fs (configured %.0fs), cron drain to at most %.0fs",
-                    timeout, self._restart_drain_timeout, HOST_SHUTDOWN_DRAIN_CAP_S,
-                )
-            elif timeout < self._restart_drain_timeout:
+            timeout = await resolve_stop_drain_timeout(self, logger)
+            if timeout < self._restart_drain_timeout and getattr(self, "_host_shutting_down", False) is not True:
                 logger.warning(
                     "Shutdown drain capped to %.0fs (configured %.0fs) to fit the live launchd exit "
                     "timeout of %.0fs — launchd SIGKILLs past it",
