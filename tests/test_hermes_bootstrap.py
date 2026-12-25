@@ -821,5 +821,6 @@ def test_published_environ_buffers_survive_losing_every_python_reference(tmp_pat
         assert buffer() is not None
     """)
     done = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[1],
-                          env=hermes_child_env(lambda name: True, HERMES_HOME=str(tmp_path)), capture_output=True, text=True, timeout=60)
+                          env=hermes_child_env(lambda name: True, HERMES_HOME=str(tmp_path)), capture_output=True, text=True, timeout=60,
+                          check=False)
     assert done.returncode == 0, done.stderr
