@@ -603,7 +603,7 @@ the cgroup throttles and SIGTERM can no longer flush inside systemd's stop timeo
 (#80764).
 
 `_sweep_agent_cache_under_pressure()` is the valve. Each watcher tick it compares anonymous
-memory against `memory_high_mb` — the cgroup's own `memory.stat` `anon` when the gateway runs
+memory against `memory_high_mb` — the cgroup's own `memory.stat` `anon` plus `memory.swap.current` when the gateway runs
 under a cgroup limit (the scope the budget is charged against, so same-unit children such as
 `execute_code` kernels count; #110549 — while a foreground `terminal` command counts only when
 it runs unwrapped, because a systemd gateway with a user session gives it its own
