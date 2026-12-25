@@ -52,8 +52,9 @@ def _store_facts(store, session_ids):
 def _name_from_current_segment(store, rows):
     """A conversation is listed under its first row's id, but compression carries its name to the child,
     and a rename then lands there. Only a listed row left without a name takes the current segment's: a
-    reset leaves the name (and later renames) on the listed row, which the new segment's automatic title
-    must not cover."""
+    name the listed row still has (a reset before any compression leaves it there) must not be covered by
+    a new segment's automatic title. Compressed and then reset, the name stays on an ended middle segment,
+    which is not read here."""
     untitled = [sid for sid, row in rows.items() if not row['title']]
     moved = {sid: segment for sid, segment in store.lineage.current_segments(untitled).items() if segment != sid}
     if not moved:
