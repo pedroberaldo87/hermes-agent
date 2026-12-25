@@ -172,16 +172,18 @@ function hermesDevLaunch(): Plugin {
   };
 }
 
-/** `apps/shared/src` imports some siblings as `./x.js`, which `resolve.extensions`
- *  never touches: send those to the `.ts` source too. */
+/** A relative `./x.js` is never touched by `resolve.extensions`: `apps/shared/src` imports
+ *  some siblings that way, and `import.meta.glob` names every `.js` it matches. Send those
+ *  to the `.ts`/`.tsx` source when there is one. */
 function preferTsSource(): Plugin {
   return {
     name: "hermes:prefer-ts-source",
     enforce: "pre",
     resolveId(id, importer) {
       if (!importer || importer.includes("node_modules") || !/^\.{1,2}\/.*\.js$/.test(id)) return;
-      const source = path.resolve(path.dirname(importer), id.replace(/js$/, "ts"));
-      return existsSync(source) ? normalizePath(source) : undefined;
+      const stem = path.resolve(path.dirname(importer), id.replace(/\.js$/, ""));
+      const source = [`${stem}.ts`, `${stem}.tsx`].find((candidate) => existsSync(candidate));
+      return source ? normalizePath(source) : undefined;
     },
   };
 }

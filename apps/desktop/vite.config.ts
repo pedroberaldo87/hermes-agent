@@ -135,8 +135,9 @@ const emojibaseAssets = () => ({
   }
 })
 
-/** `apps/shared/src` imports some siblings as `./x.js`, which `resolve.extensions`
- *  never touches: send those to the `.ts` source too. */
+/** A relative `./x.js` is never touched by `resolve.extensions`: `apps/shared/src` imports
+ *  some siblings that way, and the bundled-plugin glob names each `plugin.js` it finds.
+ *  Send those to the `.ts`/`.tsx` source when there is one. */
 const preferTsSource = (): Plugin => ({
   name: 'hermes:prefer-ts-source',
   enforce: 'pre',
@@ -145,9 +146,10 @@ const preferTsSource = (): Plugin => ({
       return
     }
 
-    const source = path.resolve(path.dirname(importer), id.replace(/js$/, 'ts'))
+    const stem = path.resolve(path.dirname(importer), id.replace(/\.js$/, ''))
+    const source = [`${stem}.ts`, `${stem}.tsx`].find(candidate => fs.existsSync(candidate))
 
-    return fs.existsSync(source) ? normalizePath(source) : undefined
+    return source ? normalizePath(source) : undefined
   }
 })
 

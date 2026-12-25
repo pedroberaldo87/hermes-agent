@@ -33,6 +33,8 @@ export function discoverBundledPlugins(): void {
 
   loaded = true
 
+  const seen = new Set<HermesPlugin>()
+
   for (const [path, mod] of Object.entries(modules)) {
     const plugin = mod.default
 
@@ -41,6 +43,14 @@ export function discoverBundledPlugins(): void {
 
       continue
     }
+
+    // A leftover compiled plugin.js resolves to its .tsx source (vite.config.ts), so one
+    // plugin can arrive under two glob keys. Register it once.
+    if (seen.has(plugin)) {
+      continue
+    }
+
+    seen.add(plugin)
 
     // Same inventory + live-toggle contract as runtime plugins: each bundled
     // plugin publishes a record with activate/deactivate handles, and a

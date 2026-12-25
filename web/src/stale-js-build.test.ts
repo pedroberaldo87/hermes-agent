@@ -13,16 +13,14 @@ afterEach(() => {
   }
 });
 
-test("a stale compiled .js never shadows the TypeScript source beside it", async () => {
+async function bundle(files: Record<string, string>): Promise<string> {
   const root = mkdtempSync(path.join(tmpdir(), "hermes-web-stale-js-"));
   fixtures.push(root);
   writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
   writeFileSync(path.join(root, "index.html"), '<script type="module" src="/main.ts"></script>');
-  writeFileSync(path.join(root, "main.ts"), 'import { current } from "./shared";\nconsole.log(current);');
-  writeFileSync(path.join(root, "shared.ts"), 'export { current } from "./named.js";');
-  writeFileSync(path.join(root, "shared.js"), 'export const old = "stale";');
-  writeFileSync(path.join(root, "named.ts"), 'export const current = "from-source";');
-  writeFileSync(path.join(root, "named.js"), 'export const old = "stale";');
+  for (const [name, content] of Object.entries(files)) {
+    writeFileSync(path.join(root, name), content);
+  }
 
   const result = await build({
     ...dashboardConfig,
@@ -33,9 +31,29 @@ test("a stale compiled .js never shadows the TypeScript source beside it", async
     build: { ...dashboardConfig.build, write: false, minify: false },
   });
 
-  expect(result).toMatchObject({
-    output: expect.arrayContaining([
-      expect.objectContaining({ type: "chunk", code: expect.stringContaining("from-source") }),
-    ]),
+  const { output } = result as { output: { type: string; code?: string }[] };
+  return output.map((item) => (item.type === "chunk" ? item.code : "")).join("\n");
+}
+
+test("a stale compiled .js never shadows the TypeScript source beside it", async () => {
+  const code = await bundle({
+    "main.ts": 'import { current } from "./shared";\nconsole.log(current);',
+    "shared.ts": 'export { current } from "./named.js";',
+    "shared.js": 'export const old = "stale";',
+    "named.ts": 'export const current = "from-source";',
+    "named.js": 'export const old = "stale";',
   });
+
+  expect(code).toContain("from-source");
+});
+
+test("a glob that matches a stale compiled .js loads the .tsx source beside it", async () => {
+  const code = await bundle({
+    "main.ts": 'console.log(import.meta.glob("./plugin.{js,tsx}", { eager: true }));',
+    "plugin.tsx": 'export default "from-tsx-source";',
+    "plugin.js": 'export default "leftover-output";',
+  });
+
+  expect(code).toContain("from-tsx-source");
+  expect(code).not.toContain("leftover-output");
 });
