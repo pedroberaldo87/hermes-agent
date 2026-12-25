@@ -69,7 +69,7 @@ def _sshd_definitely_inactive() -> bool:
         # An sshd started by hand has no unit.
         for comm in Path("/proc").glob("[0-9]*/comm"):
             try:
-                if comm.read_text(encoding="utf-8", errors="replace").strip() == "sshd":
+                if comm.read_text(encoding="utf-8-sig", errors="replace").strip() == "sshd":
                     return False
             except (FileNotFoundError, ProcessLookupError):
                 continue  # exited during the scan
