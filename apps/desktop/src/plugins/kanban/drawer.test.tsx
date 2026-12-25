@@ -109,7 +109,7 @@ describe('worker log tab', () => {
       expect(scrollIntoView).not.toHaveBeenCalled()
       fireEvent.click(logTab)
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
-      expect(scrollIntoView.mock.contexts.at(-1).textContent).toContain('worker started')
+      expect((scrollIntoView.mock.contexts.at(-1) as Element).textContent).toContain('worker started')
     } finally {
       Element.prototype.scrollIntoView = original
       rest.mockImplementation(base)
