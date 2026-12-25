@@ -1,5 +1,5 @@
 // Reads a saved SSH machine's profile list and install id into the roster caches, over the
-// pooled connection when one is live so it costs no new login.
+// pooled connection when one is live: with a ControlMaster (POSIX) that costs no new login.
 import { connectionInstallIds, sshRosterCache } from './connection-caches'
 import * as remoteLifecycle from './remote-lifecycle'
 import { findLiveSshConnection } from './ssh-connection'
@@ -29,7 +29,7 @@ export async function readSshProfileInventory(
     })
   }
 
-  // Borrow the pooled connection first (no new login) and never close it. A master that
+  // Borrow the pooled connection first and never close it. A master that
   // passes `-O check` can still be wedged, so a failed read falls through to a probe.
   const live = await findLiveSshConnection(pool, connectionId, sshConfig)
 

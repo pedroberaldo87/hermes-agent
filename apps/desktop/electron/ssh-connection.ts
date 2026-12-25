@@ -1469,8 +1469,8 @@ function createSshProbeConnection(config, options: any = {}) {
   return new SshConnection(config, { ...options, mux: false })
 }
 
-// The pool's live connection to the same saved entry and target, if any. Commands run on it
-// cost no new login; the caller borrows it and must not close it.
+// The pool's live connection to the same saved entry and target, if any. With a ControlMaster
+// (POSIX), commands run on it cost no new login; the caller borrows it and must not close it.
 async function findLiveSshConnection(
   states: Iterable<{ registryConnectionId?: string; ssh?: any }>,
   registryConnectionId: string,
