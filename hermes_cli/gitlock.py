@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 
 
 def git_failure_detail(text: str | bytes) -> str:
-    """The one line of a failed git's output to show: its ``fatal:``/``error:`` line, else the last.
+    """The one line of a failed git's output to show: its ``fatal:``/``error:`` line, else one naming a
+    ``.lock`` file (a translated git spells those prefixes differently), else the last.
 
     A lock failure spans several lines and only the first names the file; the last is generic advice."""
     if isinstance(text, bytes):  # a POSIX timeout leaves TimeoutExpired.stderr undecoded
@@ -35,7 +36,7 @@ def git_failure_detail(text: str | bytes) -> str:
         for line in lines:
             if line.startswith(prefix):
                 return line
-    return lines[-1] if lines else ""
+    return next((line for line in lines if ".lock" in line), lines[-1] if lines else "")
 
 # Folding ~100 small packs takes seconds, but the checkouts this exists for (thousands of packs,
 # tens of GiB) need a full repack. A killed fold restarts from scratch on every update and never

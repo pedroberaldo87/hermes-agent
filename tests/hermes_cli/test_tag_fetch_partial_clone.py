@@ -125,3 +125,6 @@ def test_git_failure_detail_keeps_the_line_naming_the_lock_file():
     assert git_failure_detail("Connection timed out\n") == "Connection timed out"
     # subprocess.TimeoutExpired carries bytes even when the run asked for text.
     assert git_failure_detail(b"warning: slow\nfatal: early EOF\n") == "fatal: early EOF"
+    # A translated git has its own prefix; the lock path must still survive.
+    translated = "Schwerwiegend: Konnte '/repo/.git/shallow.lock' nicht erstellen.\n\nDatei manuell entfernen.\n"
+    assert "/repo/.git/shallow.lock" in git_failure_detail(translated)
