@@ -34,6 +34,7 @@ def _load_auxiliary_client() -> None:
         extract_content_or_reasoning = extract_content_or_reasoning or _aux.extract_content_or_reasoning
 
 
+from agent.gemini_urls import is_gemini_openai_compat_base_url
 from hermes_constants import get_hermes_dir
 from terminal_backends.credential_files import to_agent_visible_cache_path
 from tools.debug_helpers import DebugSession
@@ -570,8 +571,7 @@ def _accepts_tool_result_images(provider: str, model: str, cfg: Optional[dict[st
     results are known to carry media or the per-model capability lookup (config override → catalog incl. the
     profile's ``model_capabilities`` → local probes) attests the model as vision-capable.
     Google's ``…/openai`` endpoint takes images in user messages only, whatever the model."""
-    from agent.auxiliary_client import _read_main_base_url
-    from agent.gemini_urls import is_gemini_openai_compat_base_url
+    from agent.auxiliary_client import _read_main_base_url  # health: allow PLC0415 -- ~50 ms cold, see the module top
     if _profile_rejects_tool_media(provider, model) or is_gemini_openai_compat_base_url(_read_main_base_url()):
         return False
     if _supports_media_in_tool_results(provider, model):
