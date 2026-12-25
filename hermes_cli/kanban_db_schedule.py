@@ -1,6 +1,7 @@
 """The ``scheduled`` park and its deadline timer: ``schedule_task`` resolves the
 wake deadline at park time; the dispatcher tick (``recompute_ready``) wakes due
-parks.
+parks. Also the review hold that tick applies to decomposed cards
+(``without_held_for_review``).
 
 Split out of ``hermes_cli.kanban_db``; origin-resident helpers are reached
 late-bound via ``_kb`` (import-cycle breaking).
@@ -12,7 +13,7 @@ import datetime
 import json
 import re
 import sqlite3
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 from hermes_time import get_timezone
 
@@ -151,6 +152,26 @@ def wake_due_scheduled(conn: sqlite3.Connection, now: int) -> int:
             "deadline": row["scheduled_until"],
         })
     return len(rows)
+
+
+def _held_for_review(conn: sqlite3.Connection, task_id: str) -> bool:
+    """True for a decompose child created with ``auto_promote_children`` off that
+    no operator promotion, unblock or claim has released yet."""
+    from hermes_cli import kanban_db as _kb
+
+    created = _kb._latest_event(conn, task_id, "created")
+    if not _kb._json_dict(_kb._row_get(created, "payload")).get("held_for_review"):
+        return False
+    return conn.execute(
+        "SELECT 1 FROM task_events WHERE task_id = ? "
+        "AND kind IN ('promoted_manual', 'unblocked', 'claimed') LIMIT 1", (task_id,),
+    ).fetchone() is None
+
+
+def without_held_for_review(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> Iterator[sqlite3.Row]:
+    """``rows`` minus the ``todo`` cards held for review, which the dispatcher tick
+    (``recompute_ready``) must not promote."""
+    return (row for row in rows if not (row["status"] == "todo" and _held_for_review(conn, row["id"])))
 
 
 def schedule_task(

@@ -1949,18 +1949,6 @@ def _has_sticky_block(conn: sqlite3.Connection, task_id: str) -> bool:
     return bool(trip) and bool(_json_dict(trip["payload"]).get("sticky"))
 
 
-def _held_for_review(conn: sqlite3.Connection, task_id: str) -> bool:
-    """True for a decompose child created with ``auto_promote_children`` off that
-    no operator promotion, unblock or claim has released yet."""
-    created = _latest_event(conn, task_id, "created")
-    if not _json_dict(_row_get(created, "payload")).get("held_for_review"):
-        return False
-    return conn.execute(
-        "SELECT 1 FROM task_events WHERE task_id = ? "
-        "AND kind IN ('promoted_manual', 'unblocked', 'claimed') LIMIT 1", (task_id,),
-    ).fetchone() is None
-
-
 def _latest_event(
     conn: sqlite3.Connection, task_id: str, kind: str, run_id: Optional[int] = None,
 ) -> Optional[sqlite3.Row]:
@@ -2014,13 +2002,11 @@ def recompute_ready(conn: sqlite3.Connection, failure_limit: int | None = None) 
             "SELECT id, status, consecutive_failures, max_retries "
             "FROM tasks WHERE status IN ('todo', 'blocked')"
         ).fetchall()
-        for row in todo_rows:
+        for row in without_held_for_review(conn, todo_rows):
             task_id = row["id"]
             cur_status = row["status"]
             if cur_status == "blocked" and _has_sticky_block(conn, task_id):
                 # Explicit human-intervention block; only ``unblock_task`` may exit it.
-                continue
-            if cur_status == "todo" and _held_for_review(conn, task_id):
                 continue
             parents = conn.execute(
                 "SELECT t.status FROM tasks t "
@@ -4139,7 +4125,7 @@ from hermes_cli.kanban_db_workspace import (
     _managed_scratch_path_info,
     _scratch_workspace,
 )
-from hermes_cli.kanban_db_schedule import schedule_task, wake_due_scheduled
+from hermes_cli.kanban_db_schedule import schedule_task, wake_due_scheduled, without_held_for_review
 from hermes_cli.kanban_db_dispatch import (
     DEFAULT_FAILURE_LIMIT,
     DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
