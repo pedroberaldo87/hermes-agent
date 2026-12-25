@@ -899,7 +899,8 @@ compression:
 #   mode: "smart"  (default) an auxiliary model judges it and may APPROVE it without asking you.
 #                  Unless auxiliary.approval names another model, that is the SAME main model
 #                  that proposed the command.
-#         "manual" always ask you.
+#         "manual" asks you, no model decides. A pattern you already allowed for the
+#                  session or always is not asked again.
 #         "off"    never ask.
 # cron_mode / single_query_mode / unattended_mode apply where nobody can answer: "deny" or "approve".
 # timeout is how many seconds a prompt waits for your answer.
@@ -933,7 +934,7 @@ compression:
 #
 # Provider options:
 #   "auto"       - The main provider and model (default); other providers are tried only when
-#                  no main provider is usable
+#                  no main provider is usable (image tasks: see above)
 #   "openrouter" - Force OpenRouter (requires OPENROUTER_API_KEY)
 #   "nous"       - Force Nous Portal (requires: hermes auth add nous)
 #   "gemini"      - Force Google AI Studio direct (requires: GOOGLE_API_KEY or GEMINI_API_KEY)

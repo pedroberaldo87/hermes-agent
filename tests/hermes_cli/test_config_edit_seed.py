@@ -121,6 +121,7 @@ def test_template_seeded_config_changes_no_shipped_default_but_the_model(tmp_pat
 
 def test_example_config_documents_the_approval_defaults():
     import hermes_yaml
+    import hermes_cli.config as cfg
     from hermes_cli.config_defaults import DEFAULT_CONFIG
 
     text = (cfg.get_project_root() / "cli-config.yaml.example").read_text(encoding="utf-8")
