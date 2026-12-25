@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { closeActiveTab } from '@/app/chat/close-tab'
+import { tileOwnerRoute } from '@/app/chat/session-tile-owner'
 import { hudTargetSessionId } from '@/app/hud/handoff'
 import { toggleDeveloperToolPanel } from '@/app/redesign/developer-tool-panel'
 import { setTerminalTakeover } from '@/app/right-sidebar/store'
@@ -93,11 +94,14 @@ import { openFolderAsProject } from '@/store/projects'
 import { toggleFocusedReview } from '@/store/review'
 import {
   $activeSessionId,
+  $cronSessions,
   $currentModel,
   $currentProvider,
   $currentReasoningEffort,
   $defaultReasoningEffort,
+  $messagingSessions,
   $selectedStoredSessionId,
+  $sessions,
   markComposerSelectionManual,
   setCurrentReasoningEffort,
   setModelPickerOpen
@@ -390,7 +394,9 @@ export function useKeybinds(deps: KeybindRuntimeDeps): void {
     const rollback = tileState ? tileState.reasoningEffort : $currentReasoningEffort.get()
     const rollbackWire = tileState?.reasoningEffortWire ?? ''
     const fallback = $defaultReasoningEffort.get() || undefined
-    const route = isTile ? $sessionTiles.get().find(tile => tile.runtimeId === sessionId)?.ownerRoute : undefined
+    // Resolved as the tile's composer resolves it: its saved route, else the session row's owner.
+    const rows = isTile ? [...$sessions.get(), ...$cronSessions.get(), ...$messagingSessions.get()] : []
+    const route = isTile ? tileOwnerRoute($sessionTiles.get(), rows, focused!) : undefined
     // The same owner key the composer's reasoning menu reads (surfaces.tsx), never another profile's catalog.
     const levels = cachedDeclaredEffortLevels(
       {
