@@ -1,6 +1,6 @@
 import babel from '@rolldown/plugin-babel'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, normalizePath, type Plugin } from 'vite'
 
 /** React Compiler preset scoped to modules that can actually contain
  *  components/hooks (JSX syntax or a react-ish import). The preset's default
@@ -135,9 +135,25 @@ const emojibaseAssets = () => ({
   }
 })
 
+/** `apps/shared/src` imports some siblings as `./x.js`, which `resolve.extensions`
+ *  never touches: send those to the `.ts` source too. */
+const preferTsSource = (): Plugin => ({
+  name: 'hermes:prefer-ts-source',
+  enforce: 'pre',
+  resolveId(id, importer) {
+    if (!importer || importer.includes('node_modules') || !/^\.{1,2}\/.*\.js$/.test(id)) {
+      return
+    }
+
+    const source = path.resolve(path.dirname(importer), id.replace(/js$/, 'ts'))
+
+    return fs.existsSync(source) ? normalizePath(source) : undefined
+  }
+})
+
 export default defineConfig(({ command }) => ({
   base: './',
-  plugins: [react(), cachedCompilerPass(command), tailwindcss(), emojibaseAssets()],
+  plugins: [preferTsSource(), react(), cachedCompilerPass(command), tailwindcss(), emojibaseAssets()],
   css: {
     // Pin an explicit (empty) PostCSS config. Tailwind is handled entirely by
     // `@tailwindcss/vite`, so the renderer needs no PostCSS plugins — and

@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, normalizePath, type Plugin } from "vite";
 import babel from "@rolldown/plugin-babel";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 
@@ -19,6 +19,7 @@ function compilerPreset() {
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const configDir: string = fileURLToPath(new URL(".", import.meta.url));
@@ -171,6 +172,20 @@ function hermesDevLaunch(): Plugin {
   };
 }
 
+/** `apps/shared/src` imports some siblings as `./x.js`, which `resolve.extensions`
+ *  never touches: send those to the `.ts` source too. */
+function preferTsSource(): Plugin {
+  return {
+    name: "hermes:prefer-ts-source",
+    enforce: "pre",
+    resolveId(id, importer) {
+      if (!importer || importer.includes("node_modules") || !/^\.{1,2}\/.*\.js$/.test(id)) return;
+      const source = path.resolve(path.dirname(importer), id.replace(/js$/, "ts"));
+      return existsSync(source) ? normalizePath(source) : undefined;
+    },
+  };
+}
+
 export default defineConfig({
   css: {
     // Tailwind runs through its Vite plugin. Keep unrelated ancestor PostCSS
@@ -178,6 +193,7 @@ export default defineConfig({
     postcss: { plugins: [] },
   },
   plugins: [
+    preferTsSource(),
     react(),
     // Babel resolves the compiler preset's plugin from its cwd; builders run Vite from the
     // checkout root, where only this workspace's node_modules has it.

@@ -19,8 +19,10 @@ test("a stale compiled .js never shadows the TypeScript source beside it", async
   writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
   writeFileSync(path.join(root, "index.html"), '<script type="module" src="/main.ts"></script>');
   writeFileSync(path.join(root, "main.ts"), 'import { current } from "./shared";\nconsole.log(current);');
-  writeFileSync(path.join(root, "shared.ts"), 'export const current = "from-source";');
+  writeFileSync(path.join(root, "shared.ts"), 'export { current } from "./named.js";');
   writeFileSync(path.join(root, "shared.js"), 'export const old = "stale";');
+  writeFileSync(path.join(root, "named.ts"), 'export const current = "from-source";');
+  writeFileSync(path.join(root, "named.js"), 'export const old = "stale";');
 
   const result = await build({
     ...dashboardConfig,
