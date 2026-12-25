@@ -1181,7 +1181,9 @@ def _apply_pricing(rows: list[dict], *, force_fresh_nous_tier: bool = False, cac
                 row["unavailable_models"] = list(models) if cached_nous_tier else []
             continue
 
-        if slug == "nous" and not cached_only and not row.get("is_user_defined"):
+        # A signed-out row (``authenticated: False``) shows only the saved model; the anonymous price read
+        # must not fill it with ids the user cannot call.
+        if slug == "nous" and not cached_only and not row.get("is_user_defined") and row.get("authenticated", True):
             models = _with_nous_on_sale_models(row, models, raw_pricing, force_fresh_nous_tier)
 
         formatted: dict[str, dict] = {}

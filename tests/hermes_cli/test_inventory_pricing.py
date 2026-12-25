@@ -694,3 +694,10 @@ def test_apply_pricing_adds_nous_sale_models_that_live_pricing_reveals(monkeypat
     assert rows[0]["models"] == ["curated/a", "sale/b"]
     assert rows[0]["total_models"] == 2
     assert "sale/b" in rows[0]["pricing"]
+
+    signed_out = [{"slug": "nous", "models": ["curated/a"], "total_models": 1, "authenticated": False}]
+
+    inv._apply_pricing(signed_out, allow_nous_plan=False)
+
+    assert signed_out[0]["models"] == ["curated/a"]
+    assert signed_out[0]["total_models"] == 1
