@@ -7,7 +7,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from hermes_constants import get_hermes_home, get_default_hermes_root
+from hermes_constants import get_hermes_home, get_default_hermes_root, profile_name_for_home
 from hermes_cli import gateway_service_owner, gateway_service_writes
 from hermes_cli.profiles import parked_marker_path, profile_is_parked, profile_is_standalone, profiles_to_serve
 
@@ -192,9 +192,9 @@ def _replace_listener(args) -> None:
     print(f"Webapp listener {outcome.old_listener_pid} → {outcome.new_listener_pid}; gateway {outcome.gateway_pid} kept running.")
 
 
-def _say_process_kept_running(owner) -> None:
+def _say_process_kept_running(host_home) -> None:
     """A per-profile reload is not a process restart: a fix that needs new code is still not loaded."""
-    label = owner.profile_label if owner is not None else "default"
+    label = profile_name_for_home(host_home) or "default"
     print(f"The gateway process was not restarted. To restart it (all profiles): hermes -p {label} gateway restart")
 
 
@@ -234,7 +234,7 @@ def profile_lifecycle(command: str, args) -> bool:
         if ack_confirmed(answer, "served", name):
             print(f"Profile '{name}' served by the host gateway.")
             if restarting:
-                _say_process_kept_running(owner)
+                _say_process_kept_running(host_home)
         else:
             print(f"Profile '{name}' unparked, but serving was not confirmed: {ack_failure(answer)}.")
             print("The host retries on its next rescan (within 30s). Check gateway status.")
@@ -269,7 +269,7 @@ def profile_lifecycle(command: str, args) -> bool:
     answer = serve_profile_hot(host_home, name)
     if ack_confirmed(answer, "served", name):
         print(f"Profile '{name}' restarted by the host gateway.")
-        _say_process_kept_running(owner)
+        _say_process_kept_running(host_home)
     else:
         print(f"Profile '{name}' stopped, but serving was not confirmed: {ack_failure(answer)}.")
         print("The host retries on its next rescan (within 30s). Check gateway status.")
