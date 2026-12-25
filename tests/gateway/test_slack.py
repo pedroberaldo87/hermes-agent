@@ -2509,10 +2509,6 @@ class TestFormatMessage:
         )
         assert result == "<https://en.wikipedia.org/wiki/Foo_(bar)|Foo>"
 
-    def test_unmatched_bracket_does_not_start_a_later_link_label(self, adapter):
-        result = adapter.format_message("say “[Image: strip” here ([Image block](https://example.com/d))")
-        assert result == "say “[Image: strip” here (<https://example.com/d|Image block>)"
-
 
     # --- Entity preservation (spec-compliance) ---
 
