@@ -1566,6 +1566,17 @@ class CheckpointManager:
     # Internal
     # ------------------------------------------------------------------
 
+    def _note_oversize_skip(self, store: Path, working_dir: str) -> None:
+        """Record why ``working_dir`` gets no snapshot, and warn about it."""
+        _record_skip_reason(store, working_dir, f"more than {_MAX_FILES} files")
+        # Once per directory per manager: ``_take`` runs again on every turn.
+        if working_dir not in self._warned_oversize_dirs:
+            self._warned_oversize_dirs.add(working_dir)
+            logger.warning(
+                "Checkpoints disabled for %s: more than %d files, so /rollback gets "
+                "no new snapshot of it", working_dir, _MAX_FILES,
+            )
+
     def _take(self, working_dir: str, reason: str, *, prune: bool = True) -> bool:
         """Take a snapshot.  Returns True on success."""
         store = _store_path()
@@ -1579,14 +1590,7 @@ class CheckpointManager:
 
         # Quick size guard — don't try to snapshot enormous directories
         if _dir_file_count(working_dir) > _MAX_FILES:
-            _record_skip_reason(store, working_dir, f"more than {_MAX_FILES} files")
-            # Once per directory per manager: ``_take`` runs again on every turn.
-            if working_dir not in self._warned_oversize_dirs:
-                self._warned_oversize_dirs.add(working_dir)
-                logger.warning(
-                    "Checkpoints disabled for %s: more than %d files, so /rollback gets "
-                    "no new snapshot of it", working_dir, _MAX_FILES,
-                )
+            self._note_oversize_skip(store, working_dir)
             return False
         _record_skip_reason(store, working_dir, None)
 
