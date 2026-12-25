@@ -76,8 +76,8 @@ class Pruner:
         that snapshot writes the identical tree back; no history is rewritten or discarded."""
         for index in (self.store / "indexes").glob("*"):
             if index.suffix != ".lock":
-                # The index still caches the lost tree's sha, and a plain write-tree prints it
-                # without writing the object. Best effort: a bad index must not stop the others.
+                # A plain write-tree reuses the index's cached tree shas and can leave a lost
+                # tree unwritten. Best effort: a bad index must not stop the others.
                 self.run_git(["write-tree", "--ignore-cache-tree"], self.store, self.cwd, index_file=index)
 
     def gc_pending(self) -> bool:
