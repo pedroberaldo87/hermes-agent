@@ -36,6 +36,7 @@ from agent.credential_pool import (
 from agent.custom_entry_pool import pool_matches_runtime, snapshot_pool_matches
 from agent.error_classifier import FailoverReason
 from agent.credential_pool_model_cooldowns import first_429_rotates, model_cooldown_until, record_plan_window
+from agent.credential_pool_selection import active_exhaustion
 from agent.provider_error_resets import (
     body_reset, metadata_header, set_reset_from_retry_after, set_reset_from_unified_headers, set_reset_from_vendor_headers,
 )
@@ -966,7 +967,8 @@ def _primary_sibling_credential_ready(agent, primary_model, matches_primary, loa
         ready = pool.peek(model=model, endpoint_url=endpoint_url)
         if ready is None or not any(
             entry.id != ready.id
-            and (entry.last_status == STATUS_EXHAUSTED or model_cooldown_until(entry, model) is not None)
+            # A cooldown still running: ``peek`` leaves an elapsed one marked exhausted.
+            and (active_exhaustion(entry, now=time.time(), sole=False) or model_cooldown_until(entry, model) is not None)
             for entry in pool.entries()
         ):
             return False
