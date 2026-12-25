@@ -575,7 +575,8 @@ class _CuaDriverSession:
                 logger.warning("cua-driver MCP transport failed on %s (%s); "
                                "falling back to CLI transport", name, e)
                 return self._call_tool_via_cli(name, args, timeout)
-            if not self._is_closed_session_error(e):
+            # A teardown never brings a dead driver back just to say goodbye to it.
+            if name == "end_session" or not self._is_closed_session_error(e):
                 raise
             try:
                 self._recreate_session(name, timeout, "cua-driver MCP session closed during %s; reconnecting once")
