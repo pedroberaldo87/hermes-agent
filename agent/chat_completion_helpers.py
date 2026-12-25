@@ -2014,7 +2014,7 @@ def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=
 
         try:
             from agent.route_binding import bind_route_entry
-            bound = bind_route_entry(agent, fb, fb_provider, fb_model)
+            bound = bind_route_entry(agent, fb, fb_provider, fb_model, publish_runtime=True)
             if bound is None:
                 logger.warning("Fallback to %s failed: provider not configured", fb_provider)
                 unavailable.add(fb_key)
@@ -2022,8 +2022,6 @@ def try_activate_fallback(agent, reason: FailoverReason | None = None, reset_at=
             old_model, old_provider = bound
             fb_model = agent.model  # normalized by the binder
             rewrite_prompt_model_identity(agent, fb_model, fb_provider)
-            from agent.auxiliary_key_rotation import follow_runtime_main_route
-            follow_runtime_main_route(agent, old_provider, old_model)
 
             notice = (
                 f"⚠️ Model fallback: {old_model} via {old_provider} could not respond "
