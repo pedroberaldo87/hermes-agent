@@ -380,7 +380,7 @@ def _session_awaits_kanban_card(session: dict) -> bool:
                             continue
                         task = _kb.get_task(conn, sub["task_id"])
                         if (task is not None and task.status in _KANBAN_IN_FLIGHT_STATUSES
-                                and time.time() - float(task.created_at or 0) < _KANBAN_KEEPALIVE_MAX_AGE_S):
+                                and time.time() - float(task.created_at or 0) < _KANBAN_KEEPALIVE_MAX_AGE_S):  # ty: ignore[unresolved-reference]  # bound by method_ctx
                             return True
                         _cursor, events = _kbn.unseen_events_for_sub(
                             conn, task_id=sub["task_id"], platform=sub["platform"], chat_id=sub["chat_id"],
