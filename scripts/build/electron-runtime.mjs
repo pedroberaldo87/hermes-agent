@@ -16,7 +16,9 @@ const runInstaller = (file, args, options) => execFileSync(file, args, { ...opti
 // Electron's installer downloads a large release archive, so one dropped connection would fail the
 // whole build. It prints its error to the inherited terminal, which leaves only its exit status here.
 const RETRY_DELAYS_MS = [2_000, 4_000]
-const sleepSync = ms => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) }
+// The wait is a child of `run`, not a sleep in this process: under node-deps a Ctrl-C then ends it as
+// it ends the installer, and the previous trees are put back instead of this run dying mid-wait.
+const pause = (run, ms, options) => run(process.execPath, ['-e', `setTimeout(() => {}, ${ms})`], options)
 
 /** Exit status 1 is the installer's own failure. A signal or a lost checkout lock is not retried. */
 function runWithRetry(run, file, args, options) {
@@ -27,7 +29,7 @@ function runWithRetry(run, file, args, options) {
       if (error.status !== 1 || attempt >= RETRY_DELAYS_MS.length) throw error
       console.warn(`electron-runtime: Electron installer failed; retrying in ${RETRY_DELAYS_MS[attempt] / 1000}s`
         + ` (attempt ${attempt + 2} of ${RETRY_DELAYS_MS.length + 1})`)
-      sleepSync(RETRY_DELAYS_MS[attempt])
+      pause(run, RETRY_DELAYS_MS[attempt], options)
     }
   }
 }

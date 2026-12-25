@@ -27,23 +27,50 @@ fs.writeFileSync(path.join(__dirname, 'dist/version'), 'VERSION')
 fs.writeFileSync(path.join(__dirname, 'path.txt'), name)
 """
 
+# A caller's ``run`` (node-deps passes its own) whose installer fails and whose next child gets Ctrl-C.
+INTERRUPTED_WAIT = """
+const { prepareElectronRuntime } = await import(process.argv[1])
+let installs = 0
+const run = (file, args) => {
+  const installer = args[0].endsWith('install.js')
+  if (installer) installs += 1
+  throw Object.assign(new Error('child failed'), { status: installer ? 1 : 130 })
+}
+try {
+  prepareElectronRuntime({ source: process.argv[2], run })
+} catch (error) {
+  console.log(JSON.stringify({ installs, status: error.status }))
+}
+"""
 
-@pytest.mark.parametrize(("failures", "attempts", "succeeds"), [(1, 2, True), (9, 3, False)])
-def test_electron_installer_retries_a_bounded_number_of_times(tmp_path, failures, attempts, succeeds):
+
+def _node() -> str:
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
-    package = tmp_path / "apps/desktop/node_modules/electron"
+    return node
+
+
+def _desktop_source(root: Path, failures: int) -> Path:
+    """A locked desktop workspace whose Electron is not prepared; returns the Electron package."""
+    package = root / "apps/desktop/node_modules/electron"
     package.mkdir(parents=True)
     (package / "package.json").write_text(json.dumps({"version": VERSION}), encoding="utf-8")
     (package / "install.js").write_text(
         INSTALLER.replace("FAILURES", str(failures)).replace("VERSION", VERSION), encoding="utf-8")
-    (tmp_path / "apps/desktop/package.json").write_text(
+    (root / "apps/desktop/package.json").write_text(
         json.dumps({"devDependencies": {"electron": VERSION}}), encoding="utf-8")
-    (tmp_path / "pnpm-lock.yaml").write_text(
+    (root / "pnpm-lock.yaml").write_text(
         "lockfileVersion: '9.0'\n\nimporters:\n\n  apps/desktop:\n    devDependencies:\n"
         f"      electron:\n        specifier: {VERSION}\n        version: {VERSION}\n",
         encoding="utf-8")
+    return package
+
+
+@pytest.mark.parametrize(("failures", "attempts", "succeeds"), [(1, 2, True), (9, 3, False)])
+def test_electron_installer_retries_a_bounded_number_of_times(tmp_path, failures, attempts, succeeds):
+    node = _node()
+    package = _desktop_source(tmp_path, failures)
 
     result = subprocess.run(
         [node, str(REPO / "scripts/build/electron-runtime.mjs"), "--source", str(tmp_path)],
@@ -51,3 +78,16 @@ def test_electron_installer_retries_a_bounded_number_of_times(tmp_path, failures
 
     assert (result.returncode == 0) is succeeds, result.stderr
     assert (package / "attempts").read_text() == str(attempts)
+
+
+def test_an_interrupted_retry_wait_ends_the_preparation(tmp_path):
+    node = _node()
+    _desktop_source(tmp_path, failures=0)
+
+    result = subprocess.run(
+        [node, "--input-type=module", "-e", INTERRUPTED_WAIT,
+         (REPO / "scripts/build/electron-runtime.mjs").as_uri(), str(tmp_path)],
+        capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout.splitlines()[-1]) == {"installs": 1, "status": 130}
