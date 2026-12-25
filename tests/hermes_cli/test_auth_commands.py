@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
+import subprocess
 import sys
 import time
 from unittest.mock import patch
@@ -153,6 +155,24 @@ def test_auth_add_with_an_empty_api_key_flag_fails_without_prompting(tmp_path, m
         auth_add_command(SimpleNamespace(provider="openrouter", auth_type="api-key", api_key="", label=None))
 
     assert not prompted
+
+
+@pytest.mark.platforms("windows")
+def test_auth_add_with_devnull_stdin_never_prompts_on_windows(tmp_path, monkeypatch):
+    """The Windows CRT calls DEVNULL a tty, so ``isatty()`` alone would still open both prompts (#129429)."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes"))
+    _write_auth_store(tmp_path, {"version": 1, "providers": {}})
+
+    def add(api_key):
+        code = ("import sys, os; sys.path.insert(0, os.getcwd()); from types import SimpleNamespace; "
+                "from hermes_cli.auth_commands import auth_add_command; "
+                f"auth_add_command(SimpleNamespace(provider='openrouter', auth_type='api-key', "
+                f"api_key={api_key!r}, label=None))")
+        return subprocess.run([sys.executable, "-c", code], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, cwd=os.getcwd(), timeout=60, check=False)
+
+    assert "pass --api-key" in add(None).stderr
+    assert "Added openrouter credential" in add("sk-given").stdout
 
 
 def test_auth_add_migrates_legacy_prefixed_key_for_configured_provider(

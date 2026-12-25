@@ -459,6 +459,15 @@ def _unsuppress_provider_sources(provider: str) -> None:
         pass
 
 
+def _someone_can_type() -> bool:
+    """A terminal on stdin. ``isatty()`` alone is True for Windows NUL (`< NUL`, stdin=DEVNULL), so
+    the console is asked too (#113977)."""
+    if sys.platform != "win32":
+        return sys.stdin.isatty()
+    from hermes_cli.gateway_windows import _stdin_console_mode_ok, _stdin_is_interactive
+    return _stdin_is_interactive(isatty=sys.stdin.isatty(), console_mode_ok=_stdin_console_mode_ok())
+
+
 def _add_api_key_credential(args, provider: str, pool) -> PooledCredential:
     # Through ``_ask``: a closed stdin or Ctrl-C/Ctrl-D at either prompt is "no answer", which
     # ends on a clean exit with nothing saved, not a traceback.
@@ -469,14 +478,14 @@ def _add_api_key_credential(args, provider: str, pool) -> PooledCredential:
         # script, and Windows getpass reads the console, not a redirected stdin.
         if given is not None:
             raise SystemExit("No API key provided: --api-key is empty.")
-        if sys.platform == "win32" and not sys.stdin.isatty():
+        if sys.platform == "win32" and not _someone_can_type():
             raise SystemExit("No API key provided: stdin is not a terminal, so pass --api-key.")
         token = _ask("Paste your API key: ", masked_secret_prompt) or ""
     if not token:
         raise SystemExit("No API key provided.")
     default_label = f"api-key-{len(pool.entries()) + 1}"
     label = (getattr(args, "label", None) or "").strip()
-    if not label and sys.stdin.isatty():
+    if not label and _someone_can_type():
         label = _ask(f"Label (optional, default: {default_label}): ", line_input)
         if label is None:
             raise SystemExit("Cancelled; no credential added.")
