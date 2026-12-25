@@ -793,7 +793,7 @@ def _source_aspect_ratio(source: Any) -> Optional[str]:
         return None
     source = source.strip()
     try:
-        from PIL import Image
+        from PIL import Image  # health: allow PLC0415 -- Pillow only loads for an edit that names no ratio, not at tool registration
         if source.startswith("data:"):
             handle: Any = io.BytesIO(base64.b64decode(source.partition(",")[2]))
         elif "://" in source:
@@ -805,8 +805,8 @@ def _source_aspect_ratio(source: Any) -> Optional[str]:
             if img.getexif().get(0x0112) in (5, 6, 7, 8):  # stored sideways
                 width, height = height, width
         ratio = math.log(width / height)
-    except Exception as exc:  # unreadable source: the provider reports it
-        logger.debug("Could not read source image size: %s", exc)
+    except Exception:  # unreadable source: the provider reports it
+        logger.debug("Could not read source image size", exc_info=True)
         return None
     shapes = {"landscape": math.log(16 / 9), "square": 0.0, "portrait": math.log(9 / 16)}
     return min(shapes, key=lambda name: abs(shapes[name] - ratio))
