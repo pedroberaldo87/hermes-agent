@@ -901,9 +901,11 @@ compression:
 #                  that proposed the command.
 #         "manual" asks you, no model decides. A pattern you already allowed for the
 #                  session or always is not asked again.
-#         "off"    never ask.
+#         "off"    never ask, in cron, single-query and unattended runs too.
 # cron_mode / single_query_mode / unattended_mode apply where nobody can answer: "deny" or "approve".
 # timeout is how many seconds a prompt waits for your answer.
+# Isolated backends (Docker without host mounts, Modal, Daytona, ...) skip the dangerous-command check in
+# every mode: nothing is asked or judged there, and only approvals.deny rules still block.
 #
 # approvals:
 #   mode: "smart"
