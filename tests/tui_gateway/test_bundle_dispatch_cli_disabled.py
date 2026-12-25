@@ -6,13 +6,14 @@ from unittest.mock import patch
 def test_bundle_dispatch_skips_a_skill_disabled_for_cli(tmp_path, monkeypatch):
     import agent.skill_bundles as sb_mod
     import agent.skill_commands as sc_mod
+    import gateway.run
     from tui_gateway import server
 
     for name in ("HERMES_BUNDLES_DIR", "HERMES_PLATFORM", "HERMES_SESSION_PLATFORM",
                  "HERMES_SESSION_SOURCE", "HERMES_CRON_SESSION", "_HERMES_GATEWAY"):
         monkeypatch.delenv(name, raising=False)
     # The Desktop backend inside the gateway process: skill_view alone would not refuse the skill here.
-    monkeypatch.setenv("_HERMES_GATEWAY", "1")
+    monkeypatch.setattr(gateway.run, "_gateway_runner_ref", lambda: object())
     profile = tmp_path / "profile"
     external = tmp_path / "external"
     for name in ("kept", "hidden"):

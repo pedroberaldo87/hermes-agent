@@ -285,15 +285,20 @@ _LOCAL_SESSION_SOURCES = frozenset({"", "cli", "tui", "desktop"})
 
 def resolve_skills_platform(platform: str | None = None) -> str:
     """The ``skills.platform_disabled`` key in force: *platform*, ``HERMES_PLATFORM``, session
-    ``HERMES_SESSION_PLATFORM``. Local surfaces (CLI, TUI, desktop) bind no platform, only a session
-    source, and take the picker's ``cli`` list; cron runs do not."""
+    ``HERMES_SESSION_PLATFORM``. Local surfaces (CLI, TUI, desktop) take the picker's ``cli`` list:
+    a turn the gateway runs for them binds ``local``, other code only a session source or nothing.
+    Cron runs do not."""
     from gateway.session_context import get_session_env
     resolved = platform or os.getenv("HERMES_PLATFORM") or get_session_env("HERMES_SESSION_PLATFORM")
-    if resolved or get_session_env("HERMES_CRON_SESSION"):
+    if get_session_env("HERMES_CRON_SESSION"):
         return resolved or ""
+    if resolved:
+        return "cli" if resolved == "local" else resolved  # as gateway.run._platform_config_key
     source = get_session_env("HERMES_SESSION_SOURCE").strip().lower()
-    # The gateway also has no source outside a turn (slash-command scans): that is not the CLI.
-    if not source and os.getenv("_HERMES_GATEWAY") == "1":
+    # A gateway also has no source outside a turn (slash-command scans): that is not the CLI. Ask for
+    # a live runner: TUI/desktop backends import gateway.run too, which sets ``_HERMES_GATEWAY``.
+    runner_ref = getattr(sys.modules.get("gateway.run"), "_gateway_runner_ref", None)
+    if not source and runner_ref is not None and runner_ref() is not None:
         return ""
     return "cli" if source in _LOCAL_SESSION_SOURCES else ""
 

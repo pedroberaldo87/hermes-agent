@@ -1,5 +1,7 @@
 """Tests for agent/skill_utils.py."""
 
+import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -324,9 +326,30 @@ def test_cli_disabled_list_applies_to_local_surfaces(tmp_path, monkeypatch, sour
     monkeypatch.setenv("HERMES_SESSION_SOURCE", source)
     assert ("skill-a" in get_disabled_skill_names()) is expected
     assert _is_skill_disabled("skill-a") is expected
-    # A gateway slash-command scan has neither platform nor source; it must not take the CLI list.
+    # Importing gateway.run (a TUI backend does) sets the marker; that alone changes nothing.
     monkeypatch.setenv("_HERMES_GATEWAY", "1")
+    assert ("skill-a" in get_disabled_skill_names()) is expected
+    # A gateway slash-command scan has neither platform nor source; it must not take the CLI list.
+    monkeypatch.setitem(sys.modules, "gateway.run", SimpleNamespace(_gateway_runner_ref=lambda: object()))
     assert ("skill-a" in get_disabled_skill_names()) is (expected and bool(source))
+
+
+def test_cli_disabled_list_applies_to_a_local_turn_the_gateway_runs(tmp_path, monkeypatch):
+    """The gateway binds the platform ``local`` for the CLI, TUI and desktop turns it runs (#168090)."""
+    from tools.skills_tool import _is_skill_disabled
+
+    hermes_home = tmp_path / ".hermes"
+    hermes_home.mkdir()
+    (hermes_home / "config.yaml").write_text(
+        "skills:\n  platform_disabled:\n    cli: [skill-a]\n", encoding="utf-8")
+    monkeypatch.setenv("HERMES_HOME", str(hermes_home))
+    for name in ("HERMES_PLATFORM", "HERMES_CRON_SESSION", "HERMES_SESSION_SOURCE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HERMES_SESSION_PLATFORM", "local")
+
+    assert "skill-a" in get_disabled_skill_names()
+    assert "skill-a" in get_disabled_skill_names("local")
+    assert _is_skill_disabled("skill-a")
 
 
 def test_skill_config_home_vars_use_subprocess_home(tmp_path, monkeypatch):
