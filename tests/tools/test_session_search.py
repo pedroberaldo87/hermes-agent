@@ -918,14 +918,29 @@ class TestCronDemotion:
             query="venom project", limit=1, sort="newest", db=db, persistence=persistence))
         assert result["results"][0]["session_id"] == "s_user"
 
-    def test_exact_cron_match_is_not_outranked_by_a_partial_interactive_one(self, db, persistence):
+    @pytest.mark.parametrize("scan_cap", [1, 300])
+    def test_exact_cron_match_is_not_outranked_by_a_partial_interactive_one(self, db, persistence, monkeypatch,
+                                                                            scan_cap):
         """An interactive session holding only one of the terms must not push out the cron run holding all."""
+        monkeypatch.setattr("tools.session_search_tool._DISCOVER_SCAN_LIMIT", scan_cap)
         seed_session(db, "s_partial", "telegram")
         seed_messages(db, "s_partial", {"role": "user", "content": "the harbor looks calm today"})
         seed_session(db, "cron_exact", "cron")
         seed_messages(db, "cron_exact", {"role": "assistant", "content": "harbor ledger reconciled"})
         result = json.loads(session_search(query="harbor ledger", limit=1, db=db, persistence=persistence))
         assert result["results"][0]["session_id"] == "cron_exact"
+
+    def test_partial_interactive_match_survives_a_full_window_when_nothing_is_exact(self, db, persistence,
+                                                                                   monkeypatch):
+        """With no all-terms match anywhere, newer partial cron rows must not cut off the partial interactive one."""
+        monkeypatch.setattr("tools.session_search_tool._DISCOVER_SCAN_LIMIT", 1)
+        seed_session(db, "s_partial", "telegram")
+        seed_messages(db, "s_partial", {"role": "user", "content": "the harbor looks calm today"})
+        seed_session(db, "cron_partial", "cron")
+        seed_messages(db, "cron_partial", {"role": "assistant", "content": "ledger reconciled"})
+        result = json.loads(session_search(
+            query="harbor ledger", limit=1, sort="newest", db=db, persistence=persistence))
+        assert result["results"][0]["session_id"] == "s_partial"
 
     def test_cron_still_reachable_when_only_match(self, db, persistence):
         """Demotion must not exclude cron — when only cron matches, it still

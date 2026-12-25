@@ -26,7 +26,7 @@ from agent.redact import redact_derived_text
 from hermes_time import safe_strftime
 from persistence import MessageId, RowVisibility
 from persistence.conversation.messages import MessageRecord, MessageStorageState, TranscriptRead, TranscriptRow, TranscriptView
-from persistence.conversation.search import SearchHit, SearchSort, SenderScope
+from persistence.conversation.search import MAX_SEARCH_QUERY_CHARS, SearchHit, SearchSort, SenderScope
 from persistence.conversation.sessions import BOUNDARY_END_REASONS, PREVIEW_MAX_CHARS, RecentBrowseQuery, SessionRecord
 from tools.connectors.data_use import record_data_use
 from gateway.session_context import get_session_env
@@ -644,6 +644,45 @@ def _search_rows(persistence, query: str, role_filter: Optional[list[str]], scan
     return list(islice(merged, scan_limit))
 
 
+def _all_terms_only(persistence, query: str) -> Optional[str]:
+    """``query`` rewritten so the store cannot fall back to any-term matching (a query with ``OR`` never does);
+    ``query`` itself when it cannot relax anyway, None when the rewrite is too long to search whole."""
+    any_term = persistence.search.any_term_query(query)
+    if any_term is None:
+        return query
+    terms = re.sub(r'("[^"]*")| OR ', lambda m: m.group(1) or " ", any_term)  # an OR inside a phrase is text
+    strict = f"{terms} OR {terms}"
+    return strict if len(strict) <= MAX_SEARCH_QUERY_CHARS else None
+
+
+def _discover_rows(persistence, query: str, role_filter: Optional[list[str]], sort: Optional[str],
+                   after_ts: Optional[int], before_ts: Optional[int], scope: Optional[SenderScope]):
+    """The capped discovery scan as ``(rows, None)`` or ``(None, tool_error_json)``."""
+    def scan(text: str, *excluded: str):
+        return _loud(lambda: _search_rows(
+            persistence, text, role_filter, _DISCOVER_SCAN_LIMIT, sort, after_ts, before_ts,
+            exclude_sources=[*_HIDDEN_SESSION_SOURCES, *excluded], sender_scope=scope),
+            "FTS5 search failed: %s", "Search failed")
+
+    rows, err = scan(query)
+    if err or len(rows) < _DISCOVER_SCAN_LIMIT or not any(r.source in _DEMOTED_SESSION_SOURCES for r in rows):
+        return rows, err
+    # A full window holding cron rows may have cut off interactive ones, which no later demotion can bring back:
+    # scan the others on their own, for every term, so loose interactive hits never displace an exact cron one.
+    strict = _all_terms_only(persistence, query)
+    if strict is None:
+        return rows, None
+    others, err = scan(strict, *_DEMOTED_SESSION_SOURCES)
+    if not err and not others and strict != query:
+        exact, err = scan(strict)
+        if not err and not exact:  # nothing holds every term, so ``rows`` is already the any-term fallback
+            others, err = scan(query, *_DEMOTED_SESSION_SOURCES)
+    if err:
+        return None, err
+    seen_ids = {r.message_id for r in others}
+    return [*others, *(r for r in rows if r.message_id not in seen_ids)], None
+
+
 def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: int, sort: Optional[str],
               detail: str, current_session_id: str | None = None, link_profile: str | None = None,
               after_ts: Optional[int] = None, before_ts: Optional[int] = None,
@@ -662,24 +701,9 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
         title_started = _coerce_started_ts(title_meta.started_at if title_meta else None)
         if {title_sid, title_root} & excluded_roots or not _in_time_window(title_started, after_ts, before_ts):
             title_result = None
-    def _scan(*excluded: str):
-        return _loud(lambda: _search_rows(
-            persistence, query, role_filter, _DISCOVER_SCAN_LIMIT, sort, after_ts, before_ts,
-            exclude_sources=[*_HIDDEN_SESSION_SOURCES, *excluded], sender_scope=scope),
-            "FTS5 search failed: %s", "Search failed")
-
-    raw_results, err = _scan()
+    raw_results, err = _discover_rows(persistence, query, role_filter, sort, after_ts, before_ts, scope)
     if err:
         return err
-    # A full window holding cron rows may have cut off interactive ones, which no later demotion can bring back:
-    # scan the others on their own. Only then, because a scan that finds nothing falls back to any-term matching,
-    # which would rank loose interactive hits above an exact cron one.
-    if len(raw_results) >= _DISCOVER_SCAN_LIMIT and any(r.source in _DEMOTED_SESSION_SOURCES for r in raw_results):
-        others, err = _scan(*_DEMOTED_SESSION_SOURCES)
-        if err:
-            return err
-        seen_ids = {r.message_id for r in others}
-        raw_results = [*others, *(r for r in raw_results if r.message_id not in seen_ids)]
     # Demote cron rows below interactive ones BEFORE dedup so a high-volume cron corpus
     # can't starve the user's own sessions out of the top `limit`; stable sort keeps BM25
     # order within each class.
