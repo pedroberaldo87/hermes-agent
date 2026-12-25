@@ -1191,7 +1191,7 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
         # No HTTP response (DNS, refused, timeout: typical right after wake) says nothing about the grant.
         # The default TTL would bench every pooled login for an hour with no recorded reason.
         if isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError)):
-            logger.warning(
+            logger.info(  # not a warning: the login is fine and the next selection retries
                 "Anthropic OAuth refresh for %s could not reach the token endpoint (%s); retrying in %ss",
                 entry.label or entry.id[:8], exc, _UNREACHABLE_REFRESH_COOLDOWN_SECONDS)
             self._mark_exhausted(entry, None, {
