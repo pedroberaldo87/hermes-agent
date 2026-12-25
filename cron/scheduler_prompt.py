@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from contextlib import contextmanager
 from pathlib import Path
 from hermes_time import now as _hermes_now
 from typing import Optional
@@ -236,6 +237,20 @@ def _inject_context_from(job: dict, prompt: str) -> tuple[str, bool]:
     return prompt, injected
 
 
+@contextmanager
+def _as_cron_session():
+    """Skills load before ``run_job`` enters its run scope. Mark them as a cron run, or
+    ``skills.platform_disabled.cli`` would drop a skill attached to the job."""
+    from gateway.session_context import _VAR_MAP
+    marker = _VAR_MAP["HERMES_CRON_SESSION"]
+    token = marker.set("1")
+    try:
+        yield
+    finally:
+        marker.reset(token)
+
+
+@_as_cron_session()
 def _load_cron_skill_parts(job: dict, skill_names: list[str]) -> list[str]:
     """Load each named skill/bundle into prompt parts; unknown ones are skipped with a notice."""
     from tools.skills_tool import skill_view

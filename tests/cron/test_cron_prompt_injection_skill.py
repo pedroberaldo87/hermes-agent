@@ -190,6 +190,21 @@ class TestBuildJobPromptScansSkillContent:
         assert prompt is not None
         assert "Authorization: token $GITHUB_TOKEN" in prompt
 
+    def test_cli_disabled_skill_still_loads_for_its_job(self, cron_env, monkeypatch):
+        """A standalone cron process binds no platform and no source; it is not the CLI (#168090)."""
+        hermes_home, scheduler = cron_env
+        _plant_skill(hermes_home, "nightly-report", "NIGHTLY REPORT STEPS")
+        (hermes_home / "config.yaml").write_text(
+            "skills:\n  platform_disabled:\n    cli: [nightly-report]\n", encoding="utf-8")
+        for name in ("HERMES_PLATFORM", "HERMES_SESSION_PLATFORM", "HERMES_SESSION_SOURCE",
+                     "HERMES_CRON_SESSION", "_HERMES_GATEWAY"):
+            monkeypatch.delenv(name, raising=False)
+
+        prompt = scheduler._build_job_prompt(
+            {"id": "job-nightly", "name": "nightly", "prompt": "report", "skills": ["nightly-report"]})
+
+        assert "NIGHTLY REPORT STEPS" in prompt
+
     def test_skill_with_injection_payload_raises(self, cron_env):
         """The core attack: planted skill carries an injection payload.
 

@@ -604,7 +604,7 @@ def _dispatch_bundle(rid, params, session, name, arg):
     try:
         bundle_result = bundles.build_bundle_invocation_message(
             bundle_key, arg, task_id=session.get("session_key", "") if session else "",
-            platform=_resolve_session_platform())
+            platform="cli")  # TUI and desktop take the picker's ``cli`` list, as their turns do
     except Exception as exc:
         return _err(rid, 4018, f"bundle dispatch failed: {exc}")
     if not bundle_result:
