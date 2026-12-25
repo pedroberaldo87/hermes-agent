@@ -391,7 +391,7 @@ class MemoryManager:
         def _run() -> None:
             try:
                 result_box["value"] = provider.prefetch(query, session_id=session_id) or ""
-            except (Exception, SystemExit) as exc:  # pragma: no cover - re-raised by caller
+            except (Exception, SystemExit) as exc:  # pragma: no cover  # health: allow BLE001 -- caller re-raises it
                 result_box["error"] = exc
             finally:
                 self._PREFETCH_GATE.leave(key, thread, ok="error" not in result_box)
@@ -631,7 +631,7 @@ class MemoryManager:
         from hermes_cli.observability.shared_metrics_loop import record_provider_memory_call
         try:
             result = provider.handle_tool_call(tool_name, args, **kwargs)
-        except (Exception, SystemExit) as e:  # spaCy's failed model download calls sys.exit()
+        except (Exception, SystemExit) as e:  # health: allow BLE001 -- a provider failure or sys.exit() is a tool error
             logger.error("Memory provider '%s' handle_tool_call(%s) failed: %s", provider.name, tool_name, e)
             record_provider_memory_call(provider.name, tool_name, args, raised=True)
             return tool_error(f"Memory tool '{tool_name}' failed: {e}")
