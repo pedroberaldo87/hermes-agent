@@ -137,6 +137,7 @@ from hermes_cli.config import get_hermes_home
 from hermes_cli.auth import has_usable_secret
 from hermes_cli.auth_xai import apply_xai_grok_proxy_headers, xai_grok_proxy_headers_for
 from agent.header_merge import merge_headers_ci
+from agent.image_routing import _main_model_supports_vision
 from hermes_cli.config_providers import _canonical_api_mode
 from agent.auxiliary_health import (
     _custom_health_base_url, _unhealthy_cache_key, fallback_candidate_quarantine_ttl,
@@ -5250,20 +5251,6 @@ def get_text_auxiliary_client(task: str = "", *, main_runtime: Optional[dict[str
 
 
 _VISION_AUTO_PROVIDER_ORDER = ("openrouter", "nous", "deepinfra")
-
-
-def _main_model_supports_vision(provider: str, model: Optional[str]) -> bool:
-    """True when ``provider``/``model`` is known to accept image input; unknown capability → True (attempt the call)."""
-    try:
-        from agent.image_routing import _lookup_supports_vision
-        from hermes_cli.config import load_config_readonly
-    except ImportError:
-        return True
-    try:
-        supports = _lookup_supports_vision(provider, model, load_config_readonly())
-    except Exception:  # pragma: no cover - defensive
-        return True
-    return True if supports is None else bool(supports)
 
 
 def _normalize_vision_provider(provider: Optional[str]) -> str:
