@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { closeActiveTab } from '@/app/chat/close-tab'
-import { tileOwnerRoute } from '@/app/chat/session-tile-owner'
 import { hudTargetSessionId } from '@/app/hud/handoff'
 import { toggleDeveloperToolPanel } from '@/app/redesign/developer-tool-panel'
 import { setTerminalTakeover } from '@/app/right-sidebar/store'
@@ -49,12 +48,10 @@ import {
 } from '@/lib/keybinds/composer-focus-keys'
 import { markKeybindHandled } from '@/lib/keybinds/handled-keys'
 import { registerBuiltinActionRunner } from '@/lib/keybinds/plugin-actions'
-import { cachedDeclaredEffortLevels } from '@/lib/model-options'
 import { stepReasoningEffort, writeSessionReasoningEffort } from '@/lib/reasoning-step'
 import { $archiveUndoPending } from '@/store/archive-undo'
 import { openWorktreeDialog } from '@/store/coding-status'
 import { $commandPaletteOpen, openCommandPalettePage, toggleCommandPalette } from '@/store/command-palette'
-import { $activeConnectionId } from '@/store/connections'
 import { recordAction, recordDislike } from '@/store/desktop-metrics'
 import {
   $findInPage,
@@ -81,7 +78,6 @@ import { OVERVIEW_PANE_ID } from '@/store/overview-pane'
 import { togglePortalStatusBarOpen } from '@/store/portal-status-bar'
 import { toggleBrowserTab } from '@/store/preview'
 import {
-  $activeGatewayProfile,
   $newChatProfile,
   cycleProfile,
   requestProfileCreate,
@@ -93,27 +89,13 @@ import { toggleProfileRailVisible } from '@/store/profile-rail-prefs'
 import { openFolderAsProject } from '@/store/projects'
 import { toggleFocusedReview } from '@/store/review'
 import {
-  $activeSessionId,
-  $cronSessions,
-  $currentModel,
-  $currentProvider,
-  $currentReasoningEffort,
   $defaultReasoningEffort,
-  $messagingSessions,
   $selectedStoredSessionId,
-  $sessions,
   markComposerSelectionManual,
-  setCurrentReasoningEffort,
   setModelPickerOpen
 } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
-import {
-  $focusedRuntimeId,
-  $sessionStates,
-  $sessionTiles,
-  reopenLastClosedTile,
-  sessionTileDelegate
-} from '@/store/session-states'
+import { reopenLastClosedTile } from '@/store/session-states'
 import {
   $switcherOpen,
   closeSwitcher,
@@ -156,6 +138,8 @@ import {
   sessionRoute,
   SETTINGS_ROUTE
 } from '../routes'
+
+import { reasoningTarget } from './use-keybinds/reasoning-target'
 
 function keybindYieldsToActiveLayer(event: KeyboardEvent, combo: string): boolean {
   if ($findInPage.get().active && findBarClaimsCombo(combo)) {
@@ -357,68 +341,29 @@ export function useKeybinds(deps: KeybindRuntimeDeps): void {
   const reasoningRequestSeqRef = useRef(new Map<string, number>())
 
   const stepSessionReasoning = (direction: 1 | -1) => {
-    const focused = $focusedStoredSessionId.get()
-    const isTile = Boolean(focused && focused !== $selectedStoredSessionId.get())
-    const sessionId = isTile ? $focusedRuntimeId.get() : $activeSessionId.get()
-    const tileState = isTile && sessionId ? $sessionStates.get()[sessionId] : undefined
+    const target = reasoningTarget()
 
-    // A tile that is still binding has no session to step, and must not fall
-    // through to the primary chat or its draft.
-    if (isTile && !tileState) {
+    if (!target) {
       return
     }
 
-    // A tile reads and writes its own session slice; the primary's composer
-    // atoms belong to the primary chat alone.
-    const write = (effort: string, wire: string) => {
-      if (!isTile) {
-        // Those atoms follow whichever chat is primary now: a late reply for one
-        // the user has since left must not paint the newly opened chat.
-        if ($activeSessionId.get() === sessionId) {
-          setCurrentReasoningEffort(effort)
-        }
-
-        return
-      }
-
-      sessionTileDelegate()?.updateSession(sessionId!, state => ({
-        ...state,
-        reasoningEffort: effort,
-        reasoningEffortWire: wire
-      }))
-    }
-
-    // No live session: the draft's pick still steps (it ships on the next
-    // session.create); no `config.set` — without a session the RPC falls
-    // back to the persistent profile config and would rewrite the default.
-    const rollback = tileState ? tileState.reasoningEffort : $currentReasoningEffort.get()
-    const rollbackWire = tileState?.reasoningEffortWire ?? ''
+    const { effort: rollback, levels, sessionId, wire: rollbackWire, write } = target
     const fallback = $defaultReasoningEffort.get() || undefined
-    // Resolved as the tile's composer resolves it: its saved route, else the session row's owner.
-    const rows = isTile ? [...$sessions.get(), ...$cronSessions.get(), ...$messagingSessions.get()] : []
-    const route = isTile ? tileOwnerRoute($sessionTiles.get(), rows, focused!) : undefined
-    // The same owner key the composer's reasoning menu reads (surfaces.tsx), never another profile's catalog.
-    const levels = cachedDeclaredEffortLevels(
-      {
-        ownerConnectionId: isTile ? route?.connectionId : $activeConnectionId.get(),
-        profile: route?.targetProfile || route?.profile || $activeGatewayProfile.get(),
-        sessionId
-      },
-      tileState ? tileState.provider : $currentProvider.get(),
-      tileState ? tileState.model : $currentModel.get()
-    )
     const next = stepReasoningEffort(rollback, direction, fallback, levels)
 
     if (next === rollback.trim().toLowerCase()) {
       return
     }
 
-    if (!isTile) {
+    if (target.isPrimary) {
       markComposerSelectionManual()
     }
 
     write(next, '')
 
+    // No live session: the draft's pick still steps (it ships on the next
+    // session.create); no `config.set` — without a session the RPC falls
+    // back to the persistent profile config and would rewrite the default.
     if (!sessionId) {
       return
     }
