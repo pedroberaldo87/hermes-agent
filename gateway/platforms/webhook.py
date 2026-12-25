@@ -370,7 +370,8 @@ class WebhookAdapter(BasePlatformAdapter):
                     await self._runner.cleanup()
                     await asyncio.sleep(0.2 * (attempt + 1))
         except OSError as exc:
-            await self._runner.cleanup()
+            if self._runner:
+                await self._runner.cleanup()
             self._runner = None
             if exc.errno == errno.EADDRINUSE and await port_is_held(self._host, self._port):
                 # A held port is a configuration error: retrying it only loops the reconnect watcher.
