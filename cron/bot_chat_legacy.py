@@ -31,7 +31,8 @@ def defer(key: str, job: dict, content: str, home: Path, *, for_failure: bool) -
     path = root / f"{key}.json"
     if not path.exists():  # an existing record (queued or already transferred) keeps its status
         atomic_json_write(path, dict(
-            id=key, status="queued", job={k: job[k] for k in ("id", "name", "execution_id") if k in job}, content=content,
+            id=key, status="queued", content=content,
+            job={k: job[k] for k in ("id", "name", "execution_id", "_failure_incident_id") if k in job},
             home=str(home), for_failure=for_failure, sequence=time.time_ns()), fsync_dir=True, mode=0o600)
 
 
@@ -127,13 +128,18 @@ def _malformed(record: dict) -> str:
 
 def _stale_failure_notice(record: dict) -> bool:
     """A parked failure notice whose job recovered (or was acked) while it waited."""
-    from cron.incidents import recovered_since
+    from cron.incidents import DELIVERY_FAILURE_TYPE, get_incident, recovered_since
 
-    job_id = (record.get("job") or {}).get("id")
+    job = record.get("job") or {}
+    job_id = job.get("id")
     parked_ns = record.get("sequence")
     if not job_id or not parked_ns:
         return False
     try:
+        # "Your output was not delivered" is about the send: a later run recovering does not undo it.
+        incident_id = job.get("_failure_incident_id")
+        if incident_id and (get_incident(incident_id) or {}).get("failure_type") == DELIVERY_FAILURE_TYPE:
+            return False
         return recovered_since(job_id, parked_ns / 1e9)
     except Exception:
         logger.debug("Incident lookup for parked notice of job %s failed", job_id, exc_info=True)
