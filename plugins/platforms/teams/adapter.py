@@ -769,7 +769,7 @@ class TeamsAdapter(BasePlatformAdapter):
                     listing.raise_for_status()
                     channels = {str(c["id"]): str(c["name"]) for c in listing.json().get("conversations") or []
                                 if c.get("id") and c.get("name")}
-            except Exception as e:
+            except Exception as e:  # health: allow BLE001 -- optional lookup: a failure must not drop the message
                 logger.warning("[teams] Could not look up team/channel names: %s", e)
         self._team_names[team_id] = (monotonic() + _TEAM_NAMES_TTL, name, channels)
         return name, channels
