@@ -4414,9 +4414,8 @@ def _looks_like_profile_conflict_from_cmdline(command: str, our_home) -> bool:
         if value is None:
             continue
         # Named-profile home: a DIFFERENT explicit profile contradicts it (legacy default argv never carried
-        # profile flags). Default/root home: ANY explicit named-profile flag contradicts it;
-        # ``--profile default`` names that root home (Hermes adds it when auto-starting a gateway).
-        if value != (profile_name or "default"):
+        # profile flags). Default/root home: ANY explicit named-profile flag contradicts it.
+        if value != (profile_name or "default"):  # ``--profile default`` names the root home (auto-start adds it)
             return True
     home_value = _flag_value("--hermes-home") or _env_home_value()
     return bool(home_value is not None and _norm(home_value) != _norm(str(our_home)))
