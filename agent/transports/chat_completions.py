@@ -325,7 +325,7 @@ def _apply_max_tokens(api_kwargs: dict, model: str, reasoning_config: Any, param
 
 def _drop_openrouter_online_web_search(model: str, tools: Any, params: dict, profile: Any) -> Any:
     """OpenRouter adds its own ``web_search`` to ``x-ai/*:online``; a client one of that name is a 400 (#76481)."""
-    slug = str(model or "").strip().lower()
+    slug = str(model or "").strip().lower().removeprefix("~")  # ``~x-ai/grok-latest`` is an alias id
     if not tools or not (slug.startswith("x-ai/") and slug.endswith(":online")):
         return tools
     if not (

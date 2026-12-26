@@ -286,7 +286,8 @@ class TestChatCompletionsBuildKwargs:
 
     @pytest.mark.parametrize(
         "model, expected",
-        [("x-ai/grok-4.5:online", ["web_extract"]), ("x-ai/grok-4.5", ["web_search", "web_extract"])],
+        [("x-ai/grok-4.5:online", ["web_extract"]), ("~x-ai/grok-latest:online", ["web_extract"]),
+         ("x-ai/grok-4.5", ["web_search", "web_extract"])],
     )
     def test_openrouter_xai_online_sends_one_web_search(self, transport, model, expected):
         tools = [{"type": "function", "function": {"name": n, "parameters": {}}} for n in ("web_search", "web_extract")]
