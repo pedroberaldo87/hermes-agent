@@ -154,15 +154,16 @@ def _new_root() -> Path:
 def _publish_copy(source: Path, target: Path) -> None:
     """Rename a finished copy into place. On Windows a scanner can hold a just-written file and deny the
     directory rename for a moment, so a contended rename is retried (about a second in all)."""
-    for attempt in range(1, _PUBLISH_ATTEMPTS):
+    for attempt in range(1, _PUBLISH_ATTEMPTS + 1):
         try:
             os.rename(source, target)
-            return
+            break
         except OSError as exc:
-            if target.is_dir() or not _is_contended_windows_replace_error(exc):
+            if attempt == _PUBLISH_ATTEMPTS or target.is_dir() or not _is_contended_windows_replace_error(exc):
                 raise
             time.sleep(_replace_retry_delay(attempt))
-    os.rename(source, target)
+    if attempt > 1:
+        logger.debug("Provider plugin snapshot %s was published on attempt %d", target.name, attempt)
 
 
 def _snapshot(plugin_dir: Path, module_name: str) -> Path:

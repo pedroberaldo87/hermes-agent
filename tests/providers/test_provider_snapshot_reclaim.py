@@ -201,7 +201,7 @@ def test_a_data_only_uninstall_keeps_the_snapshots_live_processes_import(loader,
     assert (root / "pkg" / "lazy.py").is_file()
 
 
-def test_a_briefly_denied_publish_rename_still_loads_the_copy(loader, tmp_path, monkeypatch):
+def test_a_briefly_denied_publish_rename_still_loads_the_copy(loader, tmp_path, monkeypatch, caplog):
     """Windows: a scanner holding a just-copied file denies the directory rename for a moment."""
     import utils.files
 
@@ -221,5 +221,7 @@ def test_a_briefly_denied_publish_rename_still_loads_the_copy(loader, tmp_path, 
 
     monkeypatch.setattr(utils.files, "_IS_WINDOWS", True)
     monkeypatch.setattr(os, "rename", denied_once)
-    copy = reload._snapshot(plugin, "_demo_plugin")
+    with caplog.at_level("DEBUG", logger=reload.__name__):
+        copy = reload._snapshot(plugin, "_demo_plugin")
     assert denials and (copy / "__init__.py").is_file()
+    assert "demo was published on attempt 2" in caplog.text
