@@ -4,6 +4,7 @@ Messages/tools are already OpenAI-shaped, so convert_* are near-identity; the
 provider-specific work lives in build_kwargs (max_tokens, reasoning, extra_body).
 """
 
+import copy
 import hashlib
 import json
 import re
@@ -334,7 +335,10 @@ def _drop_openrouter_online_web_search(model: str, tools: Any, params: dict, pro
         or base_url_host_matches(str(params.get("base_url") or ""), "openrouter.ai")
     ):
         return tools
-    return [t for t in tools if (t.get("function") or t).get("name") != "web_search"]
+    kept = [t for t in tools if (t.get("function") or t).get("name") != "web_search"]
+    # ``sanitize_outbound_kwargs`` strips in place and only detaches a list that ``is agent.tools``,
+    # so a filtered list must not share schema dicts with it.
+    return tools if len(kept) == len(tools) else copy.deepcopy(kept)
 
 
 def _base_kwargs(model: str, sanitized: list, tools: Any, params: dict, profile: Any = None) -> dict[str, Any]:

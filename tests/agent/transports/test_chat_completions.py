@@ -297,6 +297,20 @@ class TestChatCompletionsBuildKwargs:
         )
         assert [t["function"]["name"] for t in kw["tools"]] == expected
 
+    def test_openrouter_online_filter_leaves_canonical_schemas_untouched(self, transport):
+        """The ASCII-recovery strip rewrites request tools in place; it must not reach ``agent.tools``."""
+        from agent.message_sanitization import sanitize_outbound_kwargs
+
+        tools = [{"type": "function", "function": {"name": n, "description": "café", "parameters": {}}}
+                 for n in ("web_search", "web_extract")]
+        kw = transport.build_kwargs(
+            model="x-ai/grok-4.5:online", messages=[{"role": "user", "content": "Hi"}], tools=tools,
+            provider_profile=get_provider_profile("openrouter"),
+        )
+        sanitize_outbound_kwargs(SimpleNamespace(tools=tools, _force_ascii_payload=True), kw)
+        assert kw["tools"][0]["function"]["description"] == "caf"
+        assert [t["function"]["description"] for t in tools] == ["café", "café"]
+
     def test_nous_tags(self, transport):
         from agent.portal_tags import nous_portal_tags
         from providers import get_provider_profile
