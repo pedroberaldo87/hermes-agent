@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from session_rules.mixed_batches import without_background_results
 from session_rules.turns import TYPED_ASK, _IMAGE_PART_TYPES, _display_metadata_str, flatten_message_text
 
 # The prompt a scheduled job was created with, kept inside ``display_metadata`` of its run's first row, whose
@@ -25,6 +26,7 @@ def typed_ask_view(message: Any) -> dict[str, Any] | None:
     ask = _display_metadata_str(message, TYPED_ASK)
     if ask is None or message.get("role") != "user":
         return None
+    ask = without_background_results(ask)  # stamped from the labelled text of a mixed batch
 
     content = message.get("content")
     if isinstance(content, str):
